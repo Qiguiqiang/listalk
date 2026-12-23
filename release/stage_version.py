@@ -9,7 +9,7 @@ def version(s):
     if max(p)>65535: raise ValueError('Windows version component out of range')
     return p
 def stage(v,code):
-    live=json.loads((ROOT/'update.json').read_text())
+    live=json.loads((ROOT/'update.json').read_text(encoding='utf-8'))
     old=live['android']['version']
     if old!=live['windows']['version'] or version(v)<=version(old): raise ValueError('expected synchronized and increasing version')
     m='app/src/main/AndroidManifest.xml'; a=ET.parse(ROOT/m).getroot().attrib

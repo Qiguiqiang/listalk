@@ -1,5 +1,7 @@
 name: Build unsigned candidates (no publication)
 on:
+  push:
+    branches: [qa/stable-product]
   workflow_dispatch:
     inputs:
       version:
@@ -14,12 +16,11 @@ on:
 permissions:
   contents: read
 env:
-  NEXT: ${{ inputs.version }}
-  CODE: ${{ inputs.version_code }}
+  NEXT: ${{ inputs.version || '2.3.3' }}
+  CODE: ${{ inputs.version_code || '233' }}
 
 jobs:
   android:
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -36,9 +37,10 @@ jobs:
           unzip -q "$RUNNER_TEMP/kotlin.zip" -d "$RUNNER_TEMP/listalk-kotlin"
           export KOTLINC="$RUNNER_TEMP/listalk-kotlin/kotlinc/bin/kotlinc"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-34" "build-tools;34.0.0"
-          python3 tools/check_protocol_consistency.py
           python3 pc/test_protocol.py
           bash tools/run_jvm_tests.sh
+          python3 pc/test_protocol_product.py
+          python3 release/check_live_assets.py
           python3 release/stage_version.py "$NEXT" "$CODE"
           LISTALK_UNSIGNED_CANDIDATE=1 bash build-android.sh
           APK="build-manual/Listalk-v${NEXT}-unsigned.apk"
@@ -48,14 +50,7 @@ jobs:
           cp "$APK" candidate/
           printf '%s\n' "$GITHUB_SHA" > candidate/source-commit.txt
           git diff --exit-code -- update.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: android-unsigned-candidate
-          path: candidate/
-          if-no-files-found: error
-          retention-days: 7
   windows:
-    if: github.ref == 'refs/heads/main'
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
@@ -69,6 +64,11 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
+          dotnet run --project windows-native/ProductChecks/ProductChecks.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { throw "Product checks failed" }
+          dotnet run --project windows-native/UpdateUiChecks/UpdateUiChecks.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { throw "Update UI checks failed" }
+          $env:PYTHONUTF8 = "1"
           python release/stage_version.py "$env:NEXT" "$env:CODE"
           if ($LASTEXITCODE -ne 0) { throw "Source version check failed" }
           dotnet publish windows-native/AirBridge/AirBridge.csproj -c Release -r win-x64 -o candidate
@@ -78,9 +78,3 @@ jobs:
           $env:GITHUB_SHA | Set-Content candidate/source-commit.txt
           git diff --exit-code -- update.json
           if ($LASTEXITCODE -ne 0) { throw "Must not advance live manifest" }
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: windows-app-not-setup
-          path: candidate/
-          if-no-files-found: error
-          retention-days: 7
