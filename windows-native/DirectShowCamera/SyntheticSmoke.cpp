@@ -2,6 +2,7 @@
 // Opens only LisTalk's own COM filter in a disposable CI user. Never bind a
 // real camera.
 #include "../VirtualCamera/FrameChannelCore.h"
+#include "InventoryKey.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
@@ -95,7 +96,7 @@ void SnapshotOthers(const wchar_t *destination, unsigned expectedOurs) {
   Ptr<IEnumMoniker> en;
   auto hr =
       sys->CreateClassEnumerator(CLSID_VideoInputDeviceCategory, en.put(), 0);
-  std::vector<std::wstring> ids;
+  std::vector<std::u16string> ids;
   unsigned ourCount = 0;
   if (hr != S_FALSE) {
     check(hr, "video inventory");
@@ -126,29 +127,23 @@ void SnapshotOthers(const wchar_t *destination, unsigned expectedOurs) {
       }
       if (oursFound)
         ++ourCount;
-      else
-        ids.emplace_back(raw);
+      else {
+        std::wstring key(raw);
+        ids.emplace_back(key.begin(), key.end());
+      }
     }
   }
   want(ourCount == expectedOurs,
        "exactly the expected number of LisTalk devices");
-  std::sort(ids.begin(),
-            ids.end()); // compare multisets: separate instances stay separate.
+  const auto count = static_cast<unsigned>(ids.size());
+  const auto canonical = listalk::InventoryKey(std::move(ids));
   std::unique_ptr<FILE, decltype(&fclose)> file(_wfopen(destination, L"wb"),
                                                 &fclose);
   if (!file)
     throw std::runtime_error("cannot create temporary inventory");
-  auto write = [&](const void *data, size_t size) {
-    if (fwrite(data, 1, size, file.get()) != size)
-      throw std::runtime_error("incomplete inventory");
-  };
-  const uint32_t count = static_cast<uint32_t>(ids.size());
-  write(&count, sizeof(count));
-  for (const auto &id : ids) {
-    uint32_t n = static_cast<uint32_t>(id.size());
-    write(&n, sizeof(n));
-    write(id.data(), n * sizeof(wchar_t));
-  }
+  if (fwrite(canonical.data(), 1, canonical.size(), file.get()) !=
+      canonical.size())
+    throw std::runtime_error("incomplete inventory");
   if (fflush(file.get()))
     throw std::runtime_error("inventory flush failed");
   printf("Inventory: %u non-LisTalk devices; identities not logged.\n", count);

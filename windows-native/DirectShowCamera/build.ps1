@@ -8,6 +8,9 @@ try {
   if($LASTEXITCODE){throw 'Camera DLL build failed'}
   & cl /nologo /std:c++17 /EHsc /MT /O2 /DUNICODE /D_UNICODE "$PSScriptRoot/SyntheticSmoke.cpp" /link /MACHINE:X64 /OUT:SyntheticSmoke.exe strmiids.lib ole32.lib oleaut32.lib uuid.lib advapi32.lib
   if($LASTEXITCODE){throw 'Synthetic consumer build failed'}
+  & cl /nologo /std:c++17 /EHsc /MT /O2 "$PSScriptRoot/InventoryChecks.cpp" /link /MACHINE:X64 /OUT:InventoryChecks.exe
+  if($LASTEXITCODE){throw 'Inventory contract test build failed'}
+  & .\InventoryChecks.exe; if($LASTEXITCODE){throw 'Inventory contract test failed'}
   & cl /nologo /std:c++17 /EHsc /MT /O2 "$PSScriptRoot/WriteFilterData.cpp" /link /MACHINE:X64 /OUT:WriteFilterData.exe strmiids.lib ole32.lib uuid.lib
   if($LASTEXITCODE){throw 'Filter data helper build failed'}
   $blob=& '.\WriteFilterData.exe'
