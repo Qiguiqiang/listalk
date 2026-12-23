@@ -86,7 +86,7 @@ public partial class MainWindow : Window
         Loc.ApplySetting(_settings.Language); // board item #2: persisted language override, before any UI string renders
         StartupLog.Stage("MainWindow: config + settings loaded");
         _engine = new BridgeEngine(_config, _settings);
-        _engine.VirtualCamera = new VirtualCameraService(_engine);
+        if (!Protocol.IsPortablePreview) _engine.VirtualCamera = new VirtualCameraService(_engine);
         _audio = new AudioService(_engine);
         _mdns = new MdnsDiscovery(_engine);
 
@@ -124,7 +124,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             StartupLog.Error("BridgeEngine.Start", ex);
-            AppendLog($"[服务] 桥接服务启动失败：{ex.Message}（启动日志见 %LOCALAPPDATA%\\AirBridge\\logs\\startup.log）");
+            AppendLog($"[服务] 桥接服务启动失败：{ex.Message}（启动日志：{StartupLog.FilePath}）");
         }
         // FB-2 hardening, same rule as the engine start above (B-13):
         // mDNS/BLE are optional discovery transports — a start failure
@@ -158,7 +158,7 @@ public partial class MainWindow : Window
 
         // Online update: background check a few seconds after startup, non-blocking;
         // the user is only prompted when a newer version actually exists.
-        if (_settings.AutoCheckUpdates)
+        if (!Protocol.IsPortablePreview && _settings.AutoCheckUpdates)
         {
             UpdateChecker.ScheduleStartupCheck(() => !_reallyExit && _settings.AutoCheckUpdates,
                 () => CheckForUpdatesAsync(manual: false), TimeSpan.FromSeconds(4));
@@ -340,11 +340,11 @@ public partial class MainWindow : Window
         // settings: language segmented （跟随系统 / 中文 / English), board item #2
         segLanguage.SetItems(new[] { Loc.Tr("跟随系统"), "中文", "English" }, LanguageIndex());
         segLanguage.SelectionChanged += (_, idx) => SetLanguage(idx switch { 1 => "zh", 2 => "en", _ => "" });
-        swAutoStart.IsChecked = _settings.StartOnLogin;
+        swAutoStart.IsChecked = !Protocol.IsPortablePreview && _settings.StartOnLogin;
         swCloseToTray.IsChecked = _settings.CloseToTray;
         swNotifications.IsChecked = _settings.Notifications;
         swReturnAsk.IsChecked = _settings.ReturnAskNotify;
-        swAutoCheck.IsChecked = _settings.AutoCheckUpdates;
+        swAutoCheck.IsChecked = !Protocol.IsPortablePreview && _settings.AutoCheckUpdates;
         swAutoStart.CheckedChanged += (_, v) => { _settings.StartOnLogin = v; _settings.Save(); AutoStart.Apply(v); AppendLog($"[设置] 开机自启 {(v ? "开" : "关")}（注册表 HKCU Run）"); };
         swCloseToTray.CheckedChanged += (_, v) => { _settings.CloseToTray = v; _settings.Save(); };
         swNotifications.CheckedChanged += (_, v) => { _settings.Notifications = v; _settings.Save(); };
@@ -400,6 +400,16 @@ public partial class MainWindow : Window
     {
         tbAboutVer.Text = Loc.F("版本 v{0} · Windows 版", "Version v{0} · Windows", UpdateChecker.CurrentVersion);
         tbSetFoot.Text = Loc.F("听说 LisTalk v{0} · 设置保存在本机，不上传任何数据", "LisTalk v{0} · Settings are stored locally — nothing is uploaded", UpdateChecker.CurrentVersion);
+        if (Protocol.IsPortablePreview)
+        {
+            Title = Loc.T("LisTalk 3.0.0 · 便携预览", "LisTalk 3.0.0 · Portable Preview");
+            tbAboutVer.Text = Title;
+            tbSetFoot.Text = Loc.T("独立预览配置 · 与已安装版分开保存", "Separate preview profile · installed settings are not used");
+            tvUpdDesc.Text = tvUpdateStatus.Text = Loc.T("此便携预览版不检查更新、不启动安装器。", "This portable preview does not check for updates or launch an installer.");
+            swAutoStart.IsChecked = false; swAutoStart.IsEnabled = false;
+            swAutoCheck.IsChecked = false; swAutoCheck.IsEnabled = false;
+            btnCheckUpdate.IsVisible = navUpdate.IsVisible = btnVersionUpdate.IsVisible = false;
+        }
         tbLocalChip.Text = Loc.F("本机 {0} · {1}", "This PC {0} · {1}", Environment.MachineName, BridgeEngine.LocalIp());
         tbAboutProto.Text = Loc.F("UDP · {0} · PCM16 · 协议 v{1}", "UDP · {0} · PCM16 · Protocol v{1}", _config.Port, Protocol.ProtoVersion);
         tvAboutLocal.Text = Loc.F("{0} · {1} · 设备 ID {2}…", "{0} · {1} · Device ID {2}…", Environment.MachineName, BridgeEngine.LocalIp(), _config.DeviceId[..Math.Min(6, _config.DeviceId.Length)]);
@@ -796,6 +806,7 @@ public partial class MainWindow : Window
     /// defect B) -> download with real progress -> SHA-256 gate -> launch installer.</summary>
     private async Task CheckForUpdatesAsync(bool manual)
     {
+        if (Protocol.IsPortablePreview) return;
         if (_updateBusy)
         {
             if (manual && _activeUpdateCheck is { IsCancellationRequested: false }) { _checkWasRequested = true; SetModalChecking(); }
@@ -880,6 +891,7 @@ public partial class MainWindow : Window
 
     private async Task DownloadAndInstallAsync()
     {
+        if (Protocol.IsPortablePreview) return;
         var info = _pendingWin;
         if (info is null || _updateBusy) return;
         _updateBusy = true;
@@ -1317,7 +1329,7 @@ public partial class MainWindow : Window
         tvDiscoveryStatus.Text = Loc.F("发现层：UDP 广播/信标 {0} · mDNS {1} · BLE {2}", "Discovery: UDP broadcast/beacon {0} · mDNS {1} · BLE {2}",
                 _engine.Running ? Loc.Tr("已运行") : Loc.Tr("未运行"), _mdns.Status, _ble.Status)
             + "\n" + _engine.DiscoveryHealthText;
-        btnRepairFirewall.IsVisible = _engine.Firewall.CurrentState != FirewallGuard.State.Ok;
+        btnRepairFirewall.IsVisible = !Protocol.IsPortablePreview && _engine.Firewall.CurrentState != FirewallGuard.State.Ok;
         tbScanInfo.Text = Loc.F("通过局域网广播、mDNS 与蓝牙近感三路并行查找 · 已扫描 {0} 秒", "Searching via LAN broadcast, mDNS and Bluetooth proximity · {0} s elapsed", (int)(now - _discoverShownAt).TotalSeconds);
 
         RebuildDeviceLists();

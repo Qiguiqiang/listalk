@@ -13,7 +13,13 @@ public static class Protocol
 {
     public const int Port = 47731;
     /// <summary>Unified release versioning (Gray's rule): one release = same version both ends.</summary>
+#if !LISTALK_PORTABLE_PREVIEW
     public const string AppVersion = "2.3.2";
+    public static bool IsPortablePreview => false;
+#else
+    public const string AppVersion = "3.0.0";
+    public static bool IsPortablePreview => true;
+#endif
     public const int ProtoVersion = 2;
     public const ushort Magic = 0x5041;
     public const int HeaderSize = 16;

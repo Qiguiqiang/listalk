@@ -40,6 +40,7 @@ public sealed class FirewallGuard
     /// UDP 47731 exist under our name? Never throws.</summary>
     public async Task<State> CheckAsync()
     {
+        if (Protocol.IsPortablePreview) { CheckedAtUtc = DateTime.UtcNow; Detail = "Portable preview: managed by Windows"; return State.Unknown; }
         try
         {
             ActiveProfileIsPublic = DetectPublicProfile();
@@ -81,6 +82,7 @@ public sealed class FirewallGuard
     /// and Detail say which, nothing is hidden.</summary>
     public async Task<bool> RepairAsync()
     {
+        if (Protocol.IsPortablePreview) return false; // Never elevate or replace installed-app rules.
         try
         {
             string exe = Environment.ProcessPath ?? "";

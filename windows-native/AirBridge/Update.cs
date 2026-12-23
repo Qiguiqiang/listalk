@@ -21,8 +21,13 @@ namespace AirBridge;
 /// </summary>
 public static class UpdateChecker
 {
+#if !LISTALK_PORTABLE_PREVIEW
     public const string UpdateManifestUrl = "https://raw.githubusercontent.com/Qiguiqiang/listalk/main/update.json";
     public const string CurrentVersion = "2.3.2";
+#else
+    public const string UpdateManifestUrl = ""; // Offline preview: never read the installer/update feed.
+    public const string CurrentVersion = "3.0.0";
+#endif
 
     // Startup is delayed but controls must be touched on the UI dispatcher.
     // The network request itself is awaited asynchronously; it does not block the window.

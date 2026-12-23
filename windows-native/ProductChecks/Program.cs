@@ -26,3 +26,26 @@ Assert(AudioRoutePolicy.Pick(new[] {speaker}, "removed") == null, "missing saved
 Assert(AudioRoutePolicy.Pick(new[] {speaker}, "speakers") == speaker, "saved device restored on refresh");
 Assert(AudioRoutePolicy.Pick(new[] {loop, mix}, null, d => !d.IsLoopback) == mix, "first launch avoids conflicting route");
 Assert(!AudioRoutePolicy.CanOpen(false, mix, speaker) && !AudioRoutePolicy.CanOpen(true, null, speaker) && AudioRoutePolicy.CanOpen(true, mix, speaker), "service stop and incomplete routes never open audio");
+
+#if LISTALK_PORTABLE_PREVIEW
+// Run with a dedicated scratch XDG_DATA_HOME on Linux. Never create a fake
+// installed profile on a user's machine. On Windows we only assert the paths.
+string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+string old = Path.Combine(local, "AirBridge");
+Assert(Protocol.AppVersion == "3.0.0" && Protocol.ProtoVersion == 2, "v3 identity and existing wire protocol");
+Assert(AppConfig.DirPath == Path.Combine(local, "LisTalk-Windows-Preview-v3") &&
+       AppSettings.FilePath.StartsWith(AppConfig.DirPath + Path.DirectorySeparatorChar), "pairing and settings have distinct preview storage");
+Assert(!new AppSettings().AutoCheckUpdates && !new AppSettings().StartOnLogin && !new AppSettings().CloseToTray,
+       "preview defaults: no installer checks, no startup entry, close exits");
+if (!OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("LISTALK_DISPOSABLE_PROFILE") == local &&
+    Directory.Exists(old) && File.ReadAllText(Path.Combine(old,"settings.json")) == "{\"Language\":\"sentinel\"}") {
+    string before = File.ReadAllText(Path.Combine(old,"config.json"));
+    var c=AppConfig.Load(); var settings=AppSettings.Load();
+    Assert(c.DeviceId!="legacy-test-identity" && settings.Language!="sentinel", "legacy profile not imported");
+    c.EnsureIdentity();c.Save();settings.Language="en";settings.Save();
+    Assert(AppConfig.Load().DeviceId==c.DeviceId && AppSettings.Load().Language=="en" &&
+           File.ReadAllText(Path.Combine(old,"config.json"))==before &&
+           File.ReadAllText(Path.Combine(old,"settings.json"))=="{\"Language\":\"sentinel\"}" &&
+           Directory.GetFiles(old).Length==2, "preview edits survive reload; legacy sentinels byte-identical");
+}
+#endif

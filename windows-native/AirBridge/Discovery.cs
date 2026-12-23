@@ -208,6 +208,7 @@ public static class AutoStart
 
     public static void Apply(bool enabled)
     {
+        if (Protocol.IsPortablePreview) return; // In particular do not delete the installed app’s startup value.
         if (!OperatingSystem.IsWindows()) return;
         try
         {

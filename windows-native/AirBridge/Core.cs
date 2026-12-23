@@ -32,7 +32,7 @@ public sealed class AppConfig
     }
 
     public static string DirPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AirBridge");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Protocol.IsPortablePreview ? "LisTalk-Windows-Preview-v3" : "AirBridge");
     public static string FilePath => Path.Combine(DirPath, "config.json");
 
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
@@ -93,7 +93,7 @@ public sealed class AppConfig
 public sealed class AppSettings
 {
     public bool StartOnLogin { get; set; } = false;
-    public bool CloseToTray { get; set; } = true;
+    public bool CloseToTray { get; set; } = !Protocol.IsPortablePreview;
     public bool Notifications { get; set; } = true;
     /// <summary>"auto" | "48000" | "24000" | "16000"</summary>
     public string SampleRatePreference { get; set; } = "auto";
@@ -118,7 +118,7 @@ public sealed class AppSettings
     /// ("always" is the only mode the engine's global gate can honour today).</summary>
     public string ReconnectMode { get; set; } = "";
     /// <summary>Desktop UI: background update check on startup (Settings → 更新 group).</summary>
-    public bool AutoCheckUpdates { get; set; } = true;
+    public bool AutoCheckUpdates { get; set; } = !Protocol.IsPortablePreview;
     /// <summary>Desktop UI: notify when a phone returns and asks to reconnect (Settings → 通知 group).</summary>
     public bool ReturnAskNotify { get; set; } = true;
     /// <summary>Interface language (board item #2): "" = follow system,

@@ -10,6 +10,27 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+#if LISTALK_PORTABLE_PREVIEW
+        // An actual win-x64 smoke for an unpacked ZIP; no bridge, device, profile or registry access.
+        if (args.SequenceEqual(new[] {"--preview-self-check"}))
+        {
+            try
+            {
+                if (!OperatingSystem.IsWindows() || !Environment.Is64BitProcess ||
+                    typeof(Program).Assembly.GetName().Version != new Version(3,0,0,0) ||
+                    Protocol.AppVersion != UpdateChecker.CurrentVersion || UpdateChecker.UpdateManifestUrl.Length != 0)
+                    return 2;
+                BuildAvaloniaApp().SetupWithoutStarting();
+                using var bitmap = new SkiaSharp.SKBitmap(160,120);
+                bitmap.Erase(SkiaSharp.SKColors.Red);
+                using var image = SkiaSharp.SKImage.FromBitmap(bitmap);
+                using var encoded = image.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 80);
+                var frame = BridgeEngine.DecodeCameraJpeg(encoded.ToArray(),160,120);
+                return frame is { Length: 76800 } && frame[2] > 180 && frame[0] < 50 ? 0 : 3;
+            }
+            catch (Exception ex) { Console.Error.WriteLine(ex); return 4; }
+        }
+#endif
         StartupLog.Stage($"process start (v{UpdateChecker.CurrentVersion}), args=[{string.Join(" ", args)}]");
         // Board item #2: the persisted language override must be in place
         // before ANY dialog can render (the already-running dialog below
@@ -46,8 +67,8 @@ internal static class Program
         {
             StartupLog.Info("another instance is already running — this launch exits");
             StartupLog.ShowInfoDialog(
-                "听说 LisTalk 已经在运行（请看任务栏右下角托盘图标）。\n双击托盘图标即可打开主窗口。本次启动将退出。",
-                "LisTalk is already running (see the tray icon in the taskbar corner).\nDouble-click the tray icon to open the main window. This launch will exit.");
+                Protocol.IsPortablePreview ? "请先在托盘中退出正在运行的 LisTalk，然后重新启动便携预览。两个版本不能同时占用同一局域网端口。" : "听说 LisTalk 已经在运行（请看任务栏右下角托盘图标）。\n双击托盘图标即可打开主窗口。本次启动将退出。",
+                Protocol.IsPortablePreview ? "Quit LisTalk from its tray menu first, then reopen Portable Preview. Both editions use the same LAN port." : "LisTalk is already running (see the tray icon in the taskbar corner).\nDouble-click the tray icon to open the main window. This launch will exit.");
             return 0;
         }
 
@@ -70,6 +91,10 @@ internal static class Program
     }
 
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>()
+#if LISTALK_PORTABLE_PREVIEW
+        .UseWin32().UseSkia()
+#else
         .UsePlatformDetect()
+#endif
         .LogToTrace();
 }

@@ -2,6 +2,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework Condition="'$(LisTalkPortablePreview)' == 'true'">net10.0-windows10.0.19041.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
@@ -16,12 +17,18 @@
     <RootNamespace>AirBridge</RootNamespace>
     <Product>听说 LisTalk</Product>
     <Version>2.3.2</Version>
+    <Version Condition="'$(LisTalkPortablePreview)' == 'true'">3.0.0</Version>
+    <Product Condition="'$(LisTalkPortablePreview)' == 'true'">LisTalk Portable Preview</Product>
+    <ApplicationManifest Condition="'$(LisTalkPortablePreview)' == 'true'">app.preview.manifest</ApplicationManifest>
     <Company>Gray</Company>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="11.2.0" />
-    <PackageReference Include="Avalonia.Desktop" Version="11.2.0" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.2.0" Condition="'$(LisTalkPortablePreview)' != 'true'" />
+    <!-- The Windows-only ZIP does not use Linux desktop/DBus or macOS backends. -->
+    <PackageReference Include="Avalonia.Win32" Version="11.2.0" Condition="'$(LisTalkPortablePreview)' == 'true'" />
+    <PackageReference Include="Avalonia.Skia" Version="11.2.0" Condition="'$(LisTalkPortablePreview)' == 'true'" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.0" />
     <PackageReference Include="NAudio" Version="2.2.1" />
     <PackageReference Include="QRCoder" Version="1.6.0" />
