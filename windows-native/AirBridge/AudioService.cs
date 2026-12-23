@@ -3,16 +3,6 @@ using NAudio.Wave;
 
 namespace AirBridge;
 
-public sealed class AudioDeviceInfo
-{
-    public required string Id { get; init; }          // endpoint id; loopback entries are "loopback:<renderId>"
-    public required string Name { get; init; }
-    public required bool IsLoopback { get; init; }
-    public int Score { get; init; }
-    public bool IsDefault { get; init; }
-    public override string ToString() => Name;
-}
-
 /// <summary>Continuous linear resampler: mono float in at inRate -> PCM16 frames out at outRate.</summary>
 public sealed class StreamResampler
 {
@@ -138,7 +128,8 @@ public sealed class AudioService : IDisposable
     private IWaveIn? _capture;
     private WasapiOut? _playout;
     private StreamResampler? _resampler;
-    private bool _running;
+    private readonly object _lifecycle = new();
+    private volatile bool _running;
     private int _builtRate = -1;
 
     public AudioDeviceInfo? CurrentInput { get; private set; }
@@ -211,27 +202,10 @@ public sealed class AudioService : IDisposable
         return (inputs, outputs);
     }
 
-    public AudioDeviceInfo PickInput(List<AudioDeviceInfo> inputs, string? savedId)
-        => PickInput(inputs, savedId, null);
-
-    /// <summary>Auto-pick that never lands on the capture twin of the chosen
-    /// mic-render device (a saved user choice is still honoured — Start()
-    /// guards it with a warning + suppression instead).</summary>
-    public AudioDeviceInfo PickInput(List<AudioDeviceInfo> inputs, string? savedId, AudioDeviceInfo? avoidTwinOf)
-    {
-        if (savedId is not null && inputs.FirstOrDefault(d => d.Id == savedId) is { } saved) return saved;
-        var pool = avoidTwinOf is null ? inputs
-            : inputs.Where(d => RoutingConflict(d, avoidTwinOf) is null).ToList();
-        if (pool.Count == 0) pool = inputs;
-        var scored = pool.Where(d => d.Score > 0).OrderByDescending(d => d.Score).FirstOrDefault();
-        return scored ?? pool.FirstOrDefault(d => d.IsDefault) ?? pool[0];
-    }
-    public AudioDeviceInfo PickOutput(List<AudioDeviceInfo> outputs, string? savedId)
-    {
-        if (savedId is not null && outputs.FirstOrDefault(d => d.Id == savedId) is { } saved) return saved;
-        var scored = outputs.Where(d => d.Score > 0).OrderByDescending(d => d.Score).FirstOrDefault();
-        return scored ?? outputs.FirstOrDefault(d => d.IsDefault) ?? outputs[0];
-    }
+    public AudioDeviceInfo? PickInput(List<AudioDeviceInfo> inputs, string? savedId, AudioDeviceInfo? avoidTwinOf = null) =>
+        AudioRoutePolicy.Pick(inputs, savedId, d => avoidTwinOf is null || RoutingConflict(d, avoidTwinOf) is null);
+    public AudioDeviceInfo? PickOutput(List<AudioDeviceInfo> outputs, string? savedId) =>
+        AudioRoutePolicy.Pick(outputs, savedId);
 
     private static MMDevice FindDevice(string id)
     {
@@ -241,7 +215,23 @@ public sealed class AudioService : IDisposable
 
     public void Start(AudioDeviceInfo input, AudioDeviceInfo output)
     {
-        StopInternal();
+        lock (_lifecycle)
+        {
+            StopInternal();
+            if (!_engine.Running) return;
+            try { Open(input, output); }
+            catch
+            {
+                // A capture may have already started before playout failed.
+                StopInternal();
+                Status = Loc.T("音频启动失败", "Audio start failed");
+                throw;
+            }
+        }
+    }
+
+    private void Open(AudioDeviceInfo input, AudioDeviceInfo output)
+    {
         CurrentInput = input; CurrentOutput = output;
         // Defect 5b enforcement: a capture source that contains the mic
         // render is blocked from sending (with a loud warning), never
@@ -274,12 +264,14 @@ public sealed class AudioService : IDisposable
 
     private void OnCaptureData(object? sender, WaveInEventArgs e)
     {
-        if (_resampler is null || e.BytesRecorded == 0) return;
+        var resampler = _resampler;
+        if (!_running || resampler is null || sender is not IWaveIn capture ||
+            !ReferenceEquals(capture, _capture) || e.BytesRecorded == 0) return;
         if (CaptureBlocked)
-        { _resampler.Clear(); return; } // contaminated source: never sent (5b)
+        { resampler.Clear(); return; } // contaminated source: never sent (5b)
         if (!_engine.Connected || _engine.Paused || !_engine.Settings.PcToPhone)
-        { _resampler.Clear(); return; }
-        var fmt = _capture!.WaveFormat;
+        { resampler.Clear(); return; }
+        var fmt = capture.WaveFormat;
         var mono = DecodeMono(e.Buffer, e.BytesRecorded, fmt);
         if (mono.Length == 0) return;
         // level (pre-resample, like Python's per-block RMS)
@@ -287,8 +279,8 @@ public sealed class AudioService : IDisposable
         double rms = Math.Sqrt(sum / mono.Length);
         var st = _engine.Stats;
         st.LevelIn = Math.Max(Math.Min(1.0, rms * 3.0), st.LevelIn * 0.72);
-        _resampler.Push(mono);
-        while (_resampler.ReadFrame() is { } frame)
+        resampler.Push(mono);
+        while (resampler.ReadFrame() is { } frame)
             _engine.SendAudioFrame(frame);
     }
 
@@ -347,22 +339,29 @@ public sealed class AudioService : IDisposable
 
     private void Restart()
     {
-        if (CurrentInput is null || CurrentOutput is null) return;
-        try { Start(CurrentInput, CurrentOutput); }
-        catch (Exception ex) { Log?.Invoke($"[音频] 采样率切换重启失败：{ex.Message}"); }
+        lock (_lifecycle)
+        {
+            if (!_running || !_engine.Running || CurrentInput is null || CurrentOutput is null ||
+                _builtRate == _engine.RateCode) return;
+            try { Start(CurrentInput, CurrentOutput); }
+            catch (Exception ex) { Log?.Invoke($"[音频] 采样率切换重启失败：{ex.Message}"); }
+        }
     }
 
     private void StopInternal()
     {
+        _running = false;
+        if (_capture != null) _capture.DataAvailable -= OnCaptureData;
         try { _capture?.StopRecording(); } catch { }
         try { _capture?.Dispose(); } catch { }
         _capture = null;
         try { _playout?.Stop(); } catch { }
         try { _playout?.Dispose(); } catch { }
         _playout = null;
-        _running = false;
+        _resampler = null;
+        CaptureBlocked = false; RoutingWarning = null;
     }
 
-    public void Stop() { StopInternal(); Status = Loc.Tr("已停止"); }
-    public void Dispose() => StopInternal();
+    public void Stop() { lock (_lifecycle) { StopInternal(); Status = Loc.Tr("已停止"); } }
+    public void Dispose() => Stop();
 }

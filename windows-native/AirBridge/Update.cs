@@ -62,17 +62,17 @@ public static class UpdateChecker
             : Loc.F("GET {0} → HTTP {1} · windows={2} · android={3}", "GET {0} → HTTP {1} · windows={2} · android={3}", Url, HttpStatus, Manifest?.Windows?.Version ?? Loc.T("无", "none"), Manifest?.Android?.Version ?? Loc.T("无", "none"));
     }
 
-    public static async Task<FetchReport> FetchReportAsync(string manifestUrl)
+    public static async Task<FetchReport> FetchReportAsync(string manifestUrl, CancellationToken cancellation = default)
     {
         try
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
             http.DefaultRequestHeaders.UserAgent.ParseAdd("AirBridge/2.3.2");
-            using var resp = await http.GetAsync(manifestUrl);
+            using var resp = await http.GetAsync(manifestUrl, cancellation);
             int code = (int)resp.StatusCode;
             if (!resp.IsSuccessStatusCode)
                 return new FetchReport(manifestUrl, code, null, Loc.F("服务器返回 HTTP {0}", "Server returned HTTP {0}", code));
-            string json = await resp.Content.ReadAsStringAsync();
+            string json = await resp.Content.ReadAsStringAsync(cancellation);
             try
             {
                 using var doc = JsonDocument.Parse(json);
@@ -86,6 +86,7 @@ public static class UpdateChecker
                 return new FetchReport(manifestUrl, code, null, Loc.Tr("更新清单无效（内容无法解析）"));
             }
         }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             return new FetchReport(manifestUrl, null, null, Loc.F("网络不可达：{0}", "Network unreachable: {0}", ex.Message));

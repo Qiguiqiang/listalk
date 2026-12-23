@@ -158,11 +158,10 @@ public partial class MainWindow : Window
         // the user is only prompted when a newer version actually exists.
         if (_settings.AutoCheckUpdates)
         {
-            _ = Task.Run(async () =>
+            DispatcherTimer.RunOnce(() =>
             {
-                await Task.Delay(4000);
-                await CheckForUpdatesAsync(manual: false);
-            });
+                if (!_reallyExit && _settings.AutoCheckUpdates) _ = CheckForUpdatesAsync(manual: false);
+            }, TimeSpan.FromSeconds(4));
         }
     }
 
@@ -357,7 +356,7 @@ public partial class MainWindow : Window
 
         // update modal buttons
         modalLater.Click += (_, _) => { HideUpdateModal(); tvUpdateStatus.Text = Loc.Tr("已暂缓更新（点「检查更新」可再次下载）"); };
-        modalClose.Click += (_, _) => HideUpdateModal();
+        modalClose.Click += (_, _) => { _activeUpdateCheck?.Cancel(); HideUpdateModal(); };
         modalGo.Click += async (_, _) => await DownloadAndInstallAsync();
         updateScrim.PointerPressed += (_, e) =>
         {
@@ -429,6 +428,7 @@ public partial class MainWindow : Window
         if (_trayExit is not null) _trayExit.Header = Loc.Tr("退出听说");
         if (_trayMic is not null) _trayMic.Header = Loc.Tr("麦克风 → 电脑");
         if (_traySpk is not null) _traySpk.Header = Loc.Tr("电脑 → 扬声器");
+        UpdatePickerButtons(); BuildPickerLists(); UpdateDeviceBadges(); UpdateVdevStatus();
         SyncPauseLabels(); // pause labels are event-driven, not Poll-driven
         SetLocalIdentityTexts(); // one-shot formatted labels cannot be re-translated by the walk
         _lastListSig = ""; // discover rows / device lists rebuild in the new language on the next Poll
@@ -470,6 +470,22 @@ public partial class MainWindow : Window
 
     private void UpdatePickerButtons()
     {
+        pickOutBtn.IsEnabled = _outputDevices.Count != 0;
+        pickInBtn.IsEnabled = _inputDevices.Count != 0;
+        if (_selOutput is null)
+        {
+            pickOutName.Text = _outputDevices.Count == 0
+                ? Loc.T("未检测到播放设备", "No playback devices detected")
+                : Loc.T("上次的播放设备不可用，请选择设备", "Previous playback device unavailable — choose a device");
+            pickOutTag.IsVisible = false;
+        }
+        if (_selInput is null)
+        {
+            pickInName.Text = _inputDevices.Count == 0
+                ? Loc.T("未检测到采集设备", "No capture sources detected")
+                : Loc.T("上次的采集设备不可用，请选择设备", "Previous capture source unavailable — choose a device");
+            pickInTag.IsVisible = false;
+        }
         if (_selOutput is not null)
         {
             pickOutName.Text = _selOutput.Name;
@@ -533,7 +549,9 @@ public partial class MainWindow : Window
         if (selected) btn.Classes.Add("sel");
         btn.Click += (_, _) =>
         {
-            if (isInput) _selInput = d; else _selOutput = d;
+            if (isInput) { _selInput = d; _config.InputDeviceId = d.Id; _config.InputIsLoopback = d.IsLoopback; }
+            else { _selOutput = d; _config.OutputDeviceId = d.Id; }
+            _config.Save(); // selection is a preference, not an instruction to start a stopped service
             if (isInput) (pickInBtn.Flyout as Flyout)?.Hide(); else (pickOutBtn.Flyout as Flyout)?.Hide();
             UpdatePickerButtons();
             BuildPickerLists();
@@ -545,6 +563,7 @@ public partial class MainWindow : Window
 
     private void UpdateDeviceBadges()
     {
+        tvOutBadge.Text = ""; tvInBadge.Text = "";
         if (_selOutput is not null)
         {
             tvOutBadge.Text = _selOutput.Score > 0 ? Loc.Tr("✓ 已自动识别虚拟声卡") : Loc.Tr("还没检测到虚拟声卡，其他软件将选不到手机麦克风（请安装声桥 AirBridge 虚拟音频驱动或 VB-CABLE）");
@@ -570,24 +589,23 @@ public partial class MainWindow : Window
     /// driver present → 正常工作； only third-party cable → 备用； none → 未安装.</summary>
     private void UpdateVdevStatus()
     {
-        bool own = _inputDevices.Any(d => d.Score >= 110) || _outputDevices.Any(d => d.Score >= 110);
-        bool cable = _inputDevices.Any(d => d.Score > 0) || _outputDevices.Any(d => d.Score > 0);
+        var inventory = AudioRoutePolicy.Detect(_inputDevices.Concat(_outputDevices));
         string desc, pill;
         IBrush pillBg, pillFg;
-        if (own)
+        if (inventory == AudioRoutePolicy.Inventory.Branded)
         {
-            desc = Loc.Tr("已安装 · 声桥 AirBridge 虚拟音频设备（扬声器 AirBridge Wave Speaker / 麦克风 AirBridge Wave Microphone），其他软件可直接选用");
-            pill = Loc.Tr("正常工作"); pillBg = AccentDim; pillFg = Accent;
+            desc = Loc.T("已检测到听说虚拟音频端点。请在目标软件中选择相应设备并试听。", "LisTalk audio endpoint detected. Select it in your target app and test playback.");
+            pill = Loc.T("已检测到", "Detected"); pillBg = AccentDim; pillFg = Accent;
         }
-        else if (cable)
+        else if (inventory == AudioRoutePolicy.Inventory.ThirdParty)
         {
-            desc = Loc.Tr("未检测到自有虚拟设备，当前由 VB-CABLE 等第三方虚拟线缆兜底（备用）");
-            pill = Loc.Tr("备用方案"); pillBg = WarnDim; pillFg = Warn;
+            desc = Loc.T("已检测到第三方虚拟音频设备，可在通道路由中选择。", "Third-party virtual audio device detected; select it in the channel routing controls.");
+            pill = Loc.T("可选备用", "Fallback available"); pillBg = WarnDim; pillFg = Warn;
         }
         else
         {
-            desc = Loc.Tr("未检测到虚拟音频设备：请安装声桥 AirBridge 虚拟音频驱动组件，或安装 VB-CABLE 作为备用");
-            pill = Loc.Tr("未安装"); pillBg = WarnDim; pillFg = Warn;
+            desc = Loc.T("未检测到可识别的虚拟音频设备。普通扬声器环回只是一种采集源。", "No recognized virtual audio device detected. Speaker loopback is a capture source, not a virtual cable.");
+            pill = Loc.T("未检测到", "Not detected"); pillBg = WarnDim; pillFg = Warn;
         }
         tvVdevDesc.Text = desc;
         tvAboutVdev.Text = desc;
@@ -617,11 +635,15 @@ public partial class MainWindow : Window
 
     private void StartAudioFromSelection()
     {
-        if (_selInput is null || _selOutput is null) return;
+        if (!AudioRoutePolicy.CanOpen(_engine.Running, _selInput, _selOutput))
+        {
+            _audio.Stop();
+            return;
+        }
         try
         {
-            _audio.Start(_selInput, _selOutput);
-            _config.InputDeviceId = _selInput.Id; _config.OutputDeviceId = _selOutput.Id; _config.InputIsLoopback = _selInput.IsLoopback;
+            _audio.Start(_selInput!, _selOutput!);
+            _config.InputDeviceId = _selInput!.Id; _config.OutputDeviceId = _selOutput!.Id; _config.InputIsLoopback = _selInput.IsLoopback;
             _config.Save();
         }
         catch (Exception ex) { AppendLog($"[音频] 启动失败：{ex.Message}"); }
@@ -667,12 +689,16 @@ public partial class MainWindow : Window
 
     // ---------------- online update (modal overlay, spec §3.11) ----------------
     private bool _updateBusy;
+    private CancellationTokenSource? _activeUpdateCheck;
+    private bool _checkWasRequested;
     private UpdateChecker.UpdateInfo? _pendingWin;
     private UpdateChecker.UpdateInfo? _pendingAndroid;
 
     private void OpenUpdateEntry()
     {
+        if (_updateBusy) { _ = CheckForUpdatesAsync(manual: true); return; }
         if (_pendingWin is not null) ShowFoundModal(_pendingWin, _pendingAndroid);
+        else if (_pendingAndroid is not null) ShowPhoneOnlyModal(_pendingAndroid);
         else _ = CheckForUpdatesAsync(manual: true);
     }
 
@@ -775,8 +801,15 @@ public partial class MainWindow : Window
     /// defect B) -> download with real progress -> SHA-256 gate -> launch installer.</summary>
     private async Task CheckForUpdatesAsync(bool manual)
     {
-        if (_updateBusy) return;
+        if (_updateBusy)
+        {
+            if (manual && _activeUpdateCheck is { IsCancellationRequested: false }) { _checkWasRequested = true; SetModalChecking(); }
+            return;
+        }
         _updateBusy = true;
+        _checkWasRequested = manual;
+        using var cancel = new CancellationTokenSource();
+        _activeUpdateCheck = cancel;
         try
         {
             // FB-10/FB-7: the update address is no longer user-editable —
@@ -786,7 +819,9 @@ public partial class MainWindow : Window
             // on the next save).
             string url = UpdateChecker.UpdateManifestUrl;
             if (manual) { tvUpdateStatus.Text = Loc.Tr("正在检查更新…"); SetModalChecking(); }
-            var report = await UpdateChecker.FetchReportAsync(url);
+            var report = await UpdateChecker.FetchReportAsync(url, cancel.Token);
+            if (cancel.IsCancellationRequested || _reallyExit) return;
+            manual = _checkWasRequested;
             AppendLog($"[更新] {report.Summary}");
             if (report.Error is not null || report.Manifest is null)
             {
@@ -813,7 +848,10 @@ public partial class MainWindow : Window
             }
             if (!winNewer && androidNewer)
             {
+                _pendingWin = null;
                 _pendingAndroid = android;
+                navUpdateDot.IsVisible = true; btnSideUpdate.IsVisible = true;
+                btnSideUpdate.Content = Loc.F("手机端更新 {0}", "Phone update {0}", android!.Version);
                 tvUpdateStatus.Text = Loc.F("手机端有新版 v{0}（本机已是最新 {1}）", "Phone update available: v{0} (this PC is up to date on {1})", android!.Version, UpdateChecker.CurrentVersion);
                 if (manual) ShowPhoneOnlyModal(android);
                 else
@@ -832,13 +870,17 @@ public partial class MainWindow : Window
             tvUpdateStatus.Text = Loc.F("发现新版本 {0}（当前 {1}）", "Update {0} available (current {1})", info.Version, UpdateChecker.CurrentVersion);
             ShowFoundModal(info, _pendingAndroid);
         }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            tvUpdateStatus.Text = Loc.T("已取消检查更新", "Update check cancelled");
+        }
         catch (Exception ex)
         {
             tvUpdateStatus.Text = Loc.F("更新失败：{0}", "Update failed: {0}", ex.Message);
             if (manual) SetModalCheckFailed(ex.Message);
             else AppendLog($"[更新] 失败：{ex.Message}");
         }
-        finally { _updateBusy = false; }
+        finally { _activeUpdateCheck = null; _updateBusy = false; }
     }
 
     private async Task DownloadAndInstallAsync()
@@ -969,6 +1011,7 @@ public partial class MainWindow : Window
     public void RequestExit()
     {
         _reallyExit = true;
+        _activeUpdateCheck?.Cancel();
         _settings.Save(); _config.Save();
         try { _engine.Stop(); } catch { }
         try { _audio.Dispose(); } catch { }

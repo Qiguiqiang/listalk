@@ -229,6 +229,15 @@ public sealed class JitterBuffer
                 if (_buf.Count >= targetFrames) { _nextSeq = _buf.Keys.Min(); _primed = true; }
                 else return null;
             }
+            // WASAPI continues asking for silence while the phone isn't sending.
+            // Don't advance its sequence clock on an empty queue: after a source
+            // pause the sender resumes with the next contiguous sequence number.
+            if (_buf.Count == 0)
+            {
+                _primed = false;
+                Underruns++;
+                return null;
+            }
             uint seq = _nextSeq!.Value;
             byte[]? payload = _buf.GetValueOrDefault(seq);
             _buf.Remove(seq);

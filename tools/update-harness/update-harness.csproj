@@ -11,6 +11,7 @@
   <ItemGroup>
     <Compile Include="..\..\windows-native\AirBridge\Update.cs" Link="Update.cs" />
     <Compile Include="..\..\windows-native\AirBridge\LoopDetector.cs" Link="LoopDetector.cs" />
+    <Compile Include="..\..\windows-native\AirBridge\AudioRoutePolicy.cs" Link="AudioRoutePolicy.cs" />
     <Compile Include="..\..\windows-native\AirBridge\AudioService.cs" Link="AudioService.cs" />
     <Compile Include="..\..\windows-native\AirBridge\BridgeEngine.cs" Link="BridgeEngine.cs" />
     <Compile Include="..\..\windows-native\AirBridge\Core.cs" Link="Core.cs" />
