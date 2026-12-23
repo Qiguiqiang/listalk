@@ -1,103 +1,102 @@
 [English](README.md) | **简体中文**
 
-# 听说 LisTalk
+# LisTalk 听说
 
-## 让影音在电脑、手机和耳机之间自由接力。
+**将 Android 手机和耳机变成电脑的无线麦克风与扬声器。**
 
-**电脑的声音共享到手机和耳机，手机的麦克风共享给电脑 —— 通过 WiFi 或蓝牙。**
+听说在本地网络中双向接力音频。手机或连接的耳机可以作为电脑麦克风，也能播放电脑的声音。一台手机可同时连接多台电脑，各自独立控制音量及收发开关。
 
-听说把你的手机变成电脑的无线麦克风和无线扬声器：一端是 Android 手机，一端是电脑，两端装上 App 就能互相「借」声音。电脑放出的声音可以在手机上响、可以顺着手机再接力进你的耳机；你对着手机说话，声音就出现在电脑的麦克风里，会议、直播、录课软件直接能用。
+[下载最新版](https://github.com/Qiguiqiang/listalk/releases/latest) · [通信协议](PROTOCOL.md) · [系统架构](docs/ARCHITECTURE.md)
 
----
+## 主要功能
 
-## 它能干嘛
+- **双向音频：** 全双工 PCM，每帧 10 ms，包含系统及软件回声消除、双讲保护与反馈抑制。
+- **一台手机连接多台电脑：** 麦克风扇出、独立会话、多路返听混音，每台电脑独立音量和静音。
+- **发现与配对：** 局域网广播和 mDNS，支持设备上的 BLE 辅助近感；可通过二维码、六位配对码或手动 IP 配对。
+- **自适应：** 独立抖动缓冲、48/24/16 kHz 采样率调整、已配对设备重连。
+- **设备路由：** 手机扬声器、听筒、蓝牙或有线耳机；Windows WASAPI 与虚拟音频设备。
+- **后台运行：** Android 前台服务、Windows 系统托盘，实际效果取决于手机权限和电池策略。
+- **更新及语言：** Android 与 Windows 支持在线更新和中英双语界面，默认跟随系统语言；更新下载按清单中的 SHA-256 校验。
 
-### ① 手机当电脑的无线麦克风
-
-开会、直播、录课时不用守着电脑：手机揣兜里走动着说，声音实时进电脑，腾讯会议 / Zoom / OBS 里选到手机麦克风即可（Windows 走虚拟音频设备，见下文）。
-
-### ② 电脑的声音播到手机扬声器
-
-电脑在书房放视频、放音乐，人在客厅用手机就能听；晚上怕吵到家人，把声音转到手机、音量自己控制。
-
-### ③ 任何耳机，变成电脑的无线耳机 ⭐
-
-耳机连手机、手机连电脑 —— 电脑的声音经手机接力进耳机。**不管你的耳机是蓝牙的还是有线的、电脑有没有蓝牙，都能当电脑的无线耳机用**，耳机上的麦克风还能反过来给电脑当麦克风：戴着耳机在屋里走动开会，两头都通。
-
-### ④ 一台手机，同时连多台电脑
-
-手机麦克风可以同时扇出给多台电脑（比如台式机 + 笔记本同时在开会），多台电脑的声音也能混音回手机一起听，每台电脑独立音量、独立开关。
-
----
-
-## 特性
-
-- **低延迟**：自研 UDP 协议，10 ms 一帧 PCM 直传，WiFi 下目标延迟 < 50 ms，USB 连接 < 30 ms
-- **自适应**：抖动缓冲 20–60 ms 按网络质量自动调；丢包高时自动降采样率（48k → 24k → 16k）保流畅，网络恢复自动升回
-- **回声消除**：手机外放电脑声音的同时说话也不回灌 —— 平台 AEC + 自研 NLMS 实时抵消 + 双讲保护（你说话时不压你的声音）+ 啸叫守卫，多层一起工作
-- **AirDrop 式自动发现**：点「配对新电脑」自动弹出附近设备列表，点选即配对；局域网广播 + mDNS + BLE 近感三路并行，扫码和配对码只是兜底
-- **Mesh 漫游自动重连**：WiFi 在 Mesh 节点间切换、手机 IP 变化后，按设备身份自动重新对准、恢复推流，不用手动重连
-- **多通道接入（路线图）**：接力不挑链路 —— 当前已支持 WiFi 与 USB（网络共享 / adb 转发）；手机↔电脑**蓝牙直连**传声音、纯 USB 数据线直连正在开发中，协议本身与链路无关，通了哪条走哪条
-- **配对过的设备会被记住**：回到配对过的环境自动发现、按你的设置自动连接（可设为每次询问 / 总是自动 / 从不自动）
-- **两端后台工作**：电脑端托盘常驻、可开机自启；手机端前台服务保活，熄屏照常推流
-- **在线更新**：两端同版本成套发布，App 内按内置更新地址检查更新，下载后 SHA-256 校验、校验不过拒绝安装
-- **自有品牌虚拟音频驱动（Windows，可选）**：装上后 Windows 声音设置里出现「扬声器 / 麦克风（听说 LisTalk 虚拟音频设备）」，不用再借第三方虚拟声卡。当前为**测试签名版**：需要开启 Windows 测试模式并关闭 Secure Boot，仅适合自用，限制见 [driver/README.md](driver/README.md)
+蓝牙用于耳机与手机的连接，以及辅助近感发现；手机直接通过蓝牙向电脑传输音频不是当前已发布功能。USB 网络共享可承载同一局域网协议。
 
 ## 快速开始
 
-1. **下载**：到 [Releases](https://github.com/Qiguiqiang/listalk/releases) 下载最新版
-   - Android：`LisTalk-Android-v2.3.2.apk`（安装时请允许「安装未知应用」）
-   - Windows：`LisTalk-Setup-v2.3.2.exe` 安装包（未做代码签名，首次运行 Windows 会弹 SmartScreen 提示，点「更多信息 → 仍要运行」）
-   - Linux：用 `pc/` 目录的 Python 版（见 [pc/](pc/) 内脚本）
-2. 手机和电脑连**同一个 WiFi**（或用 USB 线 + adb 转发），两端打开 App
-3. 手机上点「配对新电脑」，在附近列表里点你的电脑，按提示核对两端显示的验证码一致即可
-4. 在电脑的会议/直播软件里，把麦克风选为听说的虚拟设备（或 VB-CABLE），扬声器同理；手机端可以选声音从扬声器、听筒还是耳机出
+### Android 与 Windows
 
-驱动（可选）：想用听说自有虚拟音频设备而不是 VB-CABLE 的，按 [driver/README.md](driver/README.md) 操作（需要一台装有 VS2022 + WDK 的 Windows 机器先构建一次）。
+1. 在 [Releases](https://github.com/Qiguiqiang/listalk/releases/latest) 下载同版本 Android APK 和 Windows 安装包。Android 需要允许安装 APK，并授予麦克风权限。
+2. 安装并启动两端，将电脑和手机连接到同一个可信 WiFi 网络，或者使用 USB 网络共享。
+3. 手机点击「配对新电脑」，选择附近电脑或通过配对二维码/配对码连接，核对两端验证码一致后确认。
+4. 手机作为麦克风时，在电脑会议或录制软件中选择对应虚拟麦克风；电脑声音回手机时，在电脑端选择相应声音采集源，手机端选择期望的输出设备。
+5. 分别检测两个方向，再播放电脑音频并对手机说话检查回声消除。连接第二台电脑即可测试混音与扇出。
 
-## 从源码构建
+Windows 安装包在包含驱动组件时，提供可选的听说虚拟音频驱动。该驱动是测试签名版，对 Windows 安全模式有前置要求，暂非正式签名驱动。一般使用场景可用已安装的 VB-CABLE 作为替代。详见[驱动文档](driver/README.md)。仅枚举到虚拟设备不代表音频通路已验证，仍应实际测试录放音；安装包本身未签名也可能触发 Windows SmartScreen。
 
-仓库结构：
+### Linux（参考实现）
 
-| 目录 | 内容 |
-|---|---|
-| `app/` | Android 端源码（Kotlin，纯框架 API，无 AndroidX） |
-| `windows-native/` | Windows 原生端（C# / Avalonia） |
-| `pc/` | Linux / 早期 Windows 的 Python 实现（Linux 端目前用这个） |
-| `driver/` | 自有品牌虚拟音频驱动（基于微软官方 SimpleAudioSample 样本改名，测试签名） |
-| `ui-design/` | UI 规格与高保真预览 |
-| `tools/` | 协议一致性检查与 JVM 测试 |
-| `docs/` | 架构与协议摘要（完整协议见根目录 `PROTOCOL.md`） |
+Python 版是以源码提供的 Linux 工具及参考端，不是现行 Windows 原生客户端，功能并不完全一致。需 Python、PortAudio 与兼容 PulseAudio 的音频服务（PulseAudio 或启用 `pipewire-pulse` 的 PipeWire）。在仓库根目录运行：
 
-- **Android**：无 Gradle，采用手工构建脚本 `build-android.sh`（aapt2 → kotlinc → d8 → apksigner）。需要 JDK 17、Android SDK（platform 34 / build-tools 34.0.0）、Kotlin 编译器；脚本内路径按本地环境调整。
-- **Windows**：.NET 8 SDK 打开 `windows-native/AirBridge/AirBridge.csproj` 构建；安装包用 NSIS 跑根目录 `installer.nsi` 打包（需先 publish 自包含单文件）。
-- **驱动**：VS2022 + WDK，按 [driver/README.md](driver/README.md) 的一键脚本构建签名并安装（测试签名版）。
+```bash
+bash pc/setup_linux_virtual.sh    # 可选：创建虚拟音频设备
+bash pc/start_linux.sh --gui
+```
 
-## 项目状态
+`bash pc/start_linux.sh --list-devices` 可列举音频设备，不加 `--gui` 为控制台模式。详见 [Linux 启动脚本](pc/start_linux.sh)和[虚拟音频配置](pc/setup_linux_virtual.sh)。
 
-个人开源项目，**积极开发中**。当前版本 v2.3.2。核心链路（双向推流、回声消除、自动发现、多设备、在线更新）已完成并通过本地自动化测试；听感、不同品牌手机的音频路由、各家 Mesh 路由器下的漫游表现等，仍在持续真机实测和打磨中 —— 欢迎在 Issues 里反馈你的机型和现象。
+## 系统架构
 
-也欢迎 PR：协议保持简单（一台手机对多台电脑、单 UDP 通道），改协议请先看 `PROTOCOL.md` 并跑 `tools/check_protocol_consistency.py`。
+```text
+Android 手机                         PC 1 / PC 2 / ...
+麦克风 ── 独立会话 ─────────────────▶ 虚拟麦克风
+扬声器 ◀─ 多路电脑音频混音 ─────────── WASAPI / 音频采集
+               UDP 47731（10 ms PCM16 单声道帧）
+```
+
+发现、配对、音频及保活共用 UDP 47731；手机全部会话统一调整采样率，各会话独立抖动缓冲。回声处理使用最终播放混音作为参考信号。包格式见 [PROTOCOL.md](PROTOCOL.md)，实现概述见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
+## 源码构建
+
+| 组件 | 源码与工具 |
+| --- | --- |
+| Android | [`app/`](app/) — Kotlin、原生 Android 框架，无 Gradle 或 AndroidX；JDK 17、Kotlin 编译器、Android SDK platform/build-tools 34 |
+| Windows | [`windows-native/AirBridge/`](windows-native/AirBridge/) — .NET 8、Avalonia、NAudio；win-x64，NSIS 安装包 |
+| Linux | [`pc/`](pc/) — Python + sounddevice |
+| 虚拟音频驱动 | [`driver/`](driver/) — VS 2022 + WDK，测试签名 |
+| 虚拟摄像头 | [`windows-native/VirtualCamera/`](windows-native/VirtualCamera/) — Windows Media Foundation 开发源码 |
+| 测试 | [`tools/`](tools/) 和 [`pc/test_protocol.py`](pc/test_protocol.py) |
+
+Android：按 `build-android.sh` 配置 SDK 与编译器路径，然后运行：
+
+```bash
+bash build-android.sh
+```
+
+脚本以 aapt2、Kotlin、d8、zipalign、apksigner 构建；本地生成的调试密钥仅供开发，不能替代已有发布签名密钥进行覆盖升级。
+
+Windows：在 Windows 上使用 .NET 8 构建/发布 [AirBridge 项目](windows-native/AirBridge/AirBridge.csproj)，再通过 [installer.nsi](installer.nsi) 打包。可选驱动需另行构建，参考[安装包集成说明](driver/INTEGRATION-IN-SETUP.md)。
+
+在仓库根目录运行不依赖音频硬件的测试：
+
+```bash
+python3 pc/test_protocol.py
+bash tools/run_jvm_tests.sh
+python3 tools/check_protocol_consistency.py
+```
+
+JVM 测试需 Java 和 Kotlin。源码仓库不包含 APK 或 EXE；发布前应对实际构建产物执行 `python3 tools/check_protocol_consistency.py --require-release-artifacts --artifact-dir releases`，通过后再更新 `update.json`。
+
+## 当前状态与限制
+
+当前发布清单中的 Android 和 Windows 版本均为 **v2.3.2**。实际延迟、回声消除和音频路由因手机、耳机、系统和网络而异；低延迟是设计目标，界面延迟徽章显示网络往返时间，而非完整音频链路延迟。
+
+- 配对依赖本地令牌及哈希，UDP 音频传输暂未端到端加密，请仅在可信局域网内使用。
+- Android 音频焦点、采集、设备切换与 Mesh 漫游仍需真机验证。
+- 摄像头接力及虚拟摄像头仍是开发领域，v2.3.2 Windows 发布版不包含可用虚拟摄像头功能。
+- 手机电脑间蓝牙直接传音频、非网络 USB 音频直连、Opus 压缩仍属未来功能，协议预留字段不代表已经实现。
+- Windows 驱动正式签名以及跨平台可复现发布构建仍是开发目标。
+
+反馈问题时请提供设备型号、操作系统/应用版本、网络与受影响的音频方向：[Issues](https://github.com/Qiguiqiang/listalk/issues)。
 
 ## 许可证
 
-[Apache License 2.0](LICENSE) © 2026 Gray
-
-免费使用、修改和分发，保留许可证与版权声明即可。
-
----
-
-## English Summary
-
-**LisTalk — let audio and video relay freely between your PC, your phone, and your earphones.**
-
-LisTalk turns an Android phone into a wireless microphone and speaker for your computer, over WiFi (or USB/Bluetooth-assisted discovery):
-
-- **Phone as a wireless mic** for meetings, streaming and recording on the PC
-- **PC audio played on the phone** — speaker, earpiece, or earphones
-- **Any earphones become your PC's wireless earphones**: earphones pair with the phone, the phone pairs with the PC, and PC audio relays through the phone into your ears — the earphone mic works back into the PC, too
-- **One phone, many PCs**: mic fan-out to several PCs at once, their audio mixed back
-
-Highlights: custom UDP protocol with 10 ms PCM frames, adaptive jitter buffer and sample-rate fallback, multi-layer echo cancellation (platform AEC + in-house NLMS with double-talk protection), AirDrop-style auto discovery (LAN broadcast + mDNS + BLE), Mesh-roaming auto-reconnect, background operation on both ends, and in-app updates with SHA-256 verification. An optional branded virtual audio driver for Windows (test-signed) is included under `driver/`.
-
-Personal open-source project under active development. Licensed under the [Apache License 2.0](LICENSE).
+[Apache License 2.0](LICENSE)。
