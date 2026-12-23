@@ -14,6 +14,10 @@ if(args.Length==2 && args[0]=="--make-jpeg"){
 }
 void Want(bool actual,string message){if(!actual)throw new Exception(message);Console.WriteLine("PASS "+message);}
 void Wait(Func<bool> p,string m)=>Want(SpinWait.SpinUntil(p,3000),m);
+Want(DesktopCameraOutput.CanToggle(true,false,false), "desktop output can always be stopped even if component and preview disappear");
+Want(!DesktopCameraOutput.CanToggle(false,false,true), "missing component prevents starting publication");
+Want(!DesktopCameraOutput.CanToggle(false,true,false), "missing live preview prevents starting publication");
+Want(DesktopCameraOutput.CanToggle(false,true,true), "installed component and live preview enable starting");
 var cfg=new AppConfig{DeviceId="pc-test",Token=Guid.NewGuid().ToString("N")};
 cfg.PairedPhones["phone-test"]=new AppConfig.PairedPhone{LastIp="127.0.0.1"};
 var engine=new BridgeEngine(cfg,new AppSettings());

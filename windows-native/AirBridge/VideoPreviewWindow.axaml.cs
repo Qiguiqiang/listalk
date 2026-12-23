@@ -75,7 +75,8 @@ public partial class VideoPreviewWindow : Window
             if (placeholder is not null) placeholder.IsVisible = false;
         }
         var output=_engine.DesktopOutput;
-        desktopCamera.IsEnabled=DesktopCameraOutput.InstalledFiles && (output?.Active==true||(_bitmap!=null && _engine.VideoStreaming));
+        var active=output?.Active==true;
+        desktopCamera.IsEnabled=DesktopCameraOutput.CanToggle(active,active||DesktopCameraOutput.InstalledFiles,_bitmap!=null && _engine.VideoStreaming);
         desktopCamera.Content=output?.Active==true?Loc.T("停止桌面输出","Stop camera output"):Loc.T("供桌面应用使用","Share with desktop apps");
         desktopHint.Text=output?.Error ?? (output?.Active==true?Loc.T("请在 64 位 DirectShow 应用选择 LisTalk Phone Camera。","Choose LisTalk Phone Camera in a 64-bit DirectShow application."):
             DesktopCameraOutput.InstalledFiles?Loc.T("当前仅在 LisTalk 内预览。","Preview is local to LisTalk."):Loc.T("仅预览：未安装可选的桌面摄像头组件。","Preview only: optional desktop camera component not installed."));

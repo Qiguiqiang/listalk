@@ -15,6 +15,9 @@ public sealed class DesktopCameraOutput : IDisposable
     private static readonly object ProbeLock=new();
     private static long _nextProbe;
     private static bool _installed;
+    // Never gate revocation on prerequisites for starting a new publication.
+    internal static bool CanToggle(bool active,bool componentInstalled,bool hasLivePreview)
+        => active || (componentInstalled && hasLivePreview);
     public static bool InstalledFiles {
         get {
             if(!OperatingSystem.IsWindows() || !Environment.Is64BitProcess) return false;

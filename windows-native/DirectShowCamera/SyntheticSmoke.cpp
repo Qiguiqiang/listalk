@@ -2,9 +2,12 @@
 // Opens only LisTalk's own COM filter in a disposable CI user. Never bind a
 // real camera.
 #include "../VirtualCamera/FrameChannelCore.h"
+#include <algorithm>
 #include <atomic>
+#include <cstdint>
 #include <cstdio>
 #include <dshow.h>
+#include <memory>
 #include <sddl.h>
 #include <stdexcept>
 #include <string>
@@ -78,6 +81,77 @@ bool Find(IBaseFilter **src) {
     return true;
   }
   return false;
+}
+// Capture stable instance identities, not friendly names or class IDs alone.
+// This code never calls BindToObject. Keep the private snapshot in an ephemeral
+// file and report counts only; hardware paths must not enter CI logs/artifacts.
+void SnapshotOthers(const wchar_t *destination, unsigned expectedOurs) {
+  Ptr<ICreateDevEnum> sys;
+  check(CoCreateInstance(CLSID_SystemDeviceEnum, nullptr, CLSCTX_INPROC_SERVER,
+                         IID_ICreateDevEnum, (void **)sys.put()),
+        "enumerate video category");
+  Ptr<IBindCtx> ctx;
+  check(CreateBindCtx(0, ctx.put()), "create moniker context");
+  Ptr<IEnumMoniker> en;
+  auto hr =
+      sys->CreateClassEnumerator(CLSID_VideoInputDeviceCategory, en.put(), 0);
+  std::vector<std::wstring> ids;
+  unsigned ourCount = 0;
+  if (hr != S_FALSE) {
+    check(hr, "video inventory");
+    Ptr<IMoniker> mk;
+    for (;;) {
+      hr = en->Next(1, mk.put(), nullptr);
+      if (hr == S_FALSE)
+        break;
+      check(hr, "read next device identity");
+      LPOLESTR raw = nullptr;
+      check(mk->GetDisplayName(ctx.p, nullptr, &raw),
+            "stable moniker identity");
+      std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> owned(raw,
+                                                               &CoTaskMemFree);
+      if (!raw || !*raw)
+        throw std::runtime_error("empty device identity");
+      bool oursFound = false;
+      Ptr<IPropertyBag> bag;
+      if (SUCCEEDED(mk->BindToStorage(ctx.p, nullptr, IID_IPropertyBag,
+                                      (void **)bag.put()))) {
+        VARIANT v;
+        VariantInit(&v);
+        CLSID id{};
+        oursFound = SUCCEEDED(bag->Read(L"CLSID", &v, nullptr)) &&
+                    V_VT(&v) == VT_BSTR && V_BSTR(&v) &&
+                    SUCCEEDED(CLSIDFromString(V_BSTR(&v), &id)) && id == ours;
+        VariantClear(&v);
+      }
+      if (oursFound)
+        ++ourCount;
+      else
+        ids.emplace_back(raw);
+    }
+  }
+  want(ourCount == expectedOurs,
+       "exactly the expected number of LisTalk devices");
+  std::sort(ids.begin(),
+            ids.end()); // compare multisets: separate instances stay separate.
+  std::unique_ptr<FILE, decltype(&fclose)> file(_wfopen(destination, L"wb"),
+                                                &fclose);
+  if (!file)
+    throw std::runtime_error("cannot create temporary inventory");
+  auto write = [&](const void *data, size_t size) {
+    if (fwrite(data, 1, size, file.get()) != size)
+      throw std::runtime_error("incomplete inventory");
+  };
+  const uint32_t count = static_cast<uint32_t>(ids.size());
+  write(&count, sizeof(count));
+  for (const auto &id : ids) {
+    uint32_t n = static_cast<uint32_t>(id.size());
+    write(&n, sizeof(n));
+    write(id.data(), n * sizeof(wchar_t));
+  }
+  if (fflush(file.get()))
+    throw std::runtime_error("inventory flush failed");
+  printf("Inventory: %u non-LisTalk devices; identities not logged.\n", count);
 }
 struct Map {
   HANDLE h = nullptr;
@@ -241,12 +315,19 @@ struct Runtime {
   }
 };
 int wmain(int argc, wchar_t **argv) {
-  if (argc != 2 ||
-      (wcscmp(argv[1], L"--present") && wcscmp(argv[1], L"--absent")))
+  bool snap = argc == 4 && !wcscmp(argv[1], L"--snapshot-other") &&
+              (!wcscmp(argv[3], L"0") || !wcscmp(argv[3], L"1"));
+  if (!snap && (argc != 2 || (wcscmp(argv[1], L"--present") &&
+                              wcscmp(argv[1], L"--absent"))))
     return 2;
   check(CoInitializeEx(nullptr, COINIT_MULTITHREADED), "initialize COM");
   int rc = 1;
   try {
+    if (snap) {
+      SnapshotOthers(argv[2], argv[3][0] - L'0');
+      CoUninitialize();
+      return 0;
+    }
     if (!wcscmp(argv[1], L"--absent")) {
       want(!Find(nullptr), "camera not enumerated");
       CoUninitialize();
