@@ -35,6 +35,30 @@ jobs:
           curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-time 120 https://github.com/Qiguiqiang/listalk/releases/download/android-v3.0.0/LisTalk-Android-v3.0.0.apk -o inputs/public.apk
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platform-tools" "build-tools;34.0.0" "emulator" "system-images;android-34;default;x86_64"
           python3 tools/android-install-smoke/installed.py inputs --manifest-only | tee evidence/apk-preflight.txt
+      - name: Install Ubuntu runtime libraries for the official emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          # QEMU links libpulse even under -no-audio. Only client/runtime
+          # libraries from Ubuntu; no PulseAudio server or hardware enabled.
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+            libpulse0 libasound2t64 libgl1 libegl1 libx11-xcb1 libxkbcommon-x11-0 libxcb-cursor0
+          emu="$ANDROID_HOME/emulator"
+          # ldd on a raw engine bypasses the SDK launcher, which ordinarily
+          # adds its bundled Qt and other SDK libraries. Use SDK directories
+          # only for this inspection, not globally or for the actual launch.
+          sdk_libs="$(find "$emu/lib64" -name '*.so*' -printf '%h\n' | sort -u | paste -sd ':' -)"
+          engines=("$emu/qemu/linux-x86_64/qemu-system-x86_64")
+          if [[ -x "${engines[0]}-headless" ]]; then engines+=("${engines[0]}-headless"); fi
+          for engine in "${engines[@]}"; do
+            out="evidence/ldd-$(basename "$engine").txt"
+            LC_ALL=C LD_LIBRARY_PATH="$sdk_libs" ldd "$engine" | tee "$out"
+            if grep -F '=> not found' "$out"; then
+              echo "::error::Unresolved host dependency in $(basename "$engine"); emulator not started."
+              exit 1
+            fi
+          done
       - name: First install, coexistence, OS-approved same-version replacement and rollback launch
         shell: bash
         env:
