@@ -6,10 +6,10 @@ cd "$(dirname "$0")"
 
 export JAVA_HOME="${JAVA_HOME:-$HOME/tools/jdk17}"
 export PATH="$JAVA_HOME/bin:$PATH"
-SDK="$HOME/android-sdk"
+SDK="${ANDROID_HOME:-$HOME/android-sdk}"
 BT="$SDK/build-tools/34.0.0"
 ANDROID_JAR="$SDK/platforms/android-34/android.jar"
-KOTLINC="$HOME/tools/kotlinc/bin/kotlinc"
+KOTLINC="${KOTLINC:-$HOME/tools/kotlinc/bin/kotlinc}"
 WORK="build-manual/work"
 VERSION=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' app/src/main/AndroidManifest.xml)
 if [[ -z "$VERSION" ]]; then echo "Missing android:versionName" >&2; exit 1; fi
@@ -42,7 +42,7 @@ mkdir -p "$WORK/javac-out"
 "$JAVA_HOME/bin/jar" cf "$WORK/java-gen.jar" -C "$WORK/javac-out" .
 
 echo "== 3/5 DEX =="
-STDLIB="$HOME/tools/kotlinc/lib/kotlin-stdlib.jar"
+STDLIB="$(cd "$(dirname "$KOTLINC")/../lib" && pwd)/kotlin-stdlib.jar"
 "$BT/d8" --min-api 26 --lib "$ANDROID_JAR" --output "$WORK/dex" \
     "$WORK/app.jar" "$WORK/java-gen.jar" "$STDLIB" app/libs/zxing-core-3.5.3.jar
 
@@ -51,6 +51,13 @@ cp "$WORK/base.apk" "$WORK/unsigned.apk"
 (cd "$WORK/dex" && zip -q "../unsigned.apk" classes.dex)
 "$BT/zipalign" -f -p 4 "$WORK/unsigned.apk" "$WORK/aligned.apk"
 
+if [[ "${LISTALK_UNSIGNED_CANDIDATE:-0}" == 1 ]]; then
+    OUT="build-manual/Listalk-v${VERSION}-unsigned.apk"
+    cp "$WORK/aligned.apk" "$OUT"
+    "$BT/zipalign" -c 4 "$OUT"
+    echo "UNSIGNED CANDIDATE ONLY: $OUT"
+    exit 0
+fi
 echo "== 5/5 签名 =="
 mkdir -p build-manual
 if [ ! -f build-manual/debug.keystore ]; then

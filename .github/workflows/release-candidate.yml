@@ -1,0 +1,87 @@
+name: Build unsigned candidates (no publication)
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Candidate x.y.z, newer than both live versions"
+        required: true
+        type: string
+      version_code:
+        description: "Android versionCode, higher than current"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+env:
+  NEXT: ${{ inputs.version }}
+  CODE: ${{ inputs.version_code }}
+
+jobs:
+  android:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build aligned unsigned Android candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          curl -fLsS --retry 2 https://github.com/JetBrains/kotlin/releases/download/v1.9.24/kotlin-compiler-1.9.24.zip -o "$RUNNER_TEMP/kotlin.zip"
+          echo "eb7b68e01029fa67bc8d060ee54c12018f2c60ddc438cf21db14517229aa693b  $RUNNER_TEMP/kotlin.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/kotlin.zip" -d "$RUNNER_TEMP/listalk-kotlin"
+          export KOTLINC="$RUNNER_TEMP/listalk-kotlin/kotlinc/bin/kotlinc"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-34" "build-tools;34.0.0"
+          python3 tools/check_protocol_consistency.py
+          python3 pc/test_protocol.py
+          bash tools/run_jvm_tests.sh
+          python3 release/stage_version.py "$NEXT" "$CODE"
+          LISTALK_UNSIGNED_CANDIDATE=1 bash build-android.sh
+          APK="build-manual/Listalk-v${NEXT}-unsigned.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" | sed -n '1p'
+          mkdir -p candidate
+          cp "$APK" candidate/
+          printf '%s\n' "$GITHUB_SHA" > candidate/source-commit.txt
+          git diff --exit-code -- update.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-unsigned-candidate
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 7
+  windows:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 8.0.428
+      - name: Compile Windows client (not a Setup)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          python release/stage_version.py "$env:NEXT" "$env:CODE"
+          if ($LASTEXITCODE -ne 0) { throw "Source version check failed" }
+          dotnet publish windows-native/AirBridge/AirBridge.csproj -c Release -r win-x64 -o candidate
+          if ($LASTEXITCODE -ne 0) { throw "Build failed" }
+          $v = (Get-Item candidate/AirBridge.exe).VersionInfo.ProductVersion
+          if ($v.Split('+')[0] -ne $env:NEXT) { throw "Unexpected PE version: $v" }
+          $env:GITHUB_SHA | Set-Content candidate/source-commit.txt
+          git diff --exit-code -- update.json
+          if ($LASTEXITCODE -ne 0) { throw "Must not advance live manifest" }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-app-not-setup
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 7
+
