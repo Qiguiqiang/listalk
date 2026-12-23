@@ -1,4 +1,4 @@
-# Windows WDK compilation + INF validation only. No signing, install, release or binary upload.
+# WDK QA only. Push never exports a binary. Opt-in manual lab handoff is not a release.
 name: Check experimental audio driver and INF
 
 on:
@@ -8,6 +8,12 @@ on:
       - "driver/**"
       - ".github/workflows/build-driver.yml"
   workflow_dispatch:
+    inputs:
+      handoff:
+        description: 'Export unsigned QA lab inputs only (not installable, not an HLK submission)'
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
 
@@ -128,4 +134,22 @@ jobs:
         run: python -m unittest discover -s driver/ci -p "test_*.py" -v
 
       - name: Compile and independently verify actual packaged INF (/w and /h)
+        env:
+          LISTALK_LAB_HANDOFF: ${{ github.event_name == 'workflow_dispatch' && inputs.handoff == true && 'true' || 'false' }}
         run: python driver/ci/check_wdk.py
+
+      # New staging directory created at the end of the same validated process.
+      # Only renamed allowlisted blobs + manifest and warning; never a package tree.
+      - name: Retain unsigned lab inputs only (3 days, never a release)
+        if: success() && github.event_name == 'workflow_dispatch' && inputs.handoff == true && github.ref == 'refs/heads/qa/experimental-devices' && github.run_attempt == '1'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: UNSIGNED-LAB-ONLY-LisTalk-Audio-x64-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/listalk-lab-only/READ-FIRST.txt
+            ${{ runner.temp }}/listalk-lab-only/manifest.json
+            ${{ runner.temp }}/listalk-lab-only/SimpleAudioSample.inf.unsigned
+            ${{ runner.temp }}/listalk-lab-only/simpleaudiosample.sys.unsigned
+            ${{ runner.temp }}/listalk-lab-only/SimpleAudioSample.cat.unsigned
+          if-no-files-found: error
+          retention-days: 3

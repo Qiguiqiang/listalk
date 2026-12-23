@@ -1,5 +1,6 @@
 """WDK 26100 x64 compile + independent INF validation. Never sign/install/publish."""
 from pathlib import Path
+from lab_handoff import KIT, MODES, NAMES, stage
 import hashlib
 import os
 import re
@@ -10,7 +11,6 @@ import tempfile
 
 REPO = Path(__file__).resolve().parents[2]
 SAMPLE = REPO / "driver" / "src" / "SimpleAudioSample"
-KIT = "10.0.26100.0"
 INTERNAL = re.compile(r"INF verification exception|validation failed to execute|unable to load DLL|unhandled exception", re.I)
 BUILD_ERROR = re.compile(r":\s*(?:fatal\s+)?error(?:\s+[a-z0-9]+)?\s*:", re.I)
 VERDICT = re.compile(r"\bINF is VALID\b", re.I)
@@ -68,22 +68,33 @@ def main():
     if rc: raise RuntimeError("; ".join(problems))
     pkg = SAMPLE / "x64" / "Release" / "package"
     inf = require_file(pkg / "SimpleAudioSample.inf")
-    for member in (inf, require_file(pkg / "simpleaudiosample.sys"), require_file(pkg / "SimpleAudioSample.cat")):
-        print(f"{member.name} {member.stat().st_size} bytes SHA256={hashlib.sha256(member.read_bytes()).hexdigest()}")
+    hashes = {}
+    for name in NAMES:
+        member = require_file(pkg / name)
+        hashes[name] = hashlib.sha256(member.read_bytes()).hexdigest()
+        print(f"{name} {member.stat().st_size} bytes SHA256={hashes[name]}")
+    passed_modes = []
     with tempfile.TemporaryDirectory() as tmp:
         # A short INF with a missing mandatory [Version] is never installed.
         # Verify the native checker actually rejects input, not just its presence.
         bad = Path(tmp) / "InvalidControl.inf"
         bad.write_text("; negative control: intentionally no Version section\r\n", encoding="ascii")
-        for mode in ("/w", "/h"):
+        for mode in MODES:
             # /w mirrors DriverTargetPlatform=Windows Driver; /h checks WHQL rules
             # for this exact WDK, NOT a dashboard signature or hardware acceptance.
             nrc, nlog = run([tool, "/v", mode, bad], tool.parent, env)
-            if not INVALID.search(nlog) or INTERNAL.search(nlog) or VERDICT.search(nlog):
+            if nrc == 0 or not INVALID.search(nlog) or INTERNAL.search(nlog) or VERDICT.search(nlog):
                 problems.append(f"{mode}: negative control did not give a real invalid verdict (exit {nrc})")
             arc, alog = run([tool, "/v", mode, inf], tool.parent, env)
-            if not verifier_ok(arc, alog): problems.append(f"{mode}: packaged INF lacked a clean valid verdict (exit {arc})")
+            if not verifier_ok(arc, alog):
+                problems.append(f"{mode}: packaged INF lacked a clean valid verdict (exit {arc})")
+            if not problems: passed_modes.append(mode)
     if problems: raise RuntimeError("; ".join(problems))
+    if os.environ.get("LISTALK_LAB_HANDOFF") == "true":
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO, text=True).strip()
+        stage(pkg, hashes, Path(os.environ["RUNNER_TEMP"]) / "listalk-lab-only",
+              os.environ, head, passed_modes)
+        print("Staged unsigned lab input bytes, hashes and source provenance (not a release).")
     print("PASS: x64 WDK compilation + packaged INF validated (/w, /h); not signed or installed.")
 
 
