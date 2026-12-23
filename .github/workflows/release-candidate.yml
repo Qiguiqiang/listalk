@@ -44,7 +44,8 @@ jobs:
           "$RUNNER_TEMP/listalk-python/bin/python" pc/test_protocol_product.py
           python3 release/check_live_assets.py
           python3 release/stage_version.py "$NEXT" "$CODE"
-          LISTALK_UNSIGNED_CANDIDATE=1 bash build-android.sh
+          # Kotlin 1.9.24 CLI defaults to a 256 MiB heap; the full Android source exceeds it.
+          JAVA_OPTS="${JAVA_OPTS:+$JAVA_OPTS }-Xms256m -Xmx1400m" LISTALK_UNSIGNED_CANDIDATE=1 bash build-android.sh
           APK="build-manual/Listalk-v${NEXT}-unsigned.apk"
           test -s "$APK"
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" | sed -n '1p'
