@@ -547,6 +547,10 @@ class MainActivity : Activity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 val info = report.info
                 when {
+                    report.unpublished -> {
+                        tvInfo.text = getString(R.string.update_unpublished_v3)
+                        if (manual) Toast.makeText(this, R.string.update_unpublished_v3, Toast.LENGTH_SHORT).show()
+                    }
                     report.error != null || info == null -> {
                         val reason = report.error ?: getString(R.string.update_manifest_invalid)
                         tvInfo.text = getString(R.string.update_check_failed_card, reason) + "\n" + report.summary
@@ -577,14 +581,16 @@ class MainActivity : Activity() {
         tvInfo.text = getString(R.string.update_downloading_card, info.version)
         Toast.makeText(this, getString(R.string.update_downloading_toast), Toast.LENGTH_SHORT).show()
         Thread {
-            val dest = File(cacheDir, "airbridge-update.apk")
+            val dest = File(cacheDir, "listalk-update-${java.util.UUID.randomUUID()}.apk")
             val okDownload = UpdateChecker.downloadTo(info.url, dest)
             // Tamper gate: SHA-256 must match the manifest or we abort.
-            val okVerify = okDownload && UpdateChecker.verify(dest, info.sha256)
+            val okVerify = okDownload && UpdateChecker.verify(dest, info.sha256) &&
+                UpdateChecker.isUpgradeOfThisApp(this, dest, info.version)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 when {
                     !okDownload -> {
+                        dest.delete()
                         tvInfo.text = getString(R.string.update_download_failed_card, info.version)
                         Toast.makeText(this, getString(R.string.update_download_failed_toast), Toast.LENGTH_LONG).show()
                     }

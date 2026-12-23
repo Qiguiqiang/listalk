@@ -2325,7 +2325,7 @@ object AudioEngine {
         }
         s.versionMismatch =
             (s.pcProtoVersion > 0 && s.pcProtoVersion != Protocol.PROTO_VERSION) ||
-            (s.pcAppVersion.isNotEmpty() && majorMinor(s.pcAppVersion) != majorMinor(UpdateChecker.APP_VERSION))
+            (!ReleaseChannel.IS_V3 && s.pcAppVersion.isNotEmpty() && majorMinor(s.pcAppVersion) != majorMinor(UpdateChecker.APP_VERSION))
     }
 
     private fun onHelloAck(s: Session, json: String) {

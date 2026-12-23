@@ -3,6 +3,9 @@ package com.qi.phoneaudiobridge
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
+import android.content.pm.PackageManager
+import android.content.pm.PackageInfo
+import android.os.Build
 import android.content.Intent
 import android.database.Cursor
 import android.net.Uri
@@ -34,8 +37,8 @@ import java.security.MessageDigest
  * URIs are rejected by the installer on API 24+.
  */
 object UpdateChecker {
-    const val APP_VERSION = "2.3.2"
-    const val DEFAULT_UPDATE_MANIFEST_URL = "https://raw.githubusercontent.com/Qiguiqiang/listalk/main/update.json"
+    const val APP_VERSION = ReleaseChannel.APP_VERSION
+    const val DEFAULT_UPDATE_MANIFEST_URL = ReleaseChannel.DEFAULT_UPDATE_MANIFEST_URL
 
     /**
      * User-visible templates for fetch failures / the diagnostics summary.
@@ -66,12 +69,27 @@ object UpdateChecker {
 
     fun parseManifest(json: String): UpdateInfo? {
         val root = try { JSONObject(json) } catch (_: Exception) { return null }
-        val a = root.optJSONObject("android") ?: return null
+        val a = if (ReleaseChannel.IS_V3) {
+            if (!isOurV3Channel(root) || root.optString("state") != "published") return null
+            root.optJSONObject("androidV3") ?: return null
+        } else root.optJSONObject("android") ?: return null
         val version = a.optString("version")
         val url = a.optString("url")
         val sha = a.optString("sha256")
         if (version.isEmpty() || url.isEmpty() || sha.isEmpty()) return null
+        if (ReleaseChannel.IS_V3 && (!Regex("[0-9]+\\.[0-9]+\\.[0-9]+").matches(version) ||
+                !sha.matches(Regex("[A-Fa-f0-9]{64}")) ||
+                url != "https://github.com/Qiguiqiang/listalk/releases/download/android-v$version/LisTalk-Android-v$version.apk")) return null
         return UpdateInfo(version, url, sha, a.optString("notes"))
+    }
+
+    private fun isOurV3Channel(root: JSONObject) =
+        root.optString("channel") == "listalk-android-v3" && root.optString("packageName") == ReleaseChannel.APP_ID
+
+    fun isUnpublished(json: String): Boolean {
+        val root = try { JSONObject(json) } catch (_: Exception) { return false }
+        return ReleaseChannel.IS_V3 && isOurV3Channel(root) && root.optString("state") == "unpublished" &&
+            !root.has("androidV3") && !root.has("android")
     }
 
     /** Numeric dotted-version compare: is [remote] strictly newer than [local]? */
@@ -99,7 +117,8 @@ object UpdateChecker {
         val httpCode: Int,               // -1 = no HTTP response at all
         val info: UpdateInfo?,           // android entry
         val partnerVersion: String?,     // windows entry version, same manifest
-        val error: String?               // plain-language failure reason
+        val error: String?,              // plain-language failure reason
+        val unpublished: Boolean = false
     ) {
         /** One-line diagnostics summary (URL + HTTP status + versions). */
         val summary: String
@@ -134,7 +153,9 @@ object UpdateChecker {
             } else {
                 val text = conn.inputStream.bufferedReader(Charsets.UTF_8).readText()
                 val info = parseManifest(text)
-                if (info == null) {
+                if (isUnpublished(text)) {
+                    FetchReport(manifestUrl, code, null, null, null, unpublished = true)
+                } else if (info == null) {
                     FetchReport(manifestUrl, code, null, null, strings.errorInvalidManifest)
                 } else {
                     FetchReport(manifestUrl, code, info, parsePartnerVersion(text), null)
@@ -205,6 +226,25 @@ object UpdateChecker {
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
+    // Check before handing off to the OS: unlike a same-package update, an APK
+    // for a different app ID could otherwise be offered as a fresh installation.
+    @Suppress("DEPRECATION")
+    fun isUpgradeOfThisApp(context: Context, apk: File, expectedVersion: String): Boolean {
+        if (!ReleaseChannel.IS_V3) return true
+        return try {
+            val pm = context.packageManager
+            val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+            val me = pm.getPackageInfo(context.packageName, flags)
+            val next = pm.getPackageArchiveInfo(apk.absolutePath, flags) ?: return false
+            fun code(i: PackageInfo): Long = if (Build.VERSION.SDK_INT >= 28) i.longVersionCode else i.versionCode.toLong()
+            fun signer(i: PackageInfo) = (if (Build.VERSION.SDK_INT >= 28) i.signingInfo?.apkContentsSigners else i.signatures)?.singleOrNull()
+            val currentSigner = signer(me)
+            me.packageName == ReleaseChannel.APP_ID && next.packageName == me.packageName &&
+                next.versionName == expectedVersion && code(next) > code(me) &&
+                currentSigner != null && currentSigner == signer(next)
+        } catch (_: Exception) { false }
+    }
+
     /** The tamper gate: an APK is installed ONLY if its SHA-256 matches the manifest. */
     fun verify(file: File, expectedSha256: String): Boolean =
         file.exists() && sha256Hex(file).equals(expectedSha256.trim(), ignoreCase = true)
@@ -212,7 +252,7 @@ object UpdateChecker {
 
 /** Hands a verified APK to the system installer via our own provider URI. */
 object UpdateInstaller {
-    const val AUTHORITY = "com.qi.phoneaudiobridge.fileprovider"
+    const val AUTHORITY = ReleaseChannel.APP_ID + ".fileprovider"
     @Volatile var sharedFile: File? = null
 
     fun installIntent(context: Context, apk: File): Intent {

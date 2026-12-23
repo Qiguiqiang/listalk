@@ -163,11 +163,11 @@ class BridgeService : Service() {
         @Volatile var isRunning = false
         private const val CHANNEL_ID = "phone_audio_bridge"
         private const val NOTIF_ID = 1
-        const val ACTION_PAUSE = "com.qi.phoneaudiobridge.action.PAUSE"
-        const val ACTION_RESUME = "com.qi.phoneaudiobridge.action.RESUME"
-        const val ACTION_DISCONNECT = "com.qi.phoneaudiobridge.action.DISCONNECT"
-        const val ACTION_RETURN_CONNECT = "com.qi.phoneaudiobridge.action.RETURN_CONNECT"
-        const val ACTION_RETURN_IGNORE = "com.qi.phoneaudiobridge.action.RETURN_IGNORE"
-        const val ACTION_REFRESH_FG = "com.qi.phoneaudiobridge.action.REFRESH_FG"
+        const val ACTION_PAUSE = ReleaseChannel.APP_ID + ".action.PAUSE"
+        const val ACTION_RESUME = ReleaseChannel.APP_ID + ".action.RESUME"
+        const val ACTION_DISCONNECT = ReleaseChannel.APP_ID + ".action.DISCONNECT"
+        const val ACTION_RETURN_CONNECT = ReleaseChannel.APP_ID + ".action.RETURN_CONNECT"
+        const val ACTION_RETURN_IGNORE = ReleaseChannel.APP_ID + ".action.RETURN_IGNORE"
+        const val ACTION_REFRESH_FG = ReleaseChannel.APP_ID + ".action.REFRESH_FG"
     }
 }

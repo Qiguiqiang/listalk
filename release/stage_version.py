@@ -18,7 +18,7 @@ def stage(v,code):
     if not oldcode<code<=2100000000: raise ValueError('Android versionCode must increase')
     pairs={
         m:[(f'android:versionName="{old}"',f'android:versionName="{v}"',1),(f'android:versionCode="{oldcode}"',f'android:versionCode="{code}"',1)],
-        'app/src/main/java/com/qi/phoneaudiobridge/UpdateChecker.kt':[(f'const val APP_VERSION = "{old}"',f'const val APP_VERSION = "{v}"',1)],
+        'app/src/legacy/ReleaseChannel.kt':[(f'const val VERSION_CODE = {oldcode}',f'const val VERSION_CODE = {code}',1),(f'const val APP_VERSION = "{old}"',f'const val APP_VERSION = "{v}"',1)],
         'windows-native/AirBridge/Protocol.cs':[(f'const string AppVersion = "{old}"',f'const string AppVersion = "{v}"',1)],
         'windows-native/AirBridge/Update.cs':[(f'const string CurrentVersion = "{old}"',f'const string CurrentVersion = "{v}"',1),(f'AirBridge/{old}"',f'AirBridge/{v}"',3)],
         'windows-native/AirBridge/AirBridge.csproj':[(f'<Version>{old}</Version>',f'<Version>{v}</Version>',1)],

@@ -92,7 +92,7 @@ def main(artifact_dir=None, require_release_artifacts=False):
     proto_kt = read(os.path.join(ROOT, "app/src/main/java/com/qi/phoneaudiobridge/Protocol.kt"))
     engine_kt = read(os.path.join(ROOT, "app/src/main/java/com/qi/phoneaudiobridge/AudioEngine.kt"))
     main_kt = read(os.path.join(ROOT, "app/src/main/java/com/qi/phoneaudiobridge/MainActivity.kt"))
-    update_kt = read(os.path.join(ROOT, "app/src/main/java/com/qi/phoneaudiobridge/UpdateChecker.kt"))
+    update_kt = read(os.path.join(ROOT, "app/src/legacy/ReleaseChannel.kt"))
     protocol_md = read(os.path.join(ROOT, "PROTOCOL.md"))
     pc_path = os.path.join(ROOT, "pc/phone_audio_pc.py")
     pc_src = read(pc_path)
