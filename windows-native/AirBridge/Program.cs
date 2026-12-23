@@ -11,6 +11,25 @@ internal static class Program
     public static int Main(string[] args)
     {
 #if LISTALK_PORTABLE_PREVIEW
+        // Explicit disposable hosted-runner fixture only; never overwrite an existing preview profile.
+        // The legacy fixture is created and independently hashed by the workflow, never read here.
+        if (args.SequenceEqual(new[] {"--preview-profile-self-check"}))
+        {
+            if (!OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("LISTALK_DISPOSABLE_WINDOWS_QA") != "1")
+                return 5;
+            try
+            {
+                var expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LisTalk-Windows-Preview-v3");
+                if (!string.Equals(AppConfig.DirPath, expected, StringComparison.OrdinalIgnoreCase) || Directory.Exists(expected))
+                    return 6;
+                var config = AppConfig.Load(); var settings = AppSettings.Load();
+                if (config.DeviceId != "" || settings.Language != "" || settings.StartOnLogin || settings.AutoCheckUpdates) return 7;
+                config.EnsureIdentity(); config.Save(); settings.Language="en"; settings.Save();
+                return AppConfig.Load().DeviceId == config.DeviceId && config.DeviceId.Length != 0 &&
+                       AppSettings.Load().Language == "en" ? 0 : 8;
+            }
+            catch (Exception ex) { Console.Error.WriteLine(ex); return 9; }
+        }
         // An actual win-x64 smoke for an unpacked ZIP; no bridge, device, profile or registry access.
         if (args.SequenceEqual(new[] {"--preview-self-check"}))
         {

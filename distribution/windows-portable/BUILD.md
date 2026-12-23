@@ -16,3 +16,5 @@ $p = Start-Process '.\LisTalk-Portable-Preview.exe' -ArgumentList '--preview-sel
 if ($p.ExitCode -ne 0) { throw "Portable smoke failed: $($p.ExitCode)" }
 ```
 The smoke starts Avalonia's Windows platform without opening the app or bridge, checks the assembly identity, and exercises the bundled native JPEG codec. It must not be counted as phone pairing, hardware audio or a camera field test. Use two physical devices separately for that. The Windows EXE is unsigned unless a separately authorized publisher signing step is completed; do not suggest overriding organization security policy.
+
+On the clean Windows runner the workflow separately seeds fictional installed settings and pairing records, exercises the packaged EXE’s opt-in profile persistence check and compares the old SHA-256 values before/after. It refuses a non-empty environment; do not point this test at a real user profile.
