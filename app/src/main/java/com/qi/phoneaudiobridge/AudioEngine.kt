@@ -2390,7 +2390,7 @@ object AudioEngine {
 
     private class VideoFrame(val au: ByteArray, val keyframe: Boolean, val captureUs: Long, val request:String)
 
-    private val videoTxQueue = java.util.concurrent.ArrayBlockingQueue<VideoFrame>(60)
+    private val videoTxQueue = java.util.concurrent.ArrayBlockingQueue<VideoFrame>(3)
     private var videoTxThread: Thread? = null
     @Volatile private var videoFrameId = 0
     @Volatile private var videoTxSeq = 0
@@ -2476,7 +2476,7 @@ object AudioEngine {
                     continue
                 }
                 val payloads = try {
-                    VideoPackets.splitPayloads(videoFrameId, frame.au, frame.keyframe)
+                    VideoPackets.splitPayloads(videoFrameId, frame.au, frame.keyframe, VideoPackets.CODEC_JPEG, 32)
                 } catch (_: Exception) {
                     continue
                 }
@@ -2524,7 +2524,10 @@ object AudioEngine {
         val addr = s.addr ?: return
         val json = JSONObject().put("action", "state").put("streaming", streaming).put("request",s.cameraRequestId)
         if (reason != null) json.put("reason", reason)
-        sendTo(Protocol.TYPE_VIDEO_CTRL, json.toString().toByteArray(Charsets.UTF_8), addr)
+        val payload=json.toString().toByteArray(Charsets.UTF_8)
+        if(android.os.Looper.myLooper()==android.os.Looper.getMainLooper())
+            Thread({ sendTo(Protocol.TYPE_VIDEO_CTRL,payload,addr) }, "camera-state").start()
+        else sendTo(Protocol.TYPE_VIDEO_CTRL,payload,addr)
     }
 
     @Synchronized private fun handleVideoCtrl(s: Session, json: String) {

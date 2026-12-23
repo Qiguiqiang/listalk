@@ -845,6 +845,13 @@ class MainActivity : Activity() {
     }
 
     private var pendingCameraTarget:AudioEngine.CameraTarget?=null
+    private var cameraPermissionReady=false
+    private fun consumeCameraApproval(){
+        if(!cameraPermissionReady || !AudioEngine.uiInForeground) return
+        val target=pendingCameraTarget
+        cameraPermissionReady=false; pendingCameraTarget=null
+        if(target!=null) beginCamera(target)
+    }
     private fun chooseCameraTarget(){
         val targets=AudioEngine.cameraTargets()
         if(targets.isEmpty()){ Toast.makeText(this,R.string.camera_open_pc_first,Toast.LENGTH_LONG).show(); return }
@@ -914,10 +921,9 @@ class MainActivity : Activity() {
             tvScanHint.setTextColor(error)
         } else if (requestCode == REQ_CAMERA_RELAY) {
             // camera-relay toggle was waiting on this permission
-            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                pendingCameraTarget?.let { target -> handler.post { beginCamera(target) } }
-            }
-            pendingCameraTarget=null
+            cameraPermissionReady=grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED
+            if(!cameraPermissionReady) pendingCameraTarget=null
+            consumeCameraApproval()
             refreshUi()
         } else if (requestCode == REQ_BLE) {
             // nearby-devices permission decided: (re)start BLE scan either way
@@ -945,6 +951,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         AudioEngine.uiInForeground = true
+        consumeCameraApproval()
         refreshPlaybackVolumeSeek() // keys may have moved it while we were away
         polling = true
         handler.post(pollRunnable)

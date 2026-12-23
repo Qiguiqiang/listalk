@@ -36,6 +36,7 @@ object VideoPackets {
     const val MAX_FRAGS = 2048
 
     const val CODEC_H264 = 0
+    const val CODEC_JPEG = 1
 
     data class FragHeader(
         val frameId: Int,
@@ -105,15 +106,16 @@ object VideoPackets {
      * + chunk), WITHOUT the 16-byte protocol header — the form a sender
      * that packs its own headers (AudioEngine.sendTo) needs.
      */
-    fun splitPayloads(frameId: Int, au: ByteArray, keyframe: Boolean): List<ByteArray> {
+    fun splitPayloads(frameId: Int, au: ByteArray, keyframe: Boolean, codec: Int=CODEC_H264, envelopeBytes: Int=0): List<ByteArray> {
+        require(envelopeBytes in 0..64); val chunkSize = MAX_FRAG_DATA - envelopeBytes
         require(au.isNotEmpty()) { "cannot packetize an empty access unit" }
-        val fragCount = (au.size + MAX_FRAG_DATA - 1) / MAX_FRAG_DATA
+        val fragCount = (au.size + chunkSize - 1) / chunkSize
         require(fragCount <= MAX_FRAGS) { "access unit too large: ${au.size} B" }
         return (0 until fragCount).map { i ->
-            val off = i * MAX_FRAG_DATA
-            val len = minOf(MAX_FRAG_DATA, au.size - off)
+            val off = i * chunkSize
+            val len = minOf(chunkSize, au.size - off)
             val payload = ByteArray(SUBHEADER_SIZE + len)
-            packSubheaderInto(payload, 0, frameId, i, fragCount, keyframe, i == fragCount - 1)
+            packSubheaderInto(payload, 0, frameId, i, fragCount, keyframe, i == fragCount - 1, codec)
             System.arraycopy(au, off, payload, SUBHEADER_SIZE, len)
             payload
         }

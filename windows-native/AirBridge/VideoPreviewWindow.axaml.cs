@@ -13,7 +13,7 @@ public partial class VideoPreviewWindow : Window
     private readonly BridgeEngine _engine;
     private readonly DispatcherTimer _timer;
     private WriteableBitmap? _bitmap;
-    private long _renewAt;
+    private long _renewAt, _lastFresh;
     private long _shownIndex = -1;
 
     /// <summary>Parameterless ctor for the XAML runtime loader / designer;
@@ -44,14 +44,16 @@ public partial class VideoPreviewWindow : Window
         if(_engine.CameraRequested && Environment.TickCount64>=_renewAt){
             _renewAt=Environment.TickCount64+2000; _engine.RenewVideoRequest();
         }
-        if(!_engine.CameraRequested && _bitmap!=null){
+        if((!_engine.CameraRequested || Environment.TickCount64-_lastFresh>1500) && _bitmap!=null){
             if(img!=null)img.Source=null; _bitmap.Dispose(); _bitmap=null;
             if(placeholder!=null)placeholder.IsVisible=true;
         }
         if (_engine.TryGetLatestVideoFrame(_shownIndex, out var bgra, out int w, out int h, out long index)
             && bgra is not null)
         {
-            _shownIndex = index;
+            _shownIndex = index; _lastFresh=Environment.TickCount64;
+            if (_engine.CurrentVideoConfig is {} c)
+                bgra = CameraOrientation.Apply(bgra, ref w, ref h, c.Rotation, c.Mirrored);
             if (_bitmap is null || _bitmap.PixelSize.Width != w || _bitmap.PixelSize.Height != h)
             {
                 _bitmap?.Dispose();

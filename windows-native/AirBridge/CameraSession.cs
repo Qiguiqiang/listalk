@@ -56,7 +56,7 @@ public sealed partial class BridgeEngine
     }
     private void AcceptCameraConfig(byte[] payload){
         var o=ParseJson(payload); var id=Str(o,"request"); var generation=Str(o,"streamId");
-        int N(string k)=>o.TryGetValue(k,out var el) && el.TryGetInt32(out int v)?v:0;
+        int N(string k)=>o.TryGetValue(k,out var el) && el.ValueKind==JsonValueKind.Number && el.TryGetInt32(out int v)?v:0;
         int w=N("width"),h=N("height"),fps=N("fps"),rot=N("rotation");
         if(Str(o,"codec")!="mjpeg" || !Guid.TryParse(generation,out _) || w is <160 or >1280 || h is <120 or >960 || fps is <1 or >30 || rot is not (0 or 90 or 180 or 270))return;
         lock(_frameLock){
@@ -77,11 +77,12 @@ public sealed partial class BridgeEngine
         string session=""; int dropped=0;
         while(!ct.IsCancellationRequested && Running){
             var id=_cameraRequest; var config=CurrentVideoConfig;
-            if(session!=id){ reasm.Reset(); dropped=0; session=id; }
+            var generation=id+_cameraConfigIdentity;
+            if(session!=generation){ reasm.Reset(); dropped=0; session=generation; }
             bool work=false;
             if(_cameraQueue.TryDequeue(out var msg)){
                 work=true;
-                if(msg.Request==id && config!=null && VideoPackets.TryParseFrag(msg.Payload,out var f,out var d)){
+                if(msg.Request==id && config!=null && VideoPackets.TryParseFrag(msg.Payload,out var f,out var d) && f.Codec==1){
                     foreach(var au in reasm.Offer(f.FrameId,f.FragIndex,f.FragCount,true,d,NowMs())) PublishCameraFrame(id,config,au);
                 }
             }

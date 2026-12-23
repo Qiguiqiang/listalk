@@ -41,8 +41,12 @@ class ConsentCamera(private val context: Context, private val listener: CameraRe
                 val front = ch.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT
                 val r = ImageReader.newInstance(size.width, size.height, ImageFormat.JPEG, 2)
                 reader = r
+                @Suppress("DEPRECATION")
+                val displayQuarterTurns=(context.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay.rotation
+                val sensor=ch.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
+                val degrees=(sensor+(if(front) 1 else -1)*displayQuarterTurns*90+360)%360
                 val config = JSONObject().put("codec","mjpeg").put("width",size.width).put("height",size.height)
-                    .put("fps",12).put("rotation",ch.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0)
+                    .put("fps",12).put("rotation",degrees)
                     .put("mirrored",front).put("lensFacing", if(front) "front" else "back")
                     .put("streamId",java.util.UUID.randomUUID().toString())
                 var configured = false
