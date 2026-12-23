@@ -8,6 +8,8 @@
 
 [下载最新版](https://github.com/Qiguiqiang/listalk/releases/latest) · [通信协议](PROTOCOL.md) · [系统架构](docs/ARCHITECTURE.md)
 
+**Android 3.0.0 预发布版（可选）：** [下载已签名 APK](https://github.com/Qiguiqiang/listalk/releases/download/android-v3.0.0/LisTalk-Android-v3.0.0.apk) · [发行说明](https://github.com/Qiguiqiang/listalk/releases/tag/android-v3.0.0)。首次需手动安装，可与 2.x 并存，不用卸载。先停止旧版的音频服务，再打开 **LisTalk 3**、授予麦克风权限并重新配对电脑。Windows 继续用 **2.3.2**；此预发布版不会通过应用内更新推送。
+
 ## 主要功能
 
 - **双向音频：** 全双工 PCM，每帧 10 ms，包含系统及软件回声消除、双讲保护与反馈抑制。

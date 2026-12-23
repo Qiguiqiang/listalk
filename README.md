@@ -8,6 +8,8 @@ LisTalk relays audio in both directions on your local network. Speak into your p
 
 [Download the latest release](https://github.com/Qiguiqiang/listalk/releases/latest) · [Protocol](PROTOCOL.md) · [Architecture](docs/ARCHITECTURE.md)
 
+**Android 3.0.0 preview (optional):** [Download the signed APK](https://github.com/Qiguiqiang/listalk/releases/download/android-v3.0.0/LisTalk-Android-v3.0.0.apk) · [Release notes](https://github.com/Qiguiqiang/listalk/releases/tag/android-v3.0.0). Install it manually alongside 2.x; no uninstall is needed. Stop the old app’s audio service, open **LisTalk 3**, grant microphone access, and pair your PC again. Windows stays on **2.3.2**. This preview is not offered through in-app updates.
+
 ## Features
 
 - **Two-way audio:** full-duplex PCM audio in 10 ms frames, with platform and software echo cancellation, double-talk protection, and feedback safeguards.
