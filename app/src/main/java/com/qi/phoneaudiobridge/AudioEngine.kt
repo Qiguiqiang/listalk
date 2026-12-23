@@ -23,7 +23,6 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.security.MessageDigest
-import java.util.TreeMap
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
@@ -153,12 +152,10 @@ object AudioEngine {
         var winLost = 0L
         var winStartMs = 0L
         // jitter buffer
-        val jb = TreeMap<Int, ByteArray>()
-        var jbNextSeq = -1
-        var jbPrimed = false
+        val playout = AudioPlayoutQueue()
         val jitterBufferMs: Int get() = (jitterMs * 2.5).toInt().coerceIn(20, 60)
 
-        fun resetJitterBuffer() { synchronized(jb) { jb.clear(); jbPrimed = false; jbNextSeq = -1 } }
+        fun resetJitterBuffer() = playout.reset()
     }
 
     /** Merged view for the UI device-card list. */
@@ -276,12 +273,17 @@ object AudioEngine {
             android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> FocusPolicy.FocusEvent.LOSS_TRANSIENT_CAN_DUCK
             else -> null
         } ?: return@OnAudioFocusChangeListener
+        if (running) handleFocusEvent(event)
+    }
+
+    /** Called on the main Looper for both platform callbacks and immediate grants. */
+    private fun handleFocusEvent(event: FocusPolicy.FocusEvent) {
         val wasPaused = focusPolicy.downlinkPaused
         val wasDucked = focusPolicy.downlinkDucked
         focusPolicy.onFocusEvent(event, System.currentTimeMillis())
         val changed = focusPolicy.downlinkPaused != wasPaused || focusPolicy.downlinkDucked != wasDucked
         if (changed) {
-            Log.i(TAG, "audio focus change $change: downlink paused=${focusPolicy.downlinkPaused} ducked=${focusPolicy.downlinkDucked} (uplink unaffected)")
+            Log.i(TAG, "audio focus change $event: downlink paused=${focusPolicy.downlinkPaused} ducked=${focusPolicy.downlinkDucked} (uplink unaffected)")
             refreshServiceForeground()
         }
         if (event == FocusPolicy.FocusEvent.GAIN && (wasPaused || wasDucked)) {
@@ -331,15 +333,26 @@ object AudioEngine {
             }
         } catch (_: Exception) {}
         if (focusPolicy.shouldReRequestFocus(nowMs)) {
-            val req = audioFocusRequest
-            val res = if (req != null) {
-                try { am.requestAudioFocus(req) } catch (_: Exception) { android.media.AudioManager.AUDIOFOCUS_REQUEST_FAILED }
-            } else {
-                android.media.AudioManager.AUDIOFOCUS_REQUEST_FAILED
+            // The listener runs on main; serialize request results with GAIN/LOSS
+            // and discard a queued retry after stop/restart or another callback.
+            val req = audioFocusRequest ?: return
+            traceHandler.post {
+                val now = System.currentTimeMillis()
+                if (running && req === audioFocusRequest && focusPolicy.shouldReRequestFocus(now)) {
+                    val res = try { am.requestAudioFocus(req) } catch (_: Exception) { android.media.AudioManager.AUDIOFOCUS_REQUEST_FAILED }
+                    applyFocusRequestResult(res, retry = true, nowMs = now)
+                }
             }
-            focusPolicy.onFocusReRequestPerformed(nowMs)
-            Log.i(TAG, "audio focus re-request after permanent loss -> $res")
         }
+    }
+
+    private fun applyFocusRequestResult(result: Int, retry: Boolean, nowMs: Long) {
+        val outcome = when (result) {
+            android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED -> FocusPolicy.RequestResult.GRANTED
+            android.media.AudioManager.AUDIOFOCUS_REQUEST_DELAYED -> FocusPolicy.RequestResult.DELAYED
+            else -> FocusPolicy.RequestResult.FAILED
+        }
+        focusPolicy.requestEvent(outcome, retry, nowMs)?.let { handleFocusEvent(it) }
     }
 
     /** API 29+: is the platform muting our recorder for another
@@ -412,7 +425,7 @@ object AudioEngine {
     }
     /** True while the loop-guard note should be visible in the UI. */
     val loopGuardNoteActive: Boolean get() = System.currentTimeMillis() < loopNoteUntilMs
-    private var audioFocusRequest: android.media.AudioFocusRequest? = null
+    @Volatile private var audioFocusRequest: android.media.AudioFocusRequest? = null
     private var deviceCallback: android.media.AudioDeviceCallback? = null
     private var lastRateApplyMs = 0L
     private var silenceSinceMs = 0L
@@ -954,7 +967,8 @@ object AudioEngine {
     // ---------------- lifecycle ----------------
 
     fun start(context: Context) {
-        appContext = context.applicationContext
+        // Preserve the pre-33 in-app locale applied by the activity/service.
+        appContext = AppLocale.wrap(context.applicationContext)
         if (statusText.isEmpty()) statusText = str(R.string.engine_status_not_started)
         if (playoutDiagText.isEmpty()) playoutDiagText = str(R.string.playout_diag_not_started)
         prefs = appContext!!.getSharedPreferences("airbridge_registry", Context.MODE_PRIVATE)
@@ -1006,7 +1020,8 @@ object AudioEngine {
                 .setOnAudioFocusChangeListener(focusChangeListener, android.os.Handler(android.os.Looper.getMainLooper()))
                 .build()
             audioFocusRequest = req
-            am.requestAudioFocus(req)
+            val res = try { am.requestAudioFocus(req) } catch (_: Exception) { android.media.AudioManager.AUDIOFOCUS_REQUEST_FAILED }
+            applyFocusRequestResult(res, retry = false, nowMs = System.currentTimeMillis())
             applyOutputRoute()
             // OEMs may silently reset communication routing when audio
             // devices come and go: re-apply OUR pinned route (restore, not
@@ -2634,30 +2649,10 @@ object AudioEngine {
         rxPackets++
         val payload = ByteArray(len - Protocol.HEADER_SIZE)
         System.arraycopy(buf, Protocol.HEADER_SIZE, payload, 0, payload.size)
-        synchronized(s.jb) {
-            if (s.jbNextSeq == -1 || h.seq < s.jbNextSeq - 200) { s.jbNextSeq = h.seq; s.jbPrimed = false }
-            if (h.seq >= s.jbNextSeq) {
-                s.jb[h.seq] = payload
-                while (s.jb.size > 20) { s.jb.pollFirstEntry(); s.jbNextSeq = s.jb.firstKey() }
-            }
-        }
+        s.playout.offer(h.seq, payload)
     }
 
-    /** Pop one frame from a session's jitter buffer; null = conceal with silence. */
-    private fun popFrame(s: Session): ByteArray? {
-        synchronized(s.jb) {
-            if (!s.jbPrimed) {
-                val targetFrames = (s.jitterBufferMs / 10).coerceIn(2, 6)
-                if (s.jb.size >= targetFrames && s.jb.isNotEmpty()) {
-                    s.jbNextSeq = s.jb.firstKey()
-                    s.jbPrimed = true
-                } else return null
-            }
-            val frame = s.jb.remove(s.jbNextSeq)
-            s.jbNextSeq++
-            return frame
-        }
-    }
+    private fun popFrame(s: Session): ByteArray? = s.playout.pop(s.jitterBufferMs / 10)
 
     // ---------------- adaptation / presence loop ----------------
 

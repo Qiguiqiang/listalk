@@ -124,7 +124,7 @@
     <string name="manual_ip_msg">This is the last-resort option — for standard pairing, use the nearby list under “Pair new PC”.</string>
     <string name="manual_ip_empty_toast">Enter the PC’s IP first</string>
     <string name="manual_ip_need_search_toast">Tap “Start searching” first, then connect to the PC</string>
-    <string name="mic_perm_toast">Microphone permission is needed to send audio to the PC. Grant it, then tap again.</string>
+    <string name="mic_perm_toast">Microphone access is required. Allow it in the system app settings and try again.</string>
     <string name="scan_need_camera_perm_short">Camera permission is needed to scan — or use “Enter pairing code” below</string>
     <string name="scan_need_camera_perm_long">Camera permission is needed to scan — grant it and retry, or use “Enter pairing code” below</string>
     <string name="scan_not_soundrelay_qr">This isn’t a LisTalk pairing QR code</string>
@@ -332,4 +332,6 @@
     <string name="qr_open_failed">Camera failed to open. Retry, or use a pairing code.</string>
     <string name="connection_log">Connection log</string>
     <string name="connection_log_copied">Connection log copied (includes LAN addresses)</string>
+    <string name="btn_stop_service">Stop service</string>
+    <string name="bridge_start_failed">Could not start the service: %1$s</string>
 </resources>

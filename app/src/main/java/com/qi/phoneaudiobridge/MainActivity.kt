@@ -112,6 +112,7 @@ class MainActivity : Activity() {
     private lateinit var bannerReturnAsk: LinearLayout
     private lateinit var tvReturnAskText: TextView
     private var lastDiscoverSignature = ""
+    private val startGate = BridgeStartGate()
     private var usingService = false
     private var syncingEchoSwitches = false
 
@@ -207,6 +208,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AudioEngine.attachContext(applicationContext)
+        usingService = BridgeService.isRunning
         setContentView(R.layout.activity_main)
         // Foreground fallback (design §3.3 scheme D): while this Activity
         // is up, the hardware volume keys target the media stream — the
@@ -542,6 +544,7 @@ class MainActivity : Activity() {
                 updatePrefs().edit().putString("partner_latest_version", report.partnerVersion).apply()
             }
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 val info = report.info
                 when {
                     report.error != null || info == null -> {
@@ -579,6 +582,7 @@ class MainActivity : Activity() {
             // Tamper gate: SHA-256 must match the manifest or we abort.
             val okVerify = okDownload && UpdateChecker.verify(dest, info.sha256)
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 when {
                     !okDownload -> {
                         tvInfo.text = getString(R.string.update_download_failed_card, info.version)
@@ -674,9 +678,8 @@ class MainActivity : Activity() {
     private fun wireMainButtons() {
         btnStart.setOnClickListener {
             if (!AudioEngine.running) {
-                if (!ensureAudioPermissions()) return@setOnClickListener
                 AudioEngine.userPaused = false
-                startBridge()
+                withReadyBridge { /* starting the bridge is the requested action */ }
             } else if (AudioEngine.userPaused) {
                 AudioEngine.resumeAll()
                 // B-04: the foreground-service notification captured its
@@ -688,7 +691,7 @@ class MainActivity : Activity() {
                     startService(Intent(this, BridgeService::class.java)
                         .setAction(BridgeService.ACTION_REFRESH_FG))
                 }
-            } else if (AudioEngine.connectedCount >= 2) {
+            } else {
                 stopService(Intent(this, BridgeService::class.java))
                 AudioEngine.stop()
             }
@@ -731,6 +734,8 @@ class MainActivity : Activity() {
         val swSpk = findViewById<Switch>(R.id.cbSpeaker)
         tintSwitch(swMic, accent, accentDim)
         tintSwitch(swSpk, sky, skyDim)
+        swMic.isChecked = AudioEngine.micEnabled
+        swSpk.isChecked = AudioEngine.speakerEnabled
         swMic.setOnCheckedChangeListener { _, checked -> AudioEngine.micEnabled = checked }
         swSpk.setOnCheckedChangeListener { _, checked -> AudioEngine.speakerEnabled = checked }
 
@@ -804,11 +809,7 @@ class MainActivity : Activity() {
                     Toast.makeText(this, getString(R.string.manual_ip_empty_toast), Toast.LENGTH_SHORT).show()
                     return@setPositiveButton
                 }
-                if (!AudioEngine.running) {
-                    Toast.makeText(this, getString(R.string.manual_ip_need_search_toast), Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                AudioEngine.connectManual(ip)
+                withReadyBridge { AudioEngine.connectManual(ip) }
             }
             .setNegativeButton(getString(R.string.action_cancel), null)
             .show()
@@ -857,21 +858,52 @@ class MainActivity : Activity() {
 
     // ---------------- permissions ----------------
 
-    private fun ensureAudioPermissions(): Boolean {
-        val needed = ArrayList<String>()
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) needed.add(Manifest.permission.RECORD_AUDIO)
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) needed.add(Manifest.permission.POST_NOTIFICATIONS)
-        if (needed.isNotEmpty()) {
+    // A user gesture survives a permission sheet and asynchronous FGS startup.
+    // No QR token, code or destination is written to preferences or saved state.
+    private fun withReadyBridge(whenReady: () -> Unit) {
+        val needMic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+        val offerNotifications = Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            !AppSettings.prefs(this).getBoolean("offered_notification_permission", false)
+        val next = startGate.begin(AudioEngine.running, needMic || offerNotifications, whenReady)
+        if (next == BridgeStartGate.Step.REQUEST) {
+            val needed = ArrayList<String>()
+            if (needMic) needed.add(Manifest.permission.RECORD_AUDIO)
+            if (offerNotifications && Build.VERSION.SDK_INT >= 33) {
+                AppSettings.prefs(this).edit().putBoolean("offered_notification_permission", true).apply()
+                needed.add(Manifest.permission.POST_NOTIFICATIONS)
+            }
             requestPermissions(needed.toTypedArray(), REQ_AUDIO)
-            Toast.makeText(this, getString(R.string.mic_perm_toast), Toast.LENGTH_LONG).show()
-            return false
+        } else if (next == BridgeStartGate.Step.START) startRequestedBridge()
+    }
+
+    private fun startRequestedBridge() {
+        startGate.starting(android.os.SystemClock.elapsedRealtime())
+        try {
+            if (!AudioEngine.running) startBridge()
+            drainRequestedBridge()
+        } catch (e: RuntimeException) {
+            startGate.clear()
+            Toast.makeText(this, getString(R.string.bridge_start_failed, e.javaClass.simpleName), Toast.LENGTH_LONG).show()
         }
-        return true
+    }
+
+    private fun drainRequestedBridge() {
+        if (startGate.tick(AudioEngine.running, android.os.SystemClock.elapsedRealtime()) == BridgeStartGate.Step.TIMED_OUT) {
+            Toast.makeText(this, getString(R.string.bridge_start_failed, AudioEngine.statusText), Toast.LENGTH_LONG).show()
+        }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQ_CAMERA && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+        if (requestCode == REQ_AUDIO) {
+            val granted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            when (startGate.permissions(granted)) {
+                BridgeStartGate.Step.START -> startRequestedBridge()
+                BridgeStartGate.Step.DENIED -> Toast.makeText(this, R.string.mic_perm_toast, Toast.LENGTH_LONG).show()
+                else -> Unit
+            }
+        } else if (requestCode == REQ_CAMERA && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
             if (overlayScan.visibility == View.VISIBLE) startScanner()
         } else if (requestCode == REQ_CAMERA) {
             tvScanHint.text = getString(R.string.scan_need_camera_perm_short)
@@ -889,6 +921,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        startGate.clear()
         contentResolver.unregisterContentObserver(volumeObserver)
         stopScanner()
         // Wave 3 (plan A.1.3 consequence, audit B-02): destroying the
@@ -922,6 +955,7 @@ class MainActivity : Activity() {
     private val pollRunnable = object : Runnable {
         override fun run() {
             if (!polling) return
+            drainRequestedBridge()
             refreshUi()
             handler.postDelayed(this, 100)
         }
@@ -1132,13 +1166,12 @@ class MainActivity : Activity() {
                 btnStart.setBackgroundResource(R.drawable.btn_primary)
                 btnStart.setTextColor(onAccent)
             }
-            conn.size >= 2 -> {
+            else -> {
                 btnStart.visibility = View.VISIBLE
-                btnStart.text = getString(R.string.btn_stop_all)
+                btnStart.text = getString(if (conn.size >= 2) R.string.btn_stop_all else R.string.btn_stop_service)
                 btnStart.setBackgroundResource(R.drawable.btn_stop)
                 btnStart.setTextColor(error)
             }
-            else -> btnStart.visibility = View.GONE
         }
 
         // FB-12: a device that just disconnected loses any manual
@@ -1727,15 +1760,6 @@ class MainActivity : Activity() {
 
     // ---------------- pairing overlays ----------------
 
-    private fun ensureServiceRunning(): Boolean {
-        if (!AudioEngine.running) {
-            if (!ensureAudioPermissions()) return false
-            startBridge()
-            Toast.makeText(this, getString(R.string.engine_started_pairing_toast), Toast.LENGTH_SHORT).show()
-        }
-        return true
-    }
-
     private fun openScan(target: AudioEngine.DeviceView?) {
         pairTarget = target
         showOverlay(InteractionPolicy.Overlay.SCAN)
@@ -1787,14 +1811,17 @@ class MainActivity : Activity() {
             return
         }
         closeScan()
-        if (!ensureServiceRunning()) return
-        val name = o.optString("name")
-        val os = o.optString("os")
+        val target = pairTarget
+        withReadyBridge {
+            pairScannedTarget(ip, deviceId, o.optString("name"), o.optString("os"), token, target)
+        }
+    }
+
+    private fun pairScannedTarget(ip: String, deviceId: String, name: String, os: String, token: String, target: AudioEngine.DeviceView?) {
         AudioEngine.pairWithToken(ip, deviceId, name, os, token)
         awaitingIp = ip
         pairSubmittedAtMs = System.currentTimeMillis()
         // mismatch note (§4.1): scanned a different PC than the row tapped
-        val target = pairTarget
         if (target != null && target.deviceId != null && target.deviceId != deviceId) {
             Toast.makeText(this, getString(R.string.scan_different_pc_toast), Toast.LENGTH_LONG).show()
         }
@@ -1813,10 +1840,16 @@ class MainActivity : Activity() {
     private fun submitCode() {
         val code = etPairCode.text.toString().trim()
         if (code.length != 6) return
-        if (!ensureServiceRunning()) return
+        val target = pairTarget
+        withReadyBridge {
+            if (overlayStack.current == InteractionPolicy.Overlay.CODE && etPairCode.text.toString().trim() == code)
+                pairEnteredCode(code, target)
+        }
+    }
+
+    private fun pairEnteredCode(code: String, target: AudioEngine.DeviceView?) {
         tvCodeError.visibility = View.GONE
         pairSubmittedAtMs = System.currentTimeMillis()
-        val target = pairTarget
         if (target != null) {
             AudioEngine.pairAndConnect(target.ip, code)
             awaitingIp = target.ip
@@ -2232,9 +2265,12 @@ class MainActivity : Activity() {
         closeScan()
         showOverlay(InteractionPolicy.Overlay.DISCOVER)
         lastDiscoverSignature = ""
-        if (!ensureServiceRunning()) { /* sheet still lists what the engine hears once it starts */ }
-        ensureBlePermission()
-        AudioEngine.ensureBleScan()
+        withReadyBridge {
+            if (overlayStack.current == InteractionPolicy.Overlay.DISCOVER) {
+                ensureBlePermission()
+                AudioEngine.ensureBleScan()
+            }
+        }
     }
 
     private fun ensureBlePermission() {

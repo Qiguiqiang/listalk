@@ -124,7 +124,7 @@
     <string name="manual_ip_msg">这是最保底的方式：标准配对请用「配对新电脑」的附近列表。</string>
     <string name="manual_ip_empty_toast">先输入电脑 IP</string>
     <string name="manual_ip_need_search_toast">先点「开始搜索」，再连接电脑</string>
-    <string name="mic_perm_toast">需要麦克风权限才能把声音送到电脑，授权后再点一次</string>
+    <string name="mic_perm_toast">需要麦克风权限才能启动语音桥。请在系统应用设置中允许麦克风后再试。</string>
     <string name="scan_need_camera_perm_short">需要相机权限才能扫码——可以用下方「输入配对码」</string>
     <string name="scan_need_camera_perm_long">需要相机权限才能扫码——授权后重试，或用下方「输入配对码」</string>
     <string name="scan_not_soundrelay_qr">这不是听说的配对二维码</string>
@@ -332,4 +332,6 @@
     <string name="qr_open_failed">相机打开失败，请重试或用配对码</string>
     <string name="connection_log">连接日志</string>
     <string name="connection_log_copied">已复制连接日志（含局域网地址）</string>
+    <string name="btn_stop_service">停止服务</string>
+    <string name="bridge_start_failed">服务未能启动：%1$s</string>
 </resources>

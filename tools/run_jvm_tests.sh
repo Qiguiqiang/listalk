@@ -95,3 +95,7 @@ export PATH="${JAVA_HOME:+$JAVA_HOME/bin:}$PATH"
 "$KOTLINC" -jvm-target 17 -no-reflect -d tools/lan-test.jar \
     app/src/main/java/com/qi/phoneaudiobridge/{Protocol,SessionRecovery,ConnectionTrace}.kt tools/TestLanHandshake.kt
 "$JAVA" -cp "tools/lan-test.jar:$KOTLIN_STDLIB" TestLanHandshakeKt
+# Product interaction/transport boundary tests, without hardware or UI simulation.
+"$KOTLINC" -jvm-target 17 -no-reflect -d tools/android-product-test.jar \
+    app/src/main/java/com/qi/phoneaudiobridge/{AudioPlayoutQueue,BridgeStartGate,FocusPolicy}.kt tools/TestAndroidProduct.kt
+"$JAVA" -cp "tools/android-product-test.jar:$KOTLIN_STDLIB" TestAndroidProductKt

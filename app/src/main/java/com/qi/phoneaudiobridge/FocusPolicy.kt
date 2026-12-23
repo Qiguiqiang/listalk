@@ -36,11 +36,11 @@ class FocusPolicy {
     enum class FocusEvent { GAIN, LOSS, LOSS_TRANSIENT, LOSS_TRANSIENT_CAN_DUCK }
     enum class Downlink { ACTIVE, DUCKED, PAUSED }
 
-    var downlink: Downlink = Downlink.ACTIVE
+    @Volatile var downlink: Downlink = Downlink.ACTIVE
         private set
 
     /** Real telephony call in progress (ringing or off-hook). */
-    var inCall: Boolean = false
+    @Volatile var inCall: Boolean = false
         private set
 
     /** The ONLY gate on the mic uplink: a real call. */
@@ -48,7 +48,7 @@ class FocusPolicy {
     val downlinkPaused: Boolean get() = downlink == Downlink.PAUSED
     val downlinkDucked: Boolean get() = downlink == Downlink.DUCKED
 
-    private var reRequestAtMs = -1L
+    @Volatile private var reRequestAtMs = -1L
     private var reRequestAttempts = 0
 
     fun setInCall(value: Boolean) {
@@ -80,6 +80,15 @@ class FocusPolicy {
                 if (downlink != Downlink.PAUSED) downlink = Downlink.DUCKED
             }
         }
+    }
+
+    enum class RequestResult { GRANTED, DELAYED, FAILED }
+
+    /** Immediate GRANTED need not produce a GAIN callback; DELAYED must not play yet. */
+    fun requestEvent(result: RequestResult, retry: Boolean, nowMs: Long): FocusEvent? = when (result) {
+        RequestResult.GRANTED -> FocusEvent.GAIN
+        RequestResult.DELAYED -> FocusEvent.LOSS_TRANSIENT
+        RequestResult.FAILED -> if (retry) { onFocusReRequestPerformed(nowMs); null } else FocusEvent.LOSS
     }
 
     /** True when the engine should perform one focus re-request. */
