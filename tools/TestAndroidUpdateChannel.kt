@@ -8,7 +8,9 @@ fun main(args: Array<String>) {
     check(v3 == ReleaseChannel.IS_V3)
     val legacy = File("update.json").readText()
     val empty = File("update-v3.json").readText()
-    val version="3.0.1"
+    // Always exercise a later version, not the current candidate.
+    val base = ReleaseChannel.APP_VERSION
+    val version = "${base.substringBeforeLast('.')}.${base.substringAfterLast('.').toInt() + 1}"
     val entry=JSONObject().put("version",version).put("url",
         "https://github.com/Qiguiqiang/listalk/releases/download/android-v$version/LisTalk-Android-v$version.apk")
         .put("sha256","b".repeat(64)).put("notes","fixture only")
