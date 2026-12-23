@@ -1,44 +1,24 @@
-# INTEGRATION-IN-SETUP — 虚拟音频驱动并入主安装包（给主 Setup 开发用）
+# Native audio: build, package and acceptance gates
 
-目标：主安装包 `SoundRelay-Setup`（NSIS）在安装时**可选组件**形式带上本驱动，用户勾选后体验与 `一键安装.bat` 一致：装完 → 重启一次 → 自动续装 → 声音设置出现声音接力设备。本文是接口约定，不是实现代码。
+This is a **candidate**. It is not a Windows installer download or deployment approval. The public v2.3.2 application installer does not include this new data plane.
 
-## 1. 前提：二进制从哪来
+## Build and integration
 
-- 驱动三件套 `SimpleAudioSample.inf / simpleaudiosample.sys / SimpleAudioSample.cat` 由 `build-output\` 提供，必须在**打包 Setup 之前**在 Windows 构建机上产出（跑 `一键安装.bat` 的构建步或 `build-and-sign.bat`）。
-- Setup 工程应把 `build-output\` 缺失设为**构建期报错**（或至少禁用该组件并在构建日志里大声警告），绝不能打进一个没有驱动文件的安装包还让组件可勾选。
-- 随组件一起打包：`cert\driver-test-cert.cer`、续装脚本（直接复用 `一键安装.bat`，它本身就是状态驱动的）、`uninstall.bat` 里的移除逻辑（见 §5）。
+1. From the exact commit, use Windows x64, VS 2022, matching Windows SDK/WDK 10.0.26100 and the VS WDK component. Build `driver/src/SimpleAudioSample/SimpleAudioSample.sln /t:Rebuild /p:Configuration=Release /p:Platform=x64` with MSBuild. Run WDK INF verification, code analysis, and applicable HLK/driver compatibility testing. The old standalone build workflow produces only development artifacts; it never establishes production signing.
+2. Build the **current** `driver/devnode/devnode.cpp` (`driver/devnode/build-devnode.bat`, VS x64). The new helper operates only on `ROOT\LisTalkAudio`; it stages with SetupAPI, updates an existing single matching device without forced ranking, rolls back newly-created nodes on failed binding, handles reboot-required separately, and refuses duplicates/legacy identities. Use the unmodified dashboard-returned Microsoft-signed catalog and its exact matching SYS/INF. Privileged helper and both installers must use a normally trusted organization's timestamped Authenticode release signature; a self-signed publisher or repository test certificate is **not** acceptable.
+3. Secure Windows signing workstation: stage **only** `SimpleAudioSample.inf`, `SimpleAudioSample.cat`, `simpleaudiosample.sys`, `devnode.exe`. Pin your vetted publisher certificate's SHA-256 (DER encoding), set the Windows SDK signtool on PATH, run `production/Test-Payload.ps1 -Mode driver -Path <stage> -PublisherCertificateSha256 <pin>`. It verifies catalog owner and kernel trust + catalog membership of both SYS and INF, and trusted/helper publisher. No secrets belong in the repository or package.
+4. With NSIS 3.11+, build `production/LisTalkAudioSetup.nsi` defining `PROD_DRIVER_DIR`, `PUBLISHER_CERT_SHA256` and a unique numeric `DRIVER_BUILD` per published package. Sign the resulting **LisTalkAudioSetup.exe** with the pinned, trusted, timestamped product signer. Build the outer repository `installer.nsi` with `SRC_DIR`, `PROD_DRIVER_SETUP` and `PUBLISHER_CERT_SHA256`. Sign and verify that outer EXE as well. Gates run on Windows; each invocation of the PowerShell verifier uses the host's ordinary script policy. Do not disable that policy. Always use an audited, access-controlled release workspace.
+5. The public-release verifier must recursively unpack the outer and inner installers and compare every payload with the approved build. Outer: app EXE, icon and signed inner LisTalkAudioSetup.exe. Inner: approved INF/SYS/CAT, signed devnode.exe and MS-PL.txt, plus NSIS engine/uninstaller metadata. Reject surprise files, any PFX/P12/key, old trust/boot-changing scripts, unreviewed or signature-mismatched payloads. The previous release-candidate allow-list expected three old PowerShell helpers: **reject it for this format**, do not work around it. Promote neither an EXE-only build nor an unsigned installer. Require recorded clean-install, upgrade, uninstall and actual phone/PC duplex test results before any public asset, manifest update or automatic distribution.
 
-## 2. 组件页（NSIS）
+## Repeatable checks (synthetic tests are not device tests)
 
-- 形式：`Section`（可选、默认**不勾选**），放在主程序 Section 之后。
-- 组件名（界面原文）：`声音接力虚拟音频设备驱动（测试签名）`
-- 组件说明（Description 悬停/侧栏原文，建议照抄）：
+- CPU core: compile `tests/cable_test.cpp` as C++17 and run. It checks exact stereo PCM16→PCM32 values, FIFO order, underflow, truncation to capacity, session resets and protected-sample suppression.
+- `dotnet run -c Release --project driver/tests/RouteProbe -- --self-test`: offline 9-case stereo detector check covers correct signal, silence, missing right channel, channel swap, crosstalk, reversed direction, 1.2 s and 0.3 s interior silence, and missing callbacks.
+- On an isolated, normally secured Windows QA PC with a genuine production candidate, no physical microphone or headphones are needed for the **endpoint-only** test. Close user apps and LisTalk; leave normal volumes unmuted. Run `dotnet run -c Release --project driver/tests/RouteProbe -- --test-virtual-endpoints`. It refuses missing or duplicate roles, sends separate 600/800 Hz left/right tones to the dedicated mic feed and 1000/1200 Hz to the public speaker, simultaneously. Each virtual receiver and channel must have at least 54 clean 50 ms windows out of the fixed 60-window playback interval; among the samples received, no interior run of bad windows may exceed 150 ms. Completely absent callbacks reduce the total number of windows; the short probe does not timestamp or localize missing callbacks, so also check dropouts during the longer live test. Other marked channels must be <3.2% of target magnitude (about −30 dB). Even a healthy level on one channel cannot mask missing audio on the other. No audio is recorded. Exact thresholds are QA criteria, not latency or quality guarantees.
+- In the real Windows client and an Android phone on a LAN, select the routes in README. Verify both one-way paths independently, then at the same time with unrelated sources. A Windows call or recording app must receive clearly identifiable **phone** audio, not a locally generated tone; the phone must receive the intended **PC application** without its own voice. Test 10 min duplex, mute/unmute both ways, disconnect/reconnect, sample-rate change, sleep/wake, stop/start, 30 repeated reconnects, normal Windows endpoint volume/mute, no repeated previous-session audio, application-device renaming, unrelated physical and third-party endpoints, and multiple physical PCs/phones if supported.
+- On clean Windows 11 x64 (incl. Secure Boot and Memory Integrity **enabled**), install/reinstall; require exactly one `ROOT\LisTalkAudio` and three exact role-tagged endpoints. Confirm no trust, boot or default-device policy changes by the installer. Verify that the outer interactive setup distinguishes child exit 0, 3010 (reboot pending), cancellation, unsupported OS, pending legacy setup, failure and unknown outcome. A completed application install never proves audio works. Verify UAC refusal, registered device status, logs in setup details and `%SystemRoot%\INF\setupapi.dev.log`, plus reboot-required behavior without automatic reboot. Verify package/target combinations explicitly; this source has **not** been run on Windows 11 hardware.
+- Upgrade from a preserved v2.3.2 machine: old `ROOT\SimpleAudioSample`, unrelated drivers, saved endpoint IDs, network settings and pairings remain untouched. An old pending continuation must block with a meaningful message, not launch a batch file. Separately verify an older **production** release's upgrade, cancellation/rollback and uninstall of the later one; remove only the owned node/package, not unrelated OEM INFs or trust anchors. A per-user app uninstall leaves the separate machine-wide driver for other users. Confirm service/driver path, no duplicate nodes and default routes before and after. Explicitly reselect the new source and destination; never silently swap previously chosen input to the physical microphone.
 
-  > 安装后，Windows 声音设置里会出现「扬声器 / 麦克风（声音接力 SoundRelay 虚拟音频设备）」，电脑声音可直接选它送往手机。注意：本驱动为测试签名版，需要关闭 Secure Boot、开启 Windows 测试模式（桌面右下角有水印），并在安装后重启一次、自动完成剩余安装。仅建议在自己的电脑上安装。不勾选也不影响使用（App 会自动回退 VB-CABLE）。
+## Known boundaries
 
-- 若打包时无 `build-output\`：该 Section 置灰并在说明里写明「本安装包未包含驱动文件」。
-
-## 3. 组件安装流程（Section 内顺序）
-
-1. 释放文件到 `$INSTDIR\driver\`：三件套 + `driver-test-cert.cer` + `一键安装.bat`（作续装入口）。
-2. 检测 Secure Boot：`nsExec` 调 PowerShell `Confirm-SecureBootUEFI`；为 `True` 时弹 MessageBox 说明「需先在 BIOS 关闭 Secure Boot，本次跳过驱动安装，主程序不受影响」，**跳过本组件剩余步骤、不中断整个安装**。
-3. 导入证书：`certutil -addstore -f Root` 与 `-f TrustedPublisher`（`nsExec::ExecToLog`，检查返回码，失败则提示并跳过）。
-4. 开测试模式：`bcdedit /set testsigning on`（同上检查返回码）。
-5. 写续装：注册表 `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce` 值名 `AirBridgeDriverSetup`，值 `"$INSTDIR\driver\一键安装.bat"`。续装脚本会认出「证书已导入、测试模式已开」，直接进入装设备 + 验活并在成功后自删该 RunOnce 值。装设备用随包的 `devnode.exe`（SetupAPI 小工具，源码 `driver/devnode/`，随驱动包构建产出到 `build-output\`）——不再依赖 WDK 的 devcon.exe（用户机器上没有，正是此前「装了却没有设备」的根因）。
-6. 结尾页提供重启选项（NSIS `Reboot` / 自定义结尾页单选「现在重启」默认选中）：文案注明「重启后驱动安装会自动继续，登录后请点掉一次 UAC 提示」。
-
-> 注：主安装程序本身以管理员权限运行时，第 3–5 步无需再提权；续装在下次登录时由 RunOnce 触发，`一键安装.bat` 自带提权逻辑。
-
-## 4. App 侧衔接（已定口径，不变）
-
-- PC 端 App 按端点友好名包含「声音接力 SoundRelay 虚拟音频设备」识别自有驱动（输出/输入各一）；命中走驱动通路（通路打通后），**未命中自动回退 VB-CABLE** 并在界面提示「未安装声音接力虚拟音频设备」。
-- 因此组件没装、装失败、被跳过，App 都必须能正常工作——驱动永远是增强项，不是前置条件。
-
-## 5. 卸载
-
-- 主卸载程序：先调 devcon `remove ROOT\SimpleAudioSample`（devcon 随组件释放一份到 `$INSTDIR\driver\` 或复用 WDK 路径查找，与 `uninstall.bat` 同逻辑），再 `pnputil /delete-driver` 删除驱动包，最后删 `$INSTDIR\driver\` 与 RunOnce 残值。
-- **证书删除与关闭测试模式只提示、不默认执行**（机器上可能有其他测试签名驱动在用），与 `uninstall.bat` 的逐项询问口径一致；可在卸载结尾页给一行文字指引。
-
-## 6. 路线 B 落地后要改什么
-
-拿到 EV 证书 + 微软证明签名后：同一组件去掉第 3–5 步的证书导入/测试模式/RunOnce 续装，改为 `pnputil /add-driver /install` 静默安装，组件说明删去测试模式与重启文案——组件名与 App 识别口径不变，用户无感升级。
+No evidence of a WDK build of this exact tree, live endpoint role-property visibility, physical PC/Android end-to-end pass, HVCI/HLK acceptance, real trusted production signatures, or successful update is included. Never expose a component in an auto-update before the applicable gates pass. Legacy scripts in this source tree are inert; old installed versions are not modified by repository edits.

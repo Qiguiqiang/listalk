@@ -30,7 +30,7 @@ Bluetooth connects the headset to the phone; BLE assists device discovery. Direc
 4. To send phone microphone audio to a meeting or recording application, select the appropriate virtual microphone on the PC. To listen to PC audio on the phone, select the corresponding PC capture source and the phone's desired output device.
 5. Verify both directions independently, then play PC audio while speaking into the phone to check echo cancellation. Pair another PC to enable mixing and fan-out.
 
-The Windows installer offers an optional LisTalk virtual audio driver when the build includes it. This driver is test-signed and has Windows security-mode prerequisites; it is not a production-signed driver. For ordinary use, an already-installed VB-CABLE can serve as the fallback. See [driver documentation](driver/README.md) for details. Device enumeration alone does not establish that the virtual driver passes audio; verify the actual recording/playback path. The installer itself may also trigger Windows SmartScreen because it is unsigned.
+**Experimental Windows audio:** this source adds an opt-in, independently packaged LisTalk virtual sound card for Windows 11 x64. It is not in a validated production release. Do not install old test drivers or change Windows security settings. Existing audio routes remain available. Official signing, native driver build and a two-way recording test remain release gates. See [driver acceptance and packaging](driver/README.md).
 
 ### Phone camera (source candidate, not an existing release feature)
 

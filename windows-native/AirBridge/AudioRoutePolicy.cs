@@ -6,6 +6,7 @@ public sealed class AudioDeviceInfo
     public required string Name { get; init; }
     public required bool IsLoopback { get; init; }
     public int Score { get; init; }
+    internal LisTalkRole NativeRole { get; init; }
     public bool IsDefault { get; init; }
     public override string ToString() => Name;
 }

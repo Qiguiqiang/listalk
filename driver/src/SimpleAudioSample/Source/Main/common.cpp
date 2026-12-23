@@ -32,6 +32,8 @@ PDEVICE_OBJECT          CSaveData::m_pDeviceObject = NULL;
 ///////////////////////////////////////////////////////////////////////////////
 // CAdapterCommon
 //   
+#include "MicCableFifo.h"
+
 class CAdapterCommon : 
     public IAdapterCommon,
     public IAdapterPowerManagement,
@@ -55,6 +57,28 @@ class CAdapterCommon :
         //=====================================================================
         // Default CUnknown
         DECLARE_STD_UNKNOWN();
+
+        // Runs at PASSIVE..DISPATCH, including a WaveRT timer DPC.
+        // Caller sends <=128 frames at once; no waiting, allocation or I/O.
+        KSPIN_LOCK m_cableLock;
+        MicCableFifo m_cable;
+        STDMETHODIMP_(void) CableState(BOOLEAN writer, BOOLEAN running) {
+            KIRQL irql; KeAcquireSpinLock(&m_cableLock, &irql);
+            m_cable.State(writer != FALSE, running != FALSE);
+            KeReleaseSpinLock(&m_cableLock, irql);
+        }
+        STDMETHODIMP_(void) CableProtect(BOOLEAN value) {
+            KIRQL irql; KeAcquireSpinLock(&m_cableLock, &irql);
+            m_cable.Protect(value != FALSE); KeReleaseSpinLock(&m_cableLock, irql);
+        }
+        STDMETHODIMP_(void) CableWrite(const BYTE* src, ULONG frames) {
+            KIRQL irql; KeAcquireSpinLock(&m_cableLock, &irql);
+            m_cable.Write(src, frames); KeReleaseSpinLock(&m_cableLock, irql);
+        }
+        STDMETHODIMP_(void) CableRead(BYTE* dst, ULONG frames) {
+            KIRQL irql; KeAcquireSpinLock(&m_cableLock, &irql);
+            m_cable.Read(dst, frames); KeReleaseSpinLock(&m_cableLock, irql);
+        }
         DEFINE_STD_CONSTRUCTOR(CAdapterCommon);
         ~CAdapterCommon();
 
@@ -569,6 +593,7 @@ Return Value:
     m_pHW                   = NULL;
     m_pPortClsEtwHelper     = NULL;
 
+    KeInitializeSpinLock(&m_cableLock);
     InitializeListHead(&m_SubdeviceCache);
 
     //
@@ -1315,6 +1340,11 @@ Note:
             case PowerDeviceD1:
             case PowerDeviceD2:
             case PowerDeviceD3:
+                {
+                    KIRQL irql; KeAcquireSpinLock(&m_cableLock, &irql);
+                    m_cable.Clear(); // never replay before-sleep samples on resume
+                    KeReleaseSpinLock(&m_cableLock, irql);
+                }
                 m_PowerState = NewState.DeviceState;
 
                 DPF

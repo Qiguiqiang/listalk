@@ -37,6 +37,8 @@ PKSDATARANGE SpeakerTopoPinDataRangePointersBridge[] =
 };
 
 //=============================================================================
+DEFINE_GUIDSTRUCT("8850D2BF-6688-4B68-BCE8-FF56A365A8EC", LISTALK_SPEAKER_NAME);
+#define LISTALK_SPEAKER_NAME DEFINE_GUIDNAMED(LISTALK_SPEAKER_NAME)
 static
 PCPIN_DESCRIPTOR SpeakerTopoMiniportPins[] =
 {
@@ -76,7 +78,7 @@ PCPIN_DESCRIPTOR SpeakerTopoMiniportPins[] =
       KSPIN_DATAFLOW_OUT,                               // DataFlow
       KSPIN_COMMUNICATION_NONE,                         // Communication
       &KSNODETYPE_SPEAKER,                              // Category
-      NULL,                                             // Name
+      &LISTALK_SPEAKER_NAME,                                             // Name
       0                                                 // Reserved
     }
   }
@@ -132,35 +134,12 @@ PCPROPERTY_ITEM SpeakerPropertiesMute[] =
 DEFINE_PCAUTOMATION_TABLE_PROP(AutomationSpeakerMute, SpeakerPropertiesMute);
 
 //=============================================================================
-static
-PCNODE_DESCRIPTOR SpeakerTopologyNodes[] =
-{
-    // KSNODE_TOPO_VOLUME
-    {
-      0,                              // Flags
-      &AutomationSpeakerVolume,     // AutomationTable
-      &KSNODETYPE_VOLUME,             // Type
-      &KSAUDFNAME_MASTER_VOLUME         // Name
-    },
-    // KSNODE_TOPO_MUTE
-    {
-      0,                              // Flags
-      &AutomationSpeakerMute,       // AutomationTable
-      &KSNODETYPE_MUTE,               // Type
-      &KSAUDFNAME_MASTER_MUTE            // Name
-    }
-};
-
-C_ASSERT(KSNODE_TOPO_VOLUME == 0);
-C_ASSERT(KSNODE_TOPO_MUTE == 1);
+// Software volume/mute: no hardware controls on this stream.
 
 static
 PCCONNECTION_DESCRIPTOR SpeakerTopoMiniportConnections[] =
 {
-    //  FromNode,                 FromPin,                    ToNode,                 ToPin
-    {   PCFILTER_NODE,            KSPIN_TOPO_WAVEOUT_SOURCE,    KSNODE_TOPO_VOLUME,     1 },
-    {   KSNODE_TOPO_VOLUME,       0,                          KSNODE_TOPO_MUTE,       1 },
-    {   KSNODE_TOPO_MUTE,         0,                          PCFILTER_NODE,          KSPIN_TOPO_LINEOUT_DEST }
+    { PCFILTER_NODE, KSPIN_TOPO_WAVEOUT_SOURCE, PCFILTER_NODE, KSPIN_TOPO_LINEOUT_DEST }
 };
 
 //=============================================================================
@@ -195,8 +174,72 @@ PCFILTER_DESCRIPTOR SpeakerTopoMiniportFilterDescriptor =
   SIZEOF_ARRAY(SpeakerTopoMiniportPins),        // PinCount
   SpeakerTopoMiniportPins,                      // Pins
   sizeof(PCNODE_DESCRIPTOR),                    // NodeSize
-  SIZEOF_ARRAY(SpeakerTopologyNodes),           // NodeCount
-  SpeakerTopologyNodes,                         // Nodes
+  0,           // NodeCount
+  NULL,                         // Nodes
+  SIZEOF_ARRAY(SpeakerTopoMiniportConnections), // ConnectionCount
+  SpeakerTopoMiniportConnections,               // Connections
+  0,                                            // CategoryCount
+  NULL                                          // Categories
+};
+
+// Separate jack name; do not relabel the public speaker.
+DEFINE_GUIDSTRUCT("0EA2AF19-9C84-4EAC-A310-BC49143BEFAC", LISTALK_MIC_FEED_NAME);
+#define LISTALK_MIC_FEED_NAME DEFINE_GUIDNAMED(LISTALK_MIC_FEED_NAME)
+static
+PCPIN_DESCRIPTOR MicFeedTopoMiniportPins[] =
+{
+  // KSPIN_TOPO_WAVEOUT_SOURCE
+  {
+    0,
+    0,
+    0,                                                  // InstanceCount
+    NULL,                                               // AutomationTable
+    {                                                   // KsPinDescriptor
+      0,                                                // InterfacesCount
+      NULL,                                             // Interfaces
+      0,                                                // MediumsCount
+      NULL,                                             // Mediums
+      SIZEOF_ARRAY(SpeakerTopoPinDataRangePointersBridge),// DataRangesCount
+      SpeakerTopoPinDataRangePointersBridge,            // DataRanges
+      KSPIN_DATAFLOW_IN,                                // DataFlow
+      KSPIN_COMMUNICATION_NONE,                         // Communication
+      &KSCATEGORY_AUDIO,                                // Category
+      NULL,                                             // Name
+      0                                                 // Reserved
+    }
+  },
+  // KSPIN_TOPO_LINEOUT_DEST
+  {
+    0,
+    0,
+    0,                                                  // InstanceCount
+    NULL,                                               // AutomationTable
+    {                                                   // KsPinDescriptor
+      0,                                                // InterfacesCount
+      NULL,                                             // Interfaces
+      0,                                                // MediumsCount
+      NULL,                                             // Mediums
+      SIZEOF_ARRAY(SpeakerTopoPinDataRangePointersBridge),// DataRangesCount
+      SpeakerTopoPinDataRangePointersBridge,            // DataRanges
+      KSPIN_DATAFLOW_OUT,                               // DataFlow
+      KSPIN_COMMUNICATION_NONE,                         // Communication
+      &KSNODETYPE_SPEAKER,                              // Category
+      &LISTALK_MIC_FEED_NAME,                                             // Name
+      0                                                 // Reserved
+    }
+  }
+};
+static
+PCFILTER_DESCRIPTOR MicFeedTopoMiniportFilterDescriptor =
+{
+  0,                                            // Version
+  &AutomationSpeakerTopoFilter,                 // AutomationTable
+  sizeof(PCPIN_DESCRIPTOR),                     // PinSize
+  SIZEOF_ARRAY(MicFeedTopoMiniportPins),        // PinCount
+  MicFeedTopoMiniportPins,                      // Pins
+  sizeof(PCNODE_DESCRIPTOR),                    // NodeSize
+  0,           // NodeCount
+  NULL,                         // Nodes
   SIZEOF_ARRAY(SpeakerTopoMiniportConnections), // ConnectionCount
   SpeakerTopoMiniportConnections,               // Connections
   0,                                            // CategoryCount

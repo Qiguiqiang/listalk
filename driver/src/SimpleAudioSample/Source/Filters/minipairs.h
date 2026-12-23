@@ -94,6 +94,30 @@ ENDPOINT_MINIPAIR SpeakerMiniports =
     ENDPOINT_NO_FLAGS,
 };
 
+// Dedicated render entry for phone mic, separate from public speaker loopback.
+static
+ENDPOINT_MINIPAIR MicFeedMiniports =
+{
+    eMicFeedRender,
+    L"TopologyMicFeed",                                     // make sure this or the template name matches with KSNAME_TopologySpeaker in the inf's [Strings] section 
+    NULL,                                                   // optional template name
+    CreateMiniportTopologySimpleAudioSample,
+    &MicFeedTopoMiniportFilterDescriptor,
+    0, NULL,                                                // Interface properties
+    L"WaveMicFeed",                                         // make sure this or the template name matches with KSNAME_WaveSpeaker in the inf's [Strings] section
+    NULL,                                                   // optional template name
+    CreateMiniportWaveRTSimpleAudioSample,
+    &SpeakerWaveMiniportFilterDescriptor,
+    0,                                                      // Interface properties
+    NULL,
+    SPEAKER_DEVICE_MAX_CHANNELS,
+    SpeakerPinDeviceFormatsAndModes,
+    SIZEOF_ARRAY(SpeakerPinDeviceFormatsAndModes),
+    SpeakerTopologyPhysicalConnections,
+    SIZEOF_ARRAY(SpeakerTopologyPhysicalConnections),
+    ENDPOINT_NO_FLAGS,
+};
+
 //
 // Capture miniports.
 //
@@ -151,6 +175,7 @@ static
 PENDPOINT_MINIPAIR  g_RenderEndpoints[] = 
 {
     &SpeakerMiniports,
+    &MicFeedMiniports,
 };
 
 #define g_cRenderEndpoints  (SIZEOF_ARRAY(g_RenderEndpoints))

@@ -124,6 +124,7 @@ typedef enum
 {
     eSpeakerDevice = 0,
     eMicArrayDevice1,
+    eMicFeedRender,
     eMaxDeviceType,
 } eDeviceType;
 
@@ -247,6 +248,11 @@ DEFINE_GUID(IID_IAdapterCommon,
 //
 DECLARE_INTERFACE_(IAdapterCommon, IUnknown)
 {
+    // Portable bounded FIFO lives in this adapter, never in a global.
+    STDMETHOD_(void, CableState)(THIS_ BOOLEAN writer, BOOLEAN running) PURE;
+    STDMETHOD_(void, CableProtect)(THIS_ BOOLEAN protectedContent) PURE;
+    STDMETHOD_(void, CableWrite)(THIS_ const BYTE* src, ULONG frames) PURE;
+    STDMETHOD_(void, CableRead)(THIS_ BYTE* dst, ULONG frames) PURE;
     STDMETHOD_(NTSTATUS,        Init) 
     ( 
         THIS_

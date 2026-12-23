@@ -118,9 +118,9 @@ public sealed class JitterWaveProvider : IWaveProvider
 
 /// <summary>
 /// WASAPI audio via NAudio — the native replacement for the Python sounddevice layer.
-///  - Render: phone mic -> selected render endpoint (VB-CABLE Input preferred, Python scoring).
+///  - Render: phone mic -> selected render endpoint (native microphone feed preferred).
 ///  - Capture: selected capture endpoint, or WASAPI loopback of a render endpoint
-///    (VB-CABLE Output / system output) -> phone.
+///    (native public speaker loopback by default) -> phone.
 /// </summary>
 public sealed class AudioService : IDisposable
 {
@@ -141,6 +141,7 @@ public sealed class AudioService : IDisposable
     /// the phone-mic render: capture runs but NOTHING is sent to the phone
     /// until the user picks a clean source (defect 5b).</summary>
     public bool CaptureBlocked { get; private set; }
+    public bool NativeDevicePresent { get; private set; }
     public string? RoutingWarning { get; private set; }
 
     /// <summary>
@@ -173,6 +174,8 @@ public sealed class AudioService : IDisposable
 
     public (List<AudioDeviceInfo> inputs, List<AudioDeviceInfo> outputs) Enumerate()
     {
+        NativeDevicePresent = false;
+        int micCount=0, speakerCount=0, feedCount=0;
         var inputs = new List<AudioDeviceInfo>();
         var outputs = new List<AudioDeviceInfo>();
         // FB-2 hardening: MMDevice COM enumeration is an external-service
@@ -187,12 +190,27 @@ public sealed class AudioService : IDisposable
             try { defIn = en.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Multimedia).ID; } catch { }
             try { defOut = en.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia).ID; } catch { }
             foreach (var d in en.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active))
+            {
+                // The public LisTalk microphone is what calls/recorders select;
+                // offering it as "PC sound to phone" would echo the phone back.
+                using var endpoint = d;
+                if (DriverRouteRoles.Read(d) == LisTalkRole.Microphone) { ++micCount; continue; }
                 inputs.Add(new AudioDeviceInfo { Id = d.ID, Name = d.FriendlyName, IsLoopback = false, Score = DeviceScoring.InputScore(d.FriendlyName), IsDefault = d.ID == defIn });
+            }
             foreach (var d in en.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
             {
-                outputs.Add(new AudioDeviceInfo { Id = d.ID, Name = d.FriendlyName, IsLoopback = false, Score = DeviceScoring.OutputScore(d.FriendlyName), IsDefault = d.ID == defOut });
-                inputs.Add(new AudioDeviceInfo { Id = "loopback:" + d.ID, Name = d.FriendlyName + Loc.T("（环回）", " (Loopback)"), IsLoopback = true, Score = DeviceScoring.InputScore(d.FriendlyName + " loopback"), IsDefault = false });
+                using var endpoint = d;
+                var role = DriverRouteRoles.Read(d);
+                if (role == LisTalkRole.Speaker) ++speakerCount;
+                if (role == LisTalkRole.MicrophoneFeed) ++feedCount;
+                // A public speaker can only supply its loopback. A mic feed can
+                // only accept mic audio. Do not expose the twins for auto/manual choice.
+                if (role != LisTalkRole.Speaker)
+                    outputs.Add(new AudioDeviceInfo { NativeRole = role, Id = d.ID, Name = d.FriendlyName, IsLoopback = false, Score = role == LisTalkRole.MicrophoneFeed ? 200 : DeviceScoring.OutputScore(d.FriendlyName), IsDefault = d.ID == defOut });
+                if (role != LisTalkRole.MicrophoneFeed)
+                    inputs.Add(new AudioDeviceInfo { NativeRole = role, Id = "loopback:" + d.ID, Name = d.FriendlyName + Loc.T("（环回）", " (Loopback)"), IsLoopback = true, Score = role == LisTalkRole.Speaker ? 200 : DeviceScoring.InputScore(d.FriendlyName + " loopback"), IsDefault = false });
             }
+            NativeDevicePresent = micCount == 1 && speakerCount == 1 && feedCount == 1;
         }
         catch (Exception ex)
         {

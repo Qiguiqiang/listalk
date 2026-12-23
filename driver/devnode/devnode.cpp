@@ -32,6 +32,7 @@
 #pragma comment(lib, "setupapi.lib")
 #pragma comment(lib, "newdev.lib")
 #pragma comment(lib, "cfgmgr32.lib")
+#pragma comment(lib, "advapi32.lib")
 #endif
 
 namespace {
@@ -79,18 +80,18 @@ bool HardwareIdMatches(HDEVINFO set, PSP_DEVINFO_DATA data,
     if (required == 0) {
         return false;
     }
-    std::vector<BYTE> buf(required);
+    std::vector<WCHAR> buf((required + sizeof(WCHAR) - 1) / sizeof(WCHAR) + 2, L'\0');
     DWORD type = 0;
     if (!SetupDiGetDeviceRegistryPropertyW(
             set, data, SPDRP_HARDWAREID, &type,
-            buf.data(), static_cast<DWORD>(buf.size()), nullptr)) {
+            reinterpret_cast<BYTE*>(buf.data()), required, nullptr)) {
         return false;
     }
     if (type != REG_MULTI_SZ) {
         return false;
     }
     const WCHAR* p = reinterpret_cast<const WCHAR*>(buf.data());
-    const WCHAR* end = reinterpret_cast<const WCHAR*>(buf.data() + buf.size());
+    const WCHAR* end = p + required / sizeof(WCHAR);
     while (p < end && *p != L'\0') {
         if (_wcsicmp(p, wanted) == 0) {
             return true;
@@ -116,7 +117,8 @@ bool CollectMatches(DWORD flags, const wchar_t* hwid,
         SP_DEVINFO_DATA data = {};
         data.cbSize = sizeof(data);
         if (!SetupDiEnumDeviceInfo(outSet.handle, i, &data)) {
-            break;  // ERROR_NO_MORE_ITEMS: end of the enumeration.
+            if (GetLastError() != ERROR_NO_MORE_ITEMS) { PrintLastError(L"Device enumeration"); return false; }
+            break;
         }
         if (HardwareIdMatches(outSet.handle, &data, hwid)) {
             outMatches.push_back(data);
@@ -142,18 +144,45 @@ int DoInstall(const wchar_t* infPath, const wchar_t* hwid) {
     }
     wprintf(L"INF class: %s\n", className);
 
-    DevInfoList set;
-    set.handle = SetupDiCreateDeviceInfoList(&classGuid, nullptr);
-    if (set.handle == INVALID_HANDLE_VALUE) {
-        PrintLastError(L"SetupDiCreateDeviceInfoList");
+    DevInfoList matchesSet;
+    std::vector<SP_DEVINFO_DATA> matches;
+    if (!CollectMatches(DIGCF_ALLCLASSES, hwid, matchesSet, matches) || matches.size() > 1) {
+        fwprintf(stderr, L"Device enumeration failed or multiple LisTalk adapters exist.\n");
         return 2;
     }
+    WCHAR published[MAX_PATH] = {};
+    PWSTR leaf = nullptr;
+    if (!SetupCopyOEMInfW(infPath, nullptr, SPOST_PATH, 0, published, ARRAYSIZE(published), nullptr, &leaf))
+    { PrintLastError(L"Stage signed driver"); return 2; }
+
+    auto bind = [&]() {
+        BOOL reboot = FALSE;
+        if (UpdateDriverForPlugAndPlayDevicesW(nullptr, hwid, infPath, 0, &reboot))
+            return reboot ? 3010 : 0;
+        DWORD e = GetLastError(); PrintLastError(L"Bind driver");
+        // When PnP already selected this exact staged package, no change is needed.
+        if (e == ERROR_NO_MORE_ITEMS && matches.size() == 1 && leaf) {
+            HKEY key = SetupDiOpenDevRegKey(matchesSet.handle,&matches[0],DICS_FLAG_GLOBAL,0,DIREG_DRV,KEY_QUERY_VALUE);
+            if (key != INVALID_HANDLE_VALUE) {
+                WCHAR value[MAX_PATH] = {}; DWORD size = sizeof(value), type=0;
+                LONG r=RegQueryValueExW(key,L"InfPath",nullptr,&type,reinterpret_cast<BYTE*>(value),&size);
+                RegCloseKey(key);
+                if (r == ERROR_SUCCESS && type == REG_SZ && size <= sizeof(value) && size >= sizeof(WCHAR) &&
+                    value[(size / sizeof(WCHAR)) - 1] == L'\0' && _wcsicmp(value,leaf) == 0) return 0;
+            }
+        }
+        return 3;
+    };
+    if (!matches.empty()) return bind();
+    DevInfoList set;
+    set.handle = SetupDiCreateDeviceInfoList(&classGuid, nullptr);
+    if (set.handle == INVALID_HANDLE_VALUE) { PrintLastError(L"Create device list"); return 2; }
 
     SP_DEVINFO_DATA data = {};
     data.cbSize = sizeof(data);
-    // devcon passes the hardware id as the device name and lets
+    // A plain root device name (not a hardware ID containing a backslash) lets
     // DICD_GENERATE_ID mint a unique instance id (ROOT\<...>\<n>) for it.
-    if (!SetupDiCreateDeviceInfoW(set.handle, hwid, &classGuid, nullptr,
+    if (!SetupDiCreateDeviceInfoW(set.handle, L"LisTalkAudio", &classGuid, nullptr,
                                   nullptr, DICD_GENERATE_ID, &data)) {
         PrintLastError(L"SetupDiCreateDeviceInfo");
         return 2;
@@ -178,23 +207,13 @@ int DoInstall(const wchar_t* infPath, const wchar_t* hwid) {
     }
     wprintf(L"Device node registered.\n");
 
-    // INSTALLFLAG_FORCE because a stale / worse-ranked driver may already
-    // be bound to this hardware id from an earlier partial install; devcon
-    // install behaves the same way (it does not accept "already installed"
-    // as success when the INF given differs).
-    BOOL reboot = FALSE;
-    if (!UpdateDriverForPlugAndPlayDevicesW(nullptr, hwid, infPath,
-                                            INSTALLFLAG_FORCE, &reboot)) {
-        PrintLastError(L"UpdateDriverForPlugAndPlayDevices");
-        return 3;
+    int result = bind();
+    if (result != 0 && result != 3010) {
+        // Roll back only the node we created here. Never remove a legacy/sample device.
+        if (!SetupDiCallClassInstaller(DIF_REMOVE, set.handle, &data))
+            PrintLastError(L"Rollback new LisTalk device");
     }
-    wprintf(L"Driver installed for %s.\n", hwid);
-    if (reboot) {
-        // Not a failure: the device works after the next restart, and the
-        // caller (a .bat) treats a nonzero exit as a hard install error.
-        wprintf(L"reboot required\n");
-    }
-    return 0;
+    return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -214,17 +233,19 @@ int DoRemove(const wchar_t* hwid) {
         return 0;
     }
     int removed = 0;
-    bool failed = false;
+    bool failed = false, restart = false;
     for (SP_DEVINFO_DATA& data : matches) {
         if (SetupDiCallClassInstaller(DIF_REMOVE, set.handle, &data)) {
             ++removed;
+            SP_DEVINSTALL_PARAMS_W flags = {}; flags.cbSize = sizeof(flags);
+            if (SetupDiGetDeviceInstallParamsW(set.handle, &data, &flags) && (flags.Flags & (DI_NEEDRESTART | DI_NEEDREBOOT))) restart = true;
         } else {
             PrintLastError(L"SetupDiCallClassInstaller(DIF_REMOVE)");
             failed = true;
         }
     }
     wprintf(L"Removed %d device(s).\n", removed);
-    return failed ? 4 : 0;
+    return failed ? 4 : (restart ? 3010 : 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -241,8 +262,8 @@ int DoStatus(const wchar_t* hwid) {
                         matches)) {
         return 1;
     }
-    if (matches.empty()) {
-        wprintf(L"No matching devices found\n");
+    if (matches.size() != 1) {
+        wprintf(L"No unique LisTalk adapter found\n");
         return 1;
     }
     ULONG status = 0;
@@ -274,9 +295,25 @@ void PrintUsage() {
 }  // namespace
 
 int wmain(int argc, wchar_t* argv[]) {
-    if (argc >= 2) {
+    // This production helper is dedicated to this exact product family.
+    if (argc >= 3 && _wcsicmp(argv[argc-1], L"ROOT\\LisTalkAudio") == 0) {
         if (_wcsicmp(argv[1], L"install") == 0 && argc == 4) {
             return DoInstall(argv[2], argv[3]);
+        }
+        if (_wcsicmp(argv[1], L"uninstall") == 0 && argc == 4) {
+            int r = DoRemove(argv[3]);
+            if (r != 0 && r != 3010) return r;
+            BOOL reboot = FALSE;
+            // DiUninstallDriver is present across the supported Windows 11 builds.
+            using UninstallFn = BOOL (WINAPI *)(HWND, LPCWSTR, DWORD, PBOOL);
+            HMODULE nd = LoadLibraryExW(L"newdev.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+            if (!nd) return 4;
+            auto raw = GetProcAddress(nd, "DiUninstallDriverW");
+            UninstallFn uninstall = nullptr;
+            static_assert(sizeof(raw) == sizeof(uninstall), "function pointer size");
+            memcpy(&uninstall, &raw, sizeof(uninstall));
+            if (!uninstall || !uninstall(nullptr, argv[2], 0, &reboot)) { PrintLastError(L"Remove signed package"); return 4; }
+            return (r == 3010 || reboot) ? 3010 : 0;
         }
         if (_wcsicmp(argv[1], L"remove") == 0 && argc == 3) {
             return DoRemove(argv[2]);

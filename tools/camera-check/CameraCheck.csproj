@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>net8.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../windows-native/AirBridge/*.cs" Exclude="../../windows-native/AirBridge/*.axaml.cs;../../windows-native/AirBridge/Controls.cs;../../windows-native/AirBridge/Program.cs;../../windows-native/AirBridge/AudioService.cs;../../windows-native/AirBridge/Update.cs;../../windows-native/AirBridge/Discovery.cs" />
+    <Compile Include="../../windows-native/AirBridge/*.cs" Exclude="../../windows-native/AirBridge/*.axaml.cs;../../windows-native/AirBridge/Controls.cs;../../windows-native/AirBridge/Program.cs;../../windows-native/AirBridge/AudioService.cs;../../windows-native/AirBridge/DriverRouteRoles.cs;../../windows-native/AirBridge/Update.cs;../../windows-native/AirBridge/Discovery.cs" />
     <PackageReference Include="Avalonia.Desktop" Version="11.2.0" />
     <PackageReference Include="QRCoder" Version="1.6.0" />
   </ItemGroup>

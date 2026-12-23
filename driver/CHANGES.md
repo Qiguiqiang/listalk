@@ -1,3 +1,5 @@
+> Historical v2 implementation notes; not instructions for the native v3 candidate. Current architecture, signed package and migration gates: [driver README](README.md).
+
 # CHANGES — 相对微软上游样本的全部改动
 
 基底：microsoft/Windows-driver-samples，路径 `audio/simpleaudiosample`

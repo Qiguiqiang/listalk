@@ -198,6 +198,8 @@ public:
         _In_ PPCPROPERTY_REQUEST PropertyRequest
     );
 
+#pragma code_seg()
+    bool IsMicFeed() const { return m_DeviceType == eMicFeedRender; }
     PADAPTERCOMMON GetAdapterCommObj() 
     {
         return m_pAdapterCommon; 
@@ -228,7 +230,7 @@ protected:
 #pragma code_seg()
     BOOL IsRenderDevice()
     {
-        return m_DeviceType == eSpeakerDevice ? TRUE : FALSE;
+        return m_DeviceType == eSpeakerDevice || IsMicFeed();
     }
 
     BOOL IsSystemRenderPin(ULONG nPinId);

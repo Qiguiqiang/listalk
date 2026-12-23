@@ -118,35 +118,12 @@ PCPROPERTY_ITEM MicArray1PropertiesMute[] =
 DEFINE_PCAUTOMATION_TABLE_PROP(AutomationMicArray1Mute, MicArray1PropertiesMute);
 
 //=============================================================================
-static
-PCNODE_DESCRIPTOR MicArray1TopologyNodes[] =
-{
-    // KSNODE_TOPO_VOLUME
-    {
-      0,                              // Flags
-      &AutomationMicArray1Volume,     // AutomationTable
-      &KSNODETYPE_VOLUME,             // Type
-      &KSAUDFNAME_MIC_VOLUME          // Name
-    },
-    // KSNODE_TOPO_MUTE
-    {
-      0,                              // Flags
-      &AutomationMicArray1Mute,       // AutomationTable
-      &KSNODETYPE_MUTE,               // Type
-      &KSAUDFNAME_MIC_MUTE            // Name
-    }
-};
-
-C_ASSERT(KSNODE_TOPO_VOLUME == 0);
-C_ASSERT(KSNODE_TOPO_MUTE == 1);
+// Software volume/mute: no hardware controls on this stream.
 
 static
 PCCONNECTION_DESCRIPTOR MicArray1TopoMiniportConnections[] =
 {
-    //  FromNode,                 FromPin,                    ToNode,                 ToPin
-    {   PCFILTER_NODE,            KSPIN_TOPO_MIC_ELEMENTS,    KSNODE_TOPO_VOLUME,     1 },
-    {   KSNODE_TOPO_VOLUME,       0,                          KSNODE_TOPO_MUTE,       1 },
-    {   KSNODE_TOPO_MUTE,         0,                          PCFILTER_NODE,          KSPIN_TOPO_BRIDGE }
+    { PCFILTER_NODE, KSPIN_TOPO_MIC_ELEMENTS, PCFILTER_NODE, KSPIN_TOPO_BRIDGE }
 };
 
 
@@ -199,8 +176,8 @@ PCFILTER_DESCRIPTOR MicArray1TopoMiniportFilterDescriptor =
   SIZEOF_ARRAY(MicArray1TopoMiniportPins),      // PinCount
   MicArray1TopoMiniportPins,                    // Pins
   sizeof(PCNODE_DESCRIPTOR),                    // NodeSize
-  SIZEOF_ARRAY(MicArray1TopologyNodes),         // NodeCount
-  MicArray1TopologyNodes,                       // Nodes
+  0,         // NodeCount
+  NULL,                       // Nodes
   SIZEOF_ARRAY(MicArray1TopoMiniportConnections),// ConnectionCount
   MicArray1TopoMiniportConnections,             // Connections
   0,                                            // CategoryCount

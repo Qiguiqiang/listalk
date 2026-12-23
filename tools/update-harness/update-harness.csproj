@@ -9,6 +9,8 @@
   </PropertyGroup>
   <!-- Compile the SHIPPED sources, not copies (task 4). -->
   <ItemGroup>
+    <Compile Include="../../windows-native/AirBridge/LisTalkRole.cs" Link="LisTalkRole.cs" />
+    <Compile Include="../../windows-native/AirBridge/DriverRouteRoles.cs" Link="DriverRouteRoles.cs" />
     <Compile Include="..\..\windows-native\AirBridge\Update.cs" Link="Update.cs" />
     <Compile Include="..\..\windows-native\AirBridge\LoopDetector.cs" Link="LoopDetector.cs" />
     <Compile Include="..\..\windows-native\AirBridge\AudioRoutePolicy.cs" Link="AudioRoutePolicy.cs" />

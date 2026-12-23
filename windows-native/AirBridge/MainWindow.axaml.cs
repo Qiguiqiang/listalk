@@ -573,8 +573,10 @@ public partial class MainWindow : Window
         tvOutBadge.Text = ""; tvInBadge.Text = "";
         if (_selOutput is not null)
         {
-            tvOutBadge.Text = _selOutput.Score > 0 ? Loc.Tr("✓ 已自动识别虚拟声卡") : Loc.T("当前输出未识别为虚拟声卡","The selected output is not recognized as a virtual audio device");
-            tvOutBadge.Foreground = _selOutput.Score > 0 ? Accent : Warn;
+            bool native = _selOutput.NativeRole == LisTalkRole.MicrophoneFeed;
+            tvOutBadge.Text = native ? Loc.T("已选择 LisTalk 麦克风输入通道","LisTalk microphone feed selected") :
+                Loc.T("当前输出不是 LisTalk 自有麦克风通道","The selected output is not the LisTalk microphone feed");
+            tvOutBadge.Foreground = native ? Accent : Warn;
         }
         if (_selInput is not null)
         {
@@ -596,24 +598,12 @@ public partial class MainWindow : Window
     /// driver present → 正常工作； only third-party cable → 备用； none → 未安装.</summary>
     private void UpdateVdevStatus()
     {
-        var inventory = AudioRoutePolicy.Detect(_inputDevices.Concat(_outputDevices));
-        string desc, pill;
-        IBrush pillBg, pillFg;
-        if (inventory == AudioRoutePolicy.Inventory.Branded)
-        {
-            desc = Loc.T("已检测到听说虚拟音频端点。请在目标软件中选择相应设备并试听。", "LisTalk audio endpoint detected. Select it in your target app and test playback.");
-            pill = Loc.T("已检测到", "Detected"); pillBg = AccentDim; pillFg = Accent;
-        }
-        else if (inventory == AudioRoutePolicy.Inventory.ThirdParty)
-        {
-            desc = Loc.T("已检测到第三方虚拟音频设备，可在通道路由中选择。", "Third-party virtual audio device detected; select it in the channel routing controls.");
-            pill = Loc.T("可选备用", "Fallback available"); pillBg = WarnDim; pillFg = Warn;
-        }
-        else
-        {
-            desc = Loc.T("未检测到可识别的虚拟音频设备。普通扬声器环回只是一种采集源。", "No recognized virtual audio device detected. Speaker loopback is a capture source, not a virtual cable.");
-            pill = Loc.T("未检测到", "Not detected"); pillBg = WarnDim; pillFg = Warn;
-        }
+        bool own = _audio.NativeDevicePresent;
+        string desc = own ?
+            Loc.T("已找到 LisTalk 麦克风、扬声器和手机麦克风输入通道。请在通话软件选择 LisTalk Microphone，并录音验证。","LisTalk endpoints found. Select LisTalk Microphone in your calling app and make a test recording.") :
+            Loc.T("未检测到完整的 LisTalk 声卡。可继续使用已选音频设备；仅在有正式签名组件时安装并刷新。","The complete LisTalk audio device was not detected. Existing routes remain available; install only a production-signed component, then refresh.");
+        string pill = own ? Loc.T("设备已识别","Detected") : Loc.T("设备未就绪","Not ready");
+        IBrush pillBg = own ? AccentDim : WarnDim, pillFg = own ? Accent : Warn;
         tvVdevDesc.Text = desc;
         tvAboutVdev.Text = desc;
         pillVdev.Background = pillBg;
@@ -621,10 +611,10 @@ public partial class MainWindow : Window
         pillVdevText.Foreground = pillFg;
     }
 
-    // Do not direct ordinary users to legacy, test-signed driver scripts.
+    // Never point users at the legacy per-user driver folder or its scripts.
     private void OpenSoundSettings()
     {
-        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:sound") { UseShellExecute=true }); }
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:sound") { UseShellExecute = true }); }
         catch (Exception ex) { AppendLog($"[Audio] {ex.Message}"); }
     }
 
@@ -1258,25 +1248,14 @@ public partial class MainWindow : Window
         tvLoopWarn.Text = loopMsg ?? "";
         bannerLoop.IsVisible = loopMsg is not null;
 
-        // board item #1: virtual-device hint on the device page. Only
-        // while connected, and the case follows where the mic channel
-        // actually renders (DeviceScoring.HintForOutput): no virtual
-        // device → the mic is audible on the real speakers but unusable
-        // by other apps, with the driver-folder action; VB-CABLE
-        // fallback → other apps must pick CABLE Output as their mic.
-        var vdevHint = _engine.Connected
-            ? DeviceScoring.HintForOutput(_selOutput?.Score)
-            : DeviceScoring.VdevHint.None;
-        bannerVdev.IsVisible = vdevHint != DeviceScoring.VdevHint.None;
-        if (vdevHint == DeviceScoring.VdevHint.NoVirtual)
+        bannerVdev.IsVisible = _engine.Connected && _engine.Settings.MicToPc &&
+            (!_audio.NativeDevicePresent || _selOutput?.NativeRole != LisTalkRole.MicrophoneFeed);
+        if (bannerVdev.IsVisible)
         {
-            tvVdevWarn.Text = Loc.T("当前输出不是已识别的虚拟麦克风通道。请检查所选输出，不要运行旧版测试驱动脚本。","The current output is not a recognized virtual microphone route. Check the selected output; do not run legacy test-driver scripts.");
+            tvVdevWarn.Text = _audio.NativeDevicePresent ?
+                Loc.T("要让其他软件接收手机人声，请在输出中选择 LisTalk Mic Feed。","Select LisTalk Mic Feed as the output so other apps can receive the phone microphone.") :
+                Loc.T("未检测到完整的 LisTalk 声卡。请检查所选路由并录音验证；不要运行旧测试驱动脚本。","LisTalk Audio is not ready. Check the selected route with a recording test; do not run legacy test-driver scripts.");
             btnOpenDriverDir.IsVisible = true;
-        }
-        else if (vdevHint == DeviceScoring.VdevHint.CableFallback)
-        {
-            tvVdevWarn.Text = Loc.T("已选择其他虚拟路由，请用录音软件验证实际输入。","An alternative route is selected. Verify the input with a recording test.");
-            btnOpenDriverDir.IsVisible = false;
         }
 
         // unified-versioning mismatch: loud banner + settings pill, audio keeps running
