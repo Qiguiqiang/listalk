@@ -1,7 +1,7 @@
 name: Build unsigned candidates (no publication)
 on:
   push:
-    branches: [qa/stable-product]
+    branches: [main, qa/stable-product]
   workflow_dispatch:
     inputs:
       version:
