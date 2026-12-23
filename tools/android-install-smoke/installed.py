@@ -16,7 +16,7 @@ MAIN=OLD+".MainActivity"
 PERM="android.permission.POST_NOTIFICATIONS"
 OLD_SHA="e32890ac2af0385edb442b7982d975a812f4cc3714532a164ac42f3586aad779"
 PUBLIC_SHA="4bfa544b3278c5c5f456d842fead1cf7262790b9e1f0f3191387376ed8bec2be"
-CLOUD_SHA="05f79db60761becb9375cf6a08cea8725f22b1250652972424c3d45dc6460f9e"
+CLOUD_SHA="45e716e2373c5a539b92feaaff35b0bd77c1c2bbb055b51bcc9a7e85f6962616"
 OLD_CERT="37e75d5cfdda006960ddab8ed150c5920a27d725e433ffaf1cedbe2021a02a69"
 NEW_CERT="e0bb6e7649d5737ff7af91af8f7c39d5ecc0fe9f2e62f91570f5ab323637759c"
 
@@ -41,7 +41,7 @@ def preflight(root):
     for filename,digest,pkg,code,version,cert in (
         ("old.apk",OLD_SHA,OLD,"232","2.3.2",OLD_CERT),
         ("public.apk",PUBLIC_SHA,NEW,"300","3.0.0",NEW_CERT),
-        ("cloud.apk",CLOUD_SHA,NEW,"300","3.0.0",NEW_CERT)):
+        ("cloud.apk",CLOUD_SHA,NEW,"301","3.0.1",NEW_CERT)):
         f=root/filename
         require(hashlib.sha256(f.read_bytes()).hexdigest()==digest,f"{filename}: file SHA-256")
         meta=sh(bt/"aapt","dump","badging",f)
@@ -55,7 +55,9 @@ def metadata(pkg,expected_sha,expected_version):
     d=adb("shell","dumpsys","package",pkg)
     require(f"[{pkg}.fileprovider]:" in d, f"OS provider authority not registered for {pkg}")
     version=field(d,"versionName")
-    require(version==expected_version,"unexpected installed version")
+    code=int(field(d,"versionCode").split()[0])
+    require(version==expected_version and code=={"2.3.2":232,"3.0.0":300,"3.0.1":301}[expected_version],
+            "unexpected installed versionName or versionCode")
     path=adb("shell","pm","path",pkg)
     require(path.startswith("package:/data/app/") and path.endswith("/base.apk") and "\n" not in path,"not a single installed base APK")
     actual=adb("shell","sha256sum",path.removeprefix("package:")).split()[0]
@@ -67,7 +69,7 @@ def metadata(pkg,expected_sha,expected_version):
     return {"package":pkg,"uid":uid,"dataDir":data,"authority":pkg+".fileprovider",
             "firstInstallTime":field(d,"firstInstallTime"),"lastUpdateTime":field(d,"lastUpdateTime"),
             "notifyGranted":bool(re.search(r"(?m)^\s*android\.permission\.POST_NOTIFICATIONS: granted=true\b",d)),
-            "version":version,"installedSha256":actual}
+            "version":version,"versionCode":code,"installedSha256":actual}
 
 def start(pkg):
     # A system permission controller may cover the resumed Activity. Check the
@@ -114,15 +116,16 @@ def run(root):
     adb("shell","am","force-stop","--user","0",NEW)
     time.sleep(2)  # PackageManager's formatted timestamps have one-second precision.
     install(root/"cloud.apk",replace=True)
-    after=metadata(NEW,CLOUD_SHA,"3.0.0")
-    for key in ("uid","dataDir","authority","firstInstallTime","notifyGranted","version"):
-        require(before[key]==after[key],f"same-signer replace reset v3 {key}")
-    require(before["lastUpdateTime"]!=after["lastUpdateTime"],"replace did not advance lastUpdateTime")
+    after=metadata(NEW,CLOUD_SHA,"3.0.1")
+    require(after["versionCode"]>before["versionCode"],"not a real versionCode increase")
+    for key in ("uid","dataDir","authority","firstInstallTime","notifyGranted"):
+        require(before[key]==after[key],f"same-signer upgrade reset v3 {key}")
+    require(before["lastUpdateTime"]<after["lastUpdateTime"],"replace did not advance lastUpdateTime")
     require(metadata(OLD,OLD_SHA,"2.3.2")==old_before,"replacing v3 changed the old app")
     start(NEW);adb("shell","am","force-stop","--user","0",NEW);start(OLD)
     return {"status":"passed","os":"Android 14 AOSP x86_64, API 34, fresh emulator",
-            "oldAfterForceStop":old_before,"v3FirstInstall":before,"v3AfterSameVersionReplacement":after,
-            "limit":"Same-version -r reinstall only. No higher-version upgrade, installer UI, actual microphone/camera, physical LAN/Windows pairing or OEM phone was tested."}
+            "oldAfterForceStop":old_before,"v3FirstInstall":before,"v3AfterIncreasingUpgrade":after,
+            "limit":"Signed versionCode 300 to 301 via adb install -r on a clean emulator. Notification grant is an OS marker, not proof of preserved pairing data. No live update offer, installer UI, physical LAN/Windows/audio or OEM handset was tested; 3.0.1 is not published."}
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("inputs",type=Path)

@@ -1,4 +1,4 @@
-name: Android API 34 signed APK install smoke (read only)
+name: Android API 34 signed APK version upgrade smoke (read only)
 on:
   push:
     branches: [qa/android-v3-emulator]
@@ -15,13 +15,13 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Download exact previously signed cloud artifact (no signing secrets)
+      - name: Download unpublished Android 3.0.1 qualification APK (pinned cloud signing run)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           github-token: ${{ github.token }}
           repository: Qiguiqiang/listalk
-          run-id: 51371595784
-          artifact-ids: 17679690695
+          run-id: 51375683222
+          artifact-ids: 17679523435
           merge-multiple: true
           path: cloud-input/
       - name: Fetch published APKs and the official Android SDK emulator
@@ -29,8 +29,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir inputs evidence
-          test "$(cat cloud-input/source-commit.txt)" = "6a88cba0763aa7f907f4ae63cb7fe1f6dc05fd10"
-          cp cloud-input/LisTalk-Android-v3.0.0.apk inputs/cloud.apk
+          test "$(cat cloud-input/source-commit.txt)" = "d52f3e02e95b75f9b56998bceb4eb1eaba2a0fdb"
+          cp cloud-input/LisTalk-Android-v3.0.1.apk inputs/cloud.apk
           curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-time 120 https://github.com/Qiguiqiang/listalk/releases/download/v2.3.2/LisTalk-Android-v2.3.2.apk -o inputs/old.apk
           curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-time 120 https://github.com/Qiguiqiang/listalk/releases/download/android-v3.0.0/LisTalk-Android-v3.0.0.apk -o inputs/public.apk
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platform-tools" "build-tools;34.0.0" "emulator" "system-images;android-34;default;x86_64"
@@ -59,7 +59,7 @@ jobs:
               exit 1
             fi
           done
-      - name: First install, coexistence, OS-approved same-version replacement and rollback launch
+      - name: First install, coexistence, 300 to 301 in-place upgrade and legacy relaunch
         shell: bash
         env:
           SMOKE_RUNNER_KIND: ${{ runner.environment }}
@@ -68,7 +68,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: android-api34-install-smoke-evidence
+          name: android-api34-upgrade-301-evidence
           path: evidence/
           if-no-files-found: warn
           retention-days: 14
