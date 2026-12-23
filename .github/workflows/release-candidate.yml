@@ -39,7 +39,9 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-34" "build-tools;34.0.0"
           python3 pc/test_protocol.py
           bash tools/run_jvm_tests.sh
-          python3 pc/test_protocol_product.py
+          /usr/bin/python3.12 -m venv "$RUNNER_TEMP/listalk-python"
+          "$RUNNER_TEMP/listalk-python/bin/python" -m pip install --only-binary=:all: --no-deps --require-hashes -r .github/ci/python-product-linux-x64.txt
+          "$RUNNER_TEMP/listalk-python/bin/python" pc/test_protocol_product.py
           python3 release/check_live_assets.py
           python3 release/stage_version.py "$NEXT" "$CODE"
           LISTALK_UNSIGNED_CANDIDATE=1 bash build-android.sh
