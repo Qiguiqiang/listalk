@@ -11,6 +11,9 @@ BT="$SDK/build-tools/34.0.0"
 ANDROID_JAR="$SDK/platforms/android-34/android.jar"
 KOTLINC="$HOME/tools/kotlinc/bin/kotlinc"
 WORK="build-manual/work"
+VERSION=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' app/src/main/AndroidManifest.xml)
+if [[ -z "$VERSION" ]]; then echo "Missing android:versionName" >&2; exit 1; fi
+APK="LisTalk-Android-v${VERSION}.apk"
 
 rm -rf "$WORK"
 mkdir -p "$WORK/gen" "$WORK/dex"
@@ -58,5 +61,5 @@ if [ ! -f build-manual/debug.keystore ]; then
 fi
 "$BT/apksigner" sign --ks build-manual/debug.keystore \
     --ks-pass pass:android --key-pass pass:android \
-    --out LisTalk-Android-v2.3.0.apk "$WORK/aligned.apk"
-echo "DONE: LisTalk-Android-v2.3.0.apk"
+    --out "$APK" "$WORK/aligned.apk"
+echo "DONE: $APK"

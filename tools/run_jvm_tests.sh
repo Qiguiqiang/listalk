@@ -6,9 +6,23 @@
 # attenuated playback echo, ERLE printed in dB).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export JAVA_HOME="${JAVA_HOME:-$HOME/tools/jdk17}"
-export PATH="$JAVA_HOME/bin:$PATH"
-KOTLINC="$HOME/tools/kotlinc/bin/kotlinc"
+if [[ -z "${JAVA_HOME:-}" && -x "$HOME/tools/jdk17/bin/java" ]]; then
+    export JAVA_HOME="$HOME/tools/jdk17"
+fi
+JAVA="${JAVA_HOME:+$JAVA_HOME/bin/}java"
+if [[ -z "${KOTLINC:-}" ]]; then
+    if [[ -x "$HOME/tools/kotlinc/bin/kotlinc" ]]; then
+        KOTLINC="$HOME/tools/kotlinc/bin/kotlinc"
+    else
+        KOTLINC="$(command -v kotlinc || true)"
+    fi
+fi
+if [[ -z "$KOTLINC" ]]; then
+    echo "Kotlin compiler not found; set KOTLINC or put kotlinc on PATH" >&2
+    exit 1
+fi
+KOTLIN_STDLIB="${KOTLIN_STDLIB:-$(cd "$(dirname "$KOTLINC")/../lib" && pwd)/kotlin-stdlib.jar}"
+export PATH="${JAVA_HOME:+$JAVA_HOME/bin:}$PATH"
 "$KOTLINC" -jvm-target 17 -no-reflect -d tools/jvm-test.jar \
     app/src/main/java/com/qi/phoneaudiobridge/Protocol.kt \
     app/src/main/java/com/qi/phoneaudiobridge/EchoCanceller.kt \
@@ -17,23 +31,23 @@ KOTLINC="$HOME/tools/kotlinc/bin/kotlinc"
     app/src/main/java/com/qi/phoneaudiobridge/PlayoutWatchdog.kt \
     app/src/main/java/com/qi/phoneaudiobridge/SessionRecovery.kt \
     tools/TestMain.kt
-"$JAVA_HOME/bin/java" -cp "tools/jvm-test.jar:$HOME/tools/kotlinc/lib/kotlin-stdlib.jar" TestMainKt
+"$JAVA" -cp "tools/jvm-test.jar:$KOTLIN_STDLIB" TestMainKt
 # mesh-recovery core tests (v2.2 defect A)
 "$KOTLINC" -jvm-target 17 -no-reflect -d tools/recovery-test.jar \
     app/src/main/java/com/qi/phoneaudiobridge/SessionRecovery.kt \
     tools/TestRecovery.kt
-"$JAVA_HOME/bin/java" -cp "tools/recovery-test.jar:$HOME/tools/kotlinc/lib/kotlin-stdlib.jar" TestRecoveryKt
+"$JAVA" -cp "tools/recovery-test.jar:$KOTLIN_STDLIB" TestRecoveryKt
 # cross-subnet sweep core tests (v2.2.3 FB-6)
 "$KOTLINC" -jvm-target 17 -no-reflect -d tools/sweep-test.jar \
     app/src/main/java/com/qi/phoneaudiobridge/SubnetSweep.kt \
     tools/TestSweep.kt
-"$JAVA_HOME/bin/java" -cp "tools/sweep-test.jar:$HOME/tools/kotlinc/lib/kotlin-stdlib.jar" TestSweepKt
+"$JAVA" -cp "tools/sweep-test.jar:$KOTLIN_STDLIB" TestSweepKt
 # discovery diagnostics core tests (hardening §5.4): per-channel counters,
 # paired-probe schedule, plain-language verdict selection.
 "$KOTLINC" -jvm-target 17 -no-reflect -d tools/diag-test.jar \
     app/src/main/java/com/qi/phoneaudiobridge/DiscoveryDiag.kt \
     tools/TestDiag.kt
-"$JAVA_HOME/bin/java" -cp "tools/diag-test.jar:$HOME/tools/kotlinc/lib/kotlin-stdlib.jar" TestDiagKt
+"$JAVA" -cp "tools/diag-test.jar:$KOTLIN_STDLIB" TestDiagKt
 # PC-side loop detector scenarios (v2.2.3 FB-8): the Kotlin port of
 # LoopDetector.cs (tools/PcLoopDetector.kt) driven through music+AEC
 # residual, a genuine electric loop, and the probe-resume failsafe.
@@ -42,14 +56,14 @@ KOTLINC="$HOME/tools/kotlinc/bin/kotlinc"
     app/src/main/java/com/qi/phoneaudiobridge/EchoProcessor.kt \
     tools/PcLoopDetector.kt \
     tools/TestLoopPc.kt
-"$JAVA_HOME/bin/java" -cp "tools/looppc-test.jar:$HOME/tools/kotlinc/lib/kotlin-stdlib.jar" TestLoopPcKt
+"$JAVA" -cp "tools/looppc-test.jar:$KOTLIN_STDLIB" TestLoopPcKt
 # volume mapping + SET_VOLUME packet tests (volume-stream fix, design
 # work-v2/android-volume-streams.md §3.4): TYPE_SET_VOLUME allocation and
 # the percent<->gain mapping both ends convert volume through.
 "$KOTLINC" -jvm-target 17 -no-reflect -d tools/volume-test.jar \
     app/src/main/java/com/qi/phoneaudiobridge/Protocol.kt \
     tools/TestVolume.kt
-"$JAVA_HOME/bin/java" -cp "tools/volume-test.jar:$HOME/tools/kotlinc/lib/kotlin-stdlib.jar" TestVolumeKt
+"$JAVA" -cp "tools/volume-test.jar:$KOTLIN_STDLIB" TestVolumeKt
 # video packet layer (wave 4, plan §B.2): types 12-15, the 10-byte
 # fragmentation subheader, packetize/depacketize round-trip and the
 # reassembler's in-order / 200 ms-loss / keyframe-needed behaviour.
@@ -57,7 +71,7 @@ KOTLINC="$HOME/tools/kotlinc/bin/kotlinc"
     app/src/main/java/com/qi/phoneaudiobridge/Protocol.kt \
     app/src/main/java/com/qi/phoneaudiobridge/VideoPackets.kt \
     tools/TestVideo.kt
-"$JAVA_HOME/bin/java" -cp "tools/video-test.jar:$HOME/tools/kotlinc/lib/kotlin-stdlib.jar" TestVideoKt
+"$JAVA" -cp "tools/video-test.jar:$KOTLIN_STDLIB" TestVideoKt
 # interaction policy (wave 3, plan Part A): the overlay stack behind the
 # three back channels, FB-12 density form rules + disconnect pruning +
 # compact ordering, pull-to-refresh eligibility, and the pairing-confirm
@@ -65,7 +79,7 @@ KOTLINC="$HOME/tools/kotlinc/bin/kotlinc"
 "$KOTLINC" -jvm-target 17 -no-reflect -d tools/interaction-test.jar \
     app/src/main/java/com/qi/phoneaudiobridge/InteractionPolicy.kt \
     tools/TestInteraction.kt
-"$JAVA_HOME/bin/java" -cp "tools/interaction-test.jar:$HOME/tools/kotlinc/lib/kotlin-stdlib.jar" TestInteractionKt
+"$JAVA" -cp "tools/interaction-test.jar:$KOTLIN_STDLIB" TestInteractionKt
 # focus policy + capture watchdog (board item #3): per-direction pause
 # decoupling — the uplink is gated ONLY by a real call state, media
 # focus moves only the downlink, a permanent focus loss schedules
@@ -75,4 +89,4 @@ KOTLINC="$HOME/tools/kotlinc/bin/kotlinc"
     app/src/main/java/com/qi/phoneaudiobridge/FocusPolicy.kt \
     app/src/main/java/com/qi/phoneaudiobridge/CaptureWatchdog.kt \
     tools/TestFocus.kt
-"$JAVA_HOME/bin/java" -cp "tools/focus-test.jar:$HOME/tools/kotlinc/lib/kotlin-stdlib.jar" TestFocusKt
+"$JAVA" -cp "tools/focus-test.jar:$KOTLIN_STDLIB" TestFocusKt

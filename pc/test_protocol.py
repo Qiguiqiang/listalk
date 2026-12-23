@@ -12,6 +12,7 @@ between two sockets using the same pack/unpack functions as production.
 import json
 import socket
 import sys
+import threading
 
 import phone_audio_pc as pab
 
@@ -153,6 +154,70 @@ def test_udp_loopback():
     print("ok: UDP loopback DISCOVER/HELLO/AUDIO/PING-PONG over real sockets")
 
 
+def test_live_receive_session_guard():
+    """Exercise the production recv loop, not just packet helpers."""
+    bridge = pab.Bridge(device_id="pcTest", token="test-token", pair_code_fn=lambda: ("482916", True))
+    bridge.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    bridge.sock.bind(("127.0.0.1", 0))
+    bridge.sock.settimeout(0.05)
+    bridge.running = True
+    worker = threading.Thread(target=bridge._recv_loop, daemon=True)
+    addr = bridge.sock.getsockname()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as phone, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as other:
+        for sock in (phone, other):
+            sock.bind(("127.0.0.1", 0))
+            sock.settimeout(1)
+        def send(sock, kind, payload=b"", **kwargs):
+            sock.sendto(pab.pack_packet(kind, payload=payload, **kwargs), addr)
+        def barrier(sock):
+            send(sock, pab.TYPE_DISCOVER)
+            reply, _ = sock.recvfrom(4096)
+            assert pab.unpack_packet(reply)[0]["type"] == pab.TYPE_DISCOVER_RESP
+        worker.start()
+        try:
+            send(other, pab.TYPE_AUDIO, b"x" * 960, seq=1)
+            barrier(other)
+            assert not bridge.connected and bridge.stats.rx == 0
+            send(phone, pab.TYPE_HELLO, b"[]")
+            send(phone, pab.TYPE_HELLO, b'{"deviceId":"phone", "rate":"bad"}')
+            barrier(phone)
+            assert not bridge.connected
+            hello = {"deviceId": "phone", "name": "phone", "rate": 48000, "pairCode": "482916"}
+            send(phone, pab.TYPE_HELLO, json.dumps(hello).encode())
+            reply, _ = phone.recvfrom(4096)
+            assert pab.unpack_packet(reply)[0]["type"] == pab.TYPE_HELLO_ACK
+            assert bridge.connected and bridge.peer == phone.getsockname()
+            send(other, pab.TYPE_AUDIO, b"x" * 960, seq=2)
+            send(other, pab.TYPE_BYE)
+            barrier(other)
+            assert bridge.connected and bridge.stats.rx == 0
+            send(phone, pab.TYPE_RATE_REQ, rate_code=7)
+            send(phone, pab.TYPE_AUDIO, b"x", seq=3)
+            send(phone, pab.TYPE_AUDIO, b"x" * 960, seq=4)
+            barrier(phone)
+            assert bridge.rate_code == pab.RATE_48K and bridge.stats.rx == 1
+            send(phone, pab.TYPE_BYE)
+            barrier(phone)
+            assert not bridge.connected and len(bridge.jb) == 0
+            send(phone, pab.TYPE_AUDIO, b"x" * 960, seq=5)
+            barrier(phone)
+            assert not bridge.connected and bridge.stats.rx == 1
+            # An authenticated HELLO on another local UDP endpoint is still
+            # accepted after a legitimate network/port change.
+            hello.pop("pairCode")
+            hello["tokenHash"] = pab.token_hash(bridge.token)
+            send(other, pab.TYPE_HELLO, json.dumps(hello).encode())
+            reply, _ = other.recvfrom(4096)
+            assert pab.unpack_packet(reply)[0]["type"] == pab.TYPE_HELLO_ACK
+            assert bridge.connected and bridge.peer == other.getsockname()
+            assert worker.is_alive()
+        finally:
+            bridge.running = False
+            worker.join(1)
+            bridge.sock.close()
+    print("ok: live receive loop rejects pre-handshake/foreign traffic, malformed HELLO/rate/audio, and accepts authenticated reconnect")
+
+
 def test_pairing():
     token = "0123456789abcdef" * 2
     th = pab.token_hash(token)
@@ -209,5 +274,6 @@ if __name__ == "__main__":
     test_pairing()
     test_beacon_packet()
     test_udp_loopback()
+    test_live_receive_session_guard()
     print("ALL TESTS PASSED")
     sys.exit(0)

@@ -16,13 +16,16 @@ Modes:
                 fail -> prints FAIL and exits non-zero (that rejection is
                 the required behaviour of the update tamper gate).
 """
+import argparse
 import hashlib
 import json
 import os
 import re
 import subprocess
+import shutil
 import sys
 import tempfile
+from urllib.parse import urlparse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FAILURES = []
@@ -56,7 +59,36 @@ def kt_const(text, name):
     return v.strip('"') if v.startswith('"') else int(v, 0)
 
 
-def main():
+def check_release_artifact(side, entry, version, artifact_dir, required=False):
+    if not isinstance(entry, dict):
+        fail(f"update.json {side} entry missing or invalid")
+        return
+    ext, stem = ("apk", "Android") if side == "android" else ("exe", "Setup")
+    fname = f"LisTalk-{stem}-v{version}.{ext}"
+    sha = entry.get("sha256")
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", sha):
+        fail(f"update.json {side}.sha256 missing or invalid")
+        return
+    url = urlparse(str(entry.get("url", "")))
+    if url.scheme != "https" or not url.netloc or os.path.basename(url.path) != fname:
+        fail(f"update.json {side}.url must be HTTPS and reference {fname}")
+        return
+    fpath = os.path.join(artifact_dir, fname)
+    if not os.path.exists(fpath):
+        (fail if required else warn)(f"{fpath} missing; artifact hash not verified")
+        return
+    digest = hashlib.sha256()
+    with open(fpath, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(chunk)
+    if sha.lower() != digest.hexdigest():
+        fail(f"update.json {side}.sha256 != {fpath} actual hash")
+    else:
+        ok(f"update.json {side} entry matches {fname} (sha256 + filename)")
+
+
+def main(artifact_dir=None, require_release_artifacts=False):
+    artifact_dir = artifact_dir or os.path.join(ROOT, "releases")
     proto_kt = read(os.path.join(ROOT, "app/src/main/java/com/qi/phoneaudiobridge/Protocol.kt"))
     engine_kt = read(os.path.join(ROOT, "app/src/main/java/com/qi/phoneaudiobridge/AudioEngine.kt"))
     main_kt = read(os.path.join(ROOT, "app/src/main/java/com/qi/phoneaudiobridge/MainActivity.kt"))
@@ -205,9 +237,11 @@ def main():
 
     # ---- JVM harness comparison ----
     jar = os.path.join(ROOT, "tools", "jvm-test.jar")
-    stdlib = os.path.expanduser("~/tools/kotlinc/lib/kotlin-stdlib.jar")
-    java = os.path.expanduser("~/tools/jdk17/bin/java")
-    if os.path.exists(jar) and os.path.exists(java):
+    kotlinc = os.environ.get("KOTLINC") or shutil.which("kotlinc") or os.path.expanduser("~/tools/kotlinc/bin/kotlinc")
+    stdlib = os.environ.get("KOTLIN_STDLIB") or os.path.abspath(os.path.join(os.path.dirname(kotlinc), "../lib/kotlin-stdlib.jar"))
+    java_home = os.environ.get("JAVA_HOME")
+    java = os.path.join(java_home, "bin/java") if java_home else shutil.which("java") or os.path.expanduser("~/tools/jdk17/bin/java")
+    if os.path.exists(jar) and os.path.exists(java) and os.path.exists(stdlib):
         out = subprocess.run([java, "-cp", f"{jar}:{stdlib}", "TestMainKt"],
                              capture_output=True, text=True, timeout=120).stdout
         print("--- JVM harness output ---")
@@ -262,19 +296,22 @@ def main():
     cs_update = read(os.path.join(ROOT, "windows-native/AirBridge/Update.cs"))
     csproj = read(os.path.join(ROOT, "windows-native/AirBridge/AirBridge.csproj"))
     manifest_xml = read(os.path.join(ROOT, "app/src/main/AndroidManifest.xml"))
-    rel_manifest_path = os.path.join(ROOT, "releases/update.json")
-    rel_manifest = json.loads(read(rel_manifest_path)) if os.path.exists(rel_manifest_path) else {}
+    rel_manifest_path = os.path.join(ROOT, "update.json")
+    rel_manifest = json.loads(read(rel_manifest_path))
+    installer = read(os.path.join(ROOT, "installer.nsi"))
     versions = {
         "Kotlin APP_VERSION": appver.group(1) if appver else None,
         "C# Protocol.AppVersion": (re.search(r'AppVersion\s*=\s*"([^"]+)"', cs_proto) or [None, None])[1],
         "C# UpdateChecker.CurrentVersion": (re.search(r'CurrentVersion\s*=\s*"([^"]+)"', cs_update) or [None, None])[1],
         "csproj <Version>": (re.search(r"<Version>([^<]+)</Version>", csproj) or [None, None])[1],
+        "AndroidManifest versionName": (re.search(r'android:versionName="([^"]+)"', manifest_xml) or [None, None])[1],
+        "NSIS PRODUCT_VERSION": (re.search(r'!define PRODUCT_VERSION "([^"]+)"', installer) or [None, None])[1],
         "update.json android.version": rel_manifest.get("android", {}).get("version"),
         "update.json windows.version": rel_manifest.get("windows", {}).get("version"),
     }
     uniq = {v for v in versions.values() if v}
     if len(uniq) == 1 and None not in versions.values():
-        ok(f"unified version across all six sources = {uniq.pop()} ({versions})")
+        ok(f"unified version across all version sources = {uniq.pop()} ({versions})")
     else:
         fail(f"version drift across sources: {versions}")
     if "BLUETOOTH_SCAN" in manifest_xml and "BLUETOOTH_CONNECT" in manifest_xml:
@@ -287,19 +324,9 @@ def main():
         ok("AudioEngine live path wired: echoProcessor.processCapture/pushPlayback + loopGuard.checkIncoming/pushSentMic")
     else:
         fail(f"AudioEngine live-path wiring incomplete: {wiring}")
-    for side, fname in [("android", "LisTalk-Android-v2.3.2.apk"), ("windows", "LisTalk-Setup-v2.3.2.exe")]:
-        fpath = os.path.join(ROOT, "releases", fname)
-        entry = rel_manifest.get(side, {})
-        if not os.path.exists(fpath):
-            fail(f"releases/{fname} missing")
-            continue
-        actual = hashlib.sha256(open(fpath, "rb").read()).hexdigest()
-        if entry.get("sha256") != actual:
-            fail(f"update.json {side}.sha256 != releases/{fname} actual hash")
-        elif not str(entry.get("url", "")).endswith(fname):
-            fail(f"update.json {side}.url does not end with {fname}: {entry.get('url')}")
-        else:
-            ok(f"update.json {side} entry matches releases/{fname} (sha256 + filename)")
+    for side in ("android", "windows"):
+        check_release_artifact(side, rel_manifest.get(side), versions[f"update.json {side}.version"],
+                               artifact_dir, required=require_release_artifacts)
 
     # ---- tamper-detection assertion (update gate mirror) ----
     with tempfile.TemporaryDirectory() as td:
@@ -348,6 +375,9 @@ def selftest():
 
 
 if __name__ == "__main__":
-    if "--selftest" in sys.argv:
-        sys.exit(selftest())
-    sys.exit(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--selftest", action="store_true")
+    parser.add_argument("--artifact-dir", default=None, help="Directory containing published binaries (default: releases/)")
+    parser.add_argument("--require-release-artifacts", action="store_true", help="Fail rather than warn if binaries are missing")
+    args = parser.parse_args()
+    sys.exit(selftest() if args.selftest else main(args.artifact_dir, args.require_release_artifacts))

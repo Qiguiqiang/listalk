@@ -30,3 +30,6 @@ __pycache__/
 Thumbs.db
 .idea/
 .vscode/
+
+# Local JVM harness build products
+/tools/*-test.jar

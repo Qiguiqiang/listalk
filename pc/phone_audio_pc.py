@@ -705,8 +705,18 @@ class Bridge:
                 try:
                     info = json.loads(payload.decode("utf-8", "replace"))
                 except (ValueError, UnicodeDecodeError):
-                    info = {}
-                phone_id = str(info.get("deviceId", ""))
+                    continue
+                if not isinstance(info, dict):
+                    continue
+                phone_id = info.get("deviceId", "")
+                if not isinstance(phone_id, str) or not phone_id:
+                    continue
+                try:
+                    requested_hz = int(info.get("rate", 48000))
+                except (TypeError, ValueError, OverflowError):
+                    continue
+                if requested_hz not in HZ_RATE:
+                    continue
                 pair_code, pair_code_valid = self.pair_code_fn()
                 tofu_open = (time.time() - self.started_at) < 120 if self.started_at else False
                 action, issue_token = decide_hello_auth(
@@ -719,13 +729,17 @@ class Bridge:
                         self._last_reject_log = time.monotonic()
                         print(f"[配对] 拒绝未配对手机的连接请求 ({addr[0]})——请在手机上输入本机配对码或扫码配对")
                     continue
+                if not self.connected or self.peer != addr:
+                    self.jb.reset()
+                    self.stats.reset_sequence()
+                    self._pending_rate = -1
                 self.peer = addr
                 self.connected = True
                 self._last_rx = time.monotonic()
                 self.peer_name = info.get("name", "?")
                 caps = info.get("caps")
                 self.phone_video_capable = isinstance(caps, list) and CAP_VIDEO1 in caps
-                want = HZ_RATE.get(int(info.get("rate", 48000)))
+                want = HZ_RATE[requested_hz]
                 if want is not None and want != self.rate_code:
                     self._apply_rate(want)
                 ack = {
@@ -753,10 +767,13 @@ class Bridge:
                         self.on_state_save()
                 self._send(TYPE_HELLO_ACK, payload=json.dumps(ack).encode("utf-8"), addr=addr)
                 print(f"[连接] 手机 {self.peer_name} ({addr[0]}) 已连接，{RATE_HZ[self.rate_code]} Hz")
+            # All session traffic is restricted to the peer admitted by
+            # HELLO. Discovery remains open; roaming reauthenticates via HELLO.
+            elif not self.connected or addr != self.peer:
+                continue
             elif t == TYPE_AUDIO:
-                if self.peer is None:
-                    self.peer = addr
-                    self.connected = True
+                if h["codec"] != CODEC_PCM16 or h["rate_code"] != self.rate_code or len(payload) != frame_bytes(self.rate_code):
+                    continue
                 self._last_rx = time.monotonic()
                 self.stats.on_audio_rx(h["seq"], h["timestamp_us"])
                 self.jb.push(h["seq"], payload)
@@ -767,6 +784,8 @@ class Bridge:
                 self.stats.on_pong(h["timestamp_us"])
                 self._last_rx = time.monotonic()
             elif t == TYPE_RATE_REQ:
+                if h["rate_code"] not in RATE_HZ:
+                    continue
                 if h["rate_code"] != self.rate_code:
                     self._apply_rate(h["rate_code"])
                 self._send(TYPE_RATE_ACK, rate_code=self.rate_code, addr=addr)
@@ -777,11 +796,15 @@ class Bridge:
             elif t == TYPE_BYE:
                 print("[断开] 手机端已停止，等待重新连接…")
                 self.connected = False
+                self.jb.reset()
             elif t == TYPE_VIDEO_CONFIG:
                 try:
-                    self.video_config = json.loads(payload.decode("utf-8", "replace"))
+                    config = json.loads(payload.decode("utf-8", "replace"))
                 except ValueError:
-                    self.video_config = None
+                    continue
+                if not isinstance(config, dict):
+                    continue
+                self.video_config = config
                 self.video_reasm.reset()
                 self.video_packets = 0
                 self.video_aus = 0
