@@ -2,6 +2,8 @@
 name: Check experimental audio driver compilation
 
 on:
+  push:
+    branches: [qa/experimental-devices]
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,10 +19,12 @@ jobs:
     timeout-minutes: 90
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
 
       - name: Set up MSBuild
-        uses: microsoft/setup-msbuild@v2
+        uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce
 
       # WDK version is pinned to 10.0.26100: the SDK build number must match
       # the WDK build number, and 26100 is the kit that pairs with the
