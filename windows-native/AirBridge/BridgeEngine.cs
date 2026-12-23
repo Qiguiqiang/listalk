@@ -791,10 +791,9 @@ public sealed partial class BridgeEngine
             return;
         }
         lock (_winLock) { _pairWindows.Remove(phoneId); _connectWindows.Remove(phoneId); }
-        Peer = addr; PeerDeviceId = phoneId; Connected = true; _lastRxUtc = DateTime.UtcNow;
         if (_cameraEndpoint != null && (!_cameraEndpoint.Equals(addr) || _cameraPhoneId != phoneId)) StopVideo();
         _confirmedCameraPeer = addr; _confirmedCameraPhoneId = phoneId;
-        Peer = addr; Connected = true; _lastRxUtc = DateTime.UtcNow;
+        Peer = addr; PeerDeviceId = phoneId; Connected = true; _lastRxUtc = DateTime.UtcNow;
         PeerName = string.IsNullOrEmpty(phoneName) ? "?" : phoneName;
         // Phone-reported per-device speaker gain (see PhoneSpeakerVolume).
         if (info.TryGetValue("speakerVolume", out var svEl) && svEl.ValueKind == JsonValueKind.Number &&
