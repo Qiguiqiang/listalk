@@ -8,7 +8,7 @@
 
 [下载最新版](https://github.com/Qiguiqiang/listalk/releases/latest) · [通信协议](PROTOCOL.md) · [系统架构](docs/ARCHITECTURE.md)
 
-**Android 3.0.0 预发布版（可选）：** [下载已签名 APK](https://github.com/Qiguiqiang/listalk/releases/download/android-v3.0.0/LisTalk-Android-v3.0.0.apk) · [发行说明](https://github.com/Qiguiqiang/listalk/releases/tag/android-v3.0.0)。首次需手动安装，可与 2.x 并存，不用卸载。先停止旧版的音频服务，再打开 **LisTalk 3**、授予麦克风权限并重新配对电脑。Windows 继续用 **2.3.2**；此预发布版不会通过应用内更新推送。
+**Android 3.0.0（首次安装）：** [下载已签名 APK](https://github.com/Qiguiqiang/listalk/releases/download/android-v3.0.0/LisTalk-Android-v3.0.0.apk) · [发行说明](https://github.com/Qiguiqiang/listalk/releases/tag/android-v3.0.0)。首次需手动安装，可与 2.x 并存，不用卸载。先停止旧版的音频服务，再打开 **LisTalk 3**、授予麦克风权限并重新配对电脑。Windows 继续用 **2.3.2**；旧版 2.x 不会提示安装此 APK。LisTalk 3 只检查自己的更新渠道。
 
 ## 主要功能
 
@@ -26,7 +26,7 @@
 
 ### Android 与 Windows
 
-1. 在 [Releases](https://github.com/Qiguiqiang/listalk/releases/latest) 下载同版本 Android APK 和 Windows 安装包。Android 需要允许安装 APK，并授予麦克风权限。
+1. 如使用两端均为 2.x 的版本，在 [Releases](https://github.com/Qiguiqiang/listalk/releases/latest) 下载同版本 Android APK 和 Windows 安装包。Android 需要允许安装 APK，并授予麦克风权限。
 2. 安装并启动两端，将电脑和手机连接到同一个可信 WiFi 网络，或者使用 USB 网络共享。
 3. 手机点击「配对新电脑」，选择附近电脑或通过配对二维码/配对码连接，核对两端验证码一致后确认。
 4. 手机作为麦克风时，在电脑会议或录制软件中选择对应虚拟麦克风；电脑声音回手机时，在电脑端选择相应声音采集源，手机端选择期望的输出设备。

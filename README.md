@@ -8,7 +8,7 @@ LisTalk relays audio in both directions on your local network. Speak into your p
 
 [Download the latest release](https://github.com/Qiguiqiang/listalk/releases/latest) · [Protocol](PROTOCOL.md) · [Architecture](docs/ARCHITECTURE.md)
 
-**Android 3.0.0 preview (optional):** [Download the signed APK](https://github.com/Qiguiqiang/listalk/releases/download/android-v3.0.0/LisTalk-Android-v3.0.0.apk) · [Release notes](https://github.com/Qiguiqiang/listalk/releases/tag/android-v3.0.0). Install it manually alongside 2.x; no uninstall is needed. Stop the old app’s audio service, open **LisTalk 3**, grant microphone access, and pair your PC again. Windows stays on **2.3.2**. This preview is not offered through in-app updates.
+**Android 3.0.0 (first install):** [Download the signed APK](https://github.com/Qiguiqiang/listalk/releases/download/android-v3.0.0/LisTalk-Android-v3.0.0.apk) · [Release notes](https://github.com/Qiguiqiang/listalk/releases/tag/android-v3.0.0). Install it manually alongside 2.x; no uninstall is needed. Stop the old app’s audio service, open **LisTalk 3**, grant microphone access, and pair your PC again. Windows stays on **2.3.2**. Android 2.x will not offer this APK as an update. LisTalk 3 checks its own release channel.
 
 ## Features
 
@@ -26,7 +26,7 @@ Bluetooth connects the headset to the phone; BLE assists device discovery. Direc
 
 ### Android and Windows
 
-1. Download matching Android APK and Windows setup EXE from [Releases](https://github.com/Qiguiqiang/listalk/releases/latest). Android needs permission to install the APK and grant microphone access.
+1. For the 2.x pair, download the matching Android APK and Windows setup EXE from [Releases](https://github.com/Qiguiqiang/listalk/releases/latest). Android needs permission to install the APK and grant microphone access.
 2. Install and start both applications. Put the phone and PC on the same trusted Wi-Fi network, or connect them through USB network tethering.
 3. On the phone, select **Pair a new PC**, choose the nearby PC or use its pairing QR/code, and confirm that the verification code matches on both screens.
 4. To send phone microphone audio to a meeting or recording application, select the appropriate virtual microphone on the PC. To listen to PC audio on the phone, select the corresponding PC capture source and the phone's desired output device.

@@ -1,5 +1,11 @@
 {
   "channel": "listalk-android-v3",
   "packageName": "com.qiguiqiang.listalk",
-  "state": "unpublished"
+  "state": "published",
+  "androidV3": {
+    "version": "3.0.0",
+    "url": "https://github.com/Qiguiqiang/listalk/releases/download/android-v3.0.0/LisTalk-Android-v3.0.0.apk",
+    "sha256": "4bfa544b3278c5c5f456d842fead1cf7262790b9e1f0f3191387376ed8bec2be",
+    "notes": "Android 3.0.0：首次请手动安装 LisTalk 3，保留旧版，停止旧版音频服务后重新配对电脑。2.x 不会自动切换至 3.x；Windows 继续使用 2.3.2。 / Android 3.0.0: install LisTalk 3 manually the first time. Keep the old app, stop its audio service, then pair your PC again. Android 2.x does not auto-migrate. Windows remains on 2.3.2."
+  }
 }
