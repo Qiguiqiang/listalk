@@ -2,17 +2,17 @@
 from pathlib import Path
 from xml.etree import ElementTree as ET
 import re,sys,json
-R=Path(__file__).resolve().parents[1]
+ROOT=Path(__file__).resolve().parents[1]
 def version(s):
     if not re.fullmatch(r'(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})',s,re.ASCII): raise ValueError('expected numeric x.y.z')
     p=tuple(map(int,s.split('.')))
     if max(p)>65535: raise ValueError('Windows version component out of range')
     return p
 def stage(v,code):
-    live=json.loads((R/'update.json').read_text())
+    live=json.loads((ROOT/'update.json').read_text())
     old=live['android']['version']
     if old!=live['windows']['version'] or version(v)<=version(old): raise ValueError('expected synchronized and increasing version')
-    m='app/src/main/AndroidManifest.xml'; a=ET.parse(R/m).getroot().attrib
+    m='app/src/main/AndroidManifest.xml'; a=ET.parse(ROOT/m).getroot().attrib
     ns='{http://schemas.android.com/apk/res/android}'
     oldcode=int(a[ns+'versionCode'])
     if not oldcode<code<=2100000000: raise ValueError('Android versionCode must increase')
@@ -25,7 +25,7 @@ def stage(v,code):
         'installer.nsi':[(f'!define PRODUCT_VERSION "{old}"',f'!define PRODUCT_VERSION "{v}"',1)]}
     outputs={}
     for name,repl in pairs.items():
-        p=R/name;b=p.read_bytes()
+        p=ROOT/name;b=p.read_bytes()
         for src,dst,n in repl:
             if b.count(src.encode())!=n:raise ValueError('unexpected format: '+name)
             b=b.replace(src.encode(),dst.encode())
