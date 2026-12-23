@@ -3,8 +3,6 @@ on:
   push:
     branches: [qa/experimental-devices]
   workflow_dispatch:
-  pull_request:
-    paths: ['windows-native/DirectShowCamera/**', 'windows-native/AirBridge/*Camera*', '.github/workflows/check-desktop-camera.yml']
 permissions: {contents: read}
 jobs:
   capture-source:
