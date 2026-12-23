@@ -330,4 +330,6 @@
     <string name="qr_camera_error">Camera error (%1$d). Retry, or use a pairing code.</string>
     <string name="qr_no_permission">No camera permission — can’t scan</string>
     <string name="qr_open_failed">Camera failed to open. Retry, or use a pairing code.</string>
+    <string name="connection_log">Connection log</string>
+    <string name="connection_log_copied">Connection log copied (includes LAN addresses)</string>
 </resources>

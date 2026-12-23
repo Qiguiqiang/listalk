@@ -656,7 +656,10 @@
                   </Border>
                   <Border BorderBrush="#8C26303F" BorderThickness="0,1,0,0" Padding="18,12">
                     <StackPanel>
-                      <TextBlock Text="运行日志" Classes="t135"/>
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Text="运行日志" Classes="t135" VerticalAlignment="Center"/>
+                        <Button Name="btnOpenLogs" Grid.Column="1" Classes="btn sm" Content="打开日志文件夹"/>
+                      </Grid>
                       <TextBox Name="txtLog" Classes="logbox" Height="110" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" Margin="0,8,0,0"/>
                     </StackPanel>
                   </Border>

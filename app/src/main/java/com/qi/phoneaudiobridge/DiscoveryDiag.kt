@@ -48,7 +48,7 @@ object DiscoveryDiag {
         @Synchronized
         fun inc(channel: Channel, dir: Dir, n: Int = 1) {
             if (n <= 0) return
-            if (dir == Dir.SENT) sent[channel.ordinal] += n else received[channel.ordinal] += n
+            if (dir == Dir.SENT) sent[channel.ordinal] += n.toLong() else received[channel.ordinal] += n.toLong()
         }
 
         @Synchronized

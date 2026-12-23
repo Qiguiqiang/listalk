@@ -43,6 +43,14 @@ bash pc/start_linux.sh --gui
 
 `bash pc/start_linux.sh --list-devices` 可列举音频设备，不加 `--gui` 为控制台模式。详见 [Linux 启动脚本](pc/start_linux.sh)和[虚拟音频配置](pc/setup_linux_virtual.sh)。
 
+### 电脑和手机偶发连不上时
+
+安卓打开「添加电脑／附近设备 → 连接日志」，在失败后点「复制」。Windows 打开「设置 → 诊断 → 打开日志文件夹」，对照同次尝试的 `engine.log`。安卓仅在本机保留最近 120 条，时间为 UTC；Windows 使用本地时间。日志含局域网地址，分享前请检查。
+
+- `HELLO_NOT_SENT` 或 `HELLO_SEND_FAILED`：手机未成功发出握手，先查手机网络、套接字，不要直接认定是电脑防火墙。
+- `HELLO_SENT` 后没有 `HELLO_ACK`：对照电脑日志。`HELLO_REJECTED` 说明请求已抵达电脑，可在电脑重新点选手机或明确重新配对；`HELLO_ACK_SENT` 仅表示电脑已发回，不等于手机收到。
+- `BIND_FAILED`：检查是不是另一个实例或辅助程序正占用 UDP 47731。不要直接关闭系统防火墙。
+
 ## 系统架构
 
 ```text
@@ -58,7 +66,7 @@ Android 手机                         PC 1 / PC 2 / ...
 
 | 组件 | 源码与工具 |
 | --- | --- |
-| Android | [`app/`](app/) — Kotlin、原生 Android 框架，无 Gradle 或 AndroidX；JDK 17、Kotlin 编译器、Android SDK platform/build-tools 34 |
+| Android | [`app/`](app/) — Kotlin、原生 Android 框架，无 Gradle 或 AndroidX；JDK 17、Kotlin 1.9.24、Android SDK platform/build-tools 34 |
 | Windows | [`windows-native/AirBridge/`](windows-native/AirBridge/) — .NET 8、Avalonia、NAudio；win-x64，NSIS 安装包 |
 | Linux | [`pc/`](pc/) — Python + sounddevice |
 | 虚拟音频驱动 | [`driver/`](driver/) — VS 2022 + WDK，测试签名 |

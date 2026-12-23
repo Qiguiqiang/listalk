@@ -197,6 +197,7 @@ public static class Loc
         ["发现层状态"] = "Discovery status",
         ["刷新设备列表"] = "Refresh device list",
         ["运行日志"] = "Log",
+        ["打开日志文件夹"] = "Open log folder",
         ["听说 LisTalk · 设置保存在本机，不上传任何数据"] = "LisTalk · Settings are stored locally — nothing is uploaded",
         // ---- about page ----
         ["让影音在电脑、手机和耳机之间自由接力"] = "Let audio and video relay freely between PC, phone and headphones",

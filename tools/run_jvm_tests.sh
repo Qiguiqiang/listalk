@@ -90,3 +90,8 @@ export PATH="${JAVA_HOME:+$JAVA_HOME/bin:}$PATH"
     app/src/main/java/com/qi/phoneaudiobridge/CaptureWatchdog.kt \
     tools/TestFocus.kt
 "$JAVA" -cp "tools/focus-test.jar:$KOTLIN_STDLIB" TestFocusKt
+# Do not gate a manual retry on yesterday's beacon; preserve independent
+# network handles and the local diagnostic history across app restarts.
+"$KOTLINC" -jvm-target 17 -no-reflect -d tools/lan-test.jar \
+    app/src/main/java/com/qi/phoneaudiobridge/{Protocol,SessionRecovery,ConnectionTrace}.kt tools/TestLanHandshake.kt
+"$JAVA" -cp "tools/lan-test.jar:$KOTLIN_STDLIB" TestLanHandshakeKt

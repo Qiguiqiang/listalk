@@ -64,6 +64,19 @@ object RecoveryPolicy {
     /** …sustained at least this long. */
     const val ISOLATION_MIN_RESOLVING_MS = 10000L
 
+    /** Compare the actual Android Network identity as well as its IPv4s:
+     * DHCP can give a replacement network exactly the same IP as the dead one. */
+    data class LanRoute(val handle: Long?, val ipv4: Set<String>)
+    fun waitForLan(bound: LanRoute?, current: LanRoute): Boolean =
+        bound?.handle != null && current.handle == null
+    fun needsRebind(bound: LanRoute?, current: LanRoute, sawLoss: Boolean = false): Boolean =
+        !waitForLan(bound, current) && (sawLoss || bound != current)
+
+    const val MANUAL_WINDOW_MS = 30_000L
+    /** A user's explicit target does not need to advertise to be reachable. */
+    fun retryEligible(now: Long, beaconMs: Long, manualUntil: Long): Boolean =
+        (manualUntil > 0 && now < manualUntil) || beaconMs == 0L || now - beaconMs < 10_000L
+
     enum class LinkState { OK, RESOLVING, ISOLATED }
 
     /**

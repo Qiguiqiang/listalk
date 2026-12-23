@@ -359,9 +359,20 @@ public sealed class BridgeEngine
         if (Running) return;
         _cts = new CancellationTokenSource();
         _udp = new UdpClient();
-        _udp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-        _udp.EnableBroadcast = true;
-        _udp.Client.Bind(new IPEndPoint(IPAddress.Any, Config.Port));
+        try
+        {
+            // One owner per receive port: silently sharing with an old helper
+            // can route unicast HELLOs to the other process on Windows.
+            _udp.ExclusiveAddressUse = true;
+            _udp.EnableBroadcast = true;
+            _udp.Client.Bind(new IPEndPoint(IPAddress.Any, Config.Port));
+        }
+        catch (Exception ex)
+        {
+            _udp.Dispose(); _udp = null; _cts.Dispose();
+            EmitLog($"[UDP] BIND_FAILED port={Config.Port} error={(ex is SocketException se ? se.SocketErrorCode.ToString() : ex.GetType().Name)}");
+            throw;
+        }
         Running = true;
         StartedAtUtc = DateTime.UtcNow;
         _startedMs = NowMs();
@@ -422,11 +433,17 @@ public sealed class BridgeEngine
     }
 
     // ---- packet helpers ----
-    private void Send(byte type, ReadOnlySpan<byte> payload, uint seq, ulong ts, int rateCode, IPEndPoint addr)
+    private bool Send(byte type, ReadOnlySpan<byte> payload, uint seq, ulong ts, int rateCode, IPEndPoint addr)
     {
-        var udp = _udp; if (udp is null) return;
+        var udp = _udp; if (udp is null) return false;
         var pkt = Protocol.Pack(type, seq, ts == 0 ? (ulong)Protocol.MonotonicUs() : ts, payload, Protocol.CodecPcm16, rateCode);
-        try { udp.Send(pkt, pkt.Length, addr); } catch { }
+        try { return udp.Send(pkt, pkt.Length, addr) == pkt.Length; }
+        catch (Exception ex)
+        {
+            if (type == Protocol.TypeHelloAck)
+                EmitLog($"[UDP] ACK_SEND_FAILED target={addr} error={(ex is SocketException se ? se.SocketErrorCode.ToString() : ex.GetType().Name)}");
+            return false;
+        }
     }
     private void SendToPeer(byte type, ReadOnlySpan<byte> payload = default, uint seq = 0, ulong ts = 0, int? rateCode = null)
     { if (Peer is not null) Send(type, payload, seq, ts, rateCode ?? RateCode, Peer); }
@@ -773,7 +790,10 @@ public sealed class BridgeEngine
             Settings.AllowPairedAutoReconnect);
         if (action == PairingPolicy.Action.Reject)
         {
-            EmitLog($"[配对] 拒绝未配对手机的连接请求 ({addr.Address})——请在「添加手机」中点选该手机配对，或让手机输入配对码/扫码");
+            string reason = Config.PairedPhones.ContainsKey(phoneId) && !Settings.AllowPairedAutoReconnect
+                ? "check_manual_connect_window_or_pairing" : "check_pairing_credentials_or_window";
+            EmitLog($"[配对] HELLO_REJECTED source={addr} hint={reason} — 请在「添加手机」中点选手机连接或重新配对");
+
             return;
         }
         lock (_winLock) { _pairWindows.Remove(phoneId); _connectWindows.Remove(phoneId); }
@@ -817,7 +837,7 @@ public sealed class BridgeEngine
             LastVerifyCode = (string)ack["verifyCode"]!;
             LastPairPhone = PeerName;
             LastEvent = Loc.F("新手机已配对：{0}，核对验证码 {1}", "New phone paired: {0} — verify code {1}", PeerName, LastVerifyCode);
-            EmitLog($"[配对] {LastEvent}（应与手机确认屏上一致）");
+            EmitLog($"[配对] PAIR_ACCEPTED source={addr} — 请在手机和电脑屏幕核对验证码");
         }
         else if (Config.PairedPhones.TryGetValue(phoneId, out var pp))
         {
@@ -829,7 +849,14 @@ public sealed class BridgeEngine
         }
         if (VersionMismatch)
             EmitLog($"[版本] 版本不一致：手机端 v{(PhoneAppVersion.Length > 0 ? PhoneAppVersion : "未知")}（proto {PhoneProtoVersion}），本机 v{Protocol.AppVersion}（proto {Protocol.ProtoVersion}）——仍可连接，请先更新手机端");
-        Send(Protocol.TypeHelloAck, JsonBytes(ack), 0, 0, RateCode, addr);
+        if (!Send(Protocol.TypeHelloAck, JsonBytes(ack), 0, 0, RateCode, addr))
+        {
+            // The receive path may still be fine; do not claim we replied.
+            Connected = false;
+            StateChanged?.Invoke();
+            return;
+        }
+        EmitLog($"[连接] HELLO_ACK_SENT target={addr}");
         EmitLog($"[连接] 手机 {PeerName} ({addr.Address}) 已连接，{Protocol.RateHz(RateCode)} Hz");
         StateChanged?.Invoke();
     }

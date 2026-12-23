@@ -2249,6 +2249,18 @@ class MainActivity : Activity() {
     }
 
     private fun wireDiscoverUi() {
+        findViewById<Button>(R.id.btnConnectionLog).setOnClickListener {
+            val report = AudioEngine.connectionReport()
+            AlertDialog.Builder(this)
+                .setTitle(R.string.connection_log)
+                .setMessage(report)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.copy) { _, _ ->
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("LisTalk", report))
+                    Toast.makeText(this, R.string.connection_log_copied, Toast.LENGTH_SHORT).show()
+                }.show()
+        }
         findViewById<TextView>(R.id.btnDiscoverBack).setOnClickListener { closeTopOverlay() }
         findViewById<TextView>(R.id.btnDiscoverScan).setOnClickListener { openScan(null) }
         findViewById<TextView>(R.id.btnDiscoverCode).setOnClickListener { openCode(null) }

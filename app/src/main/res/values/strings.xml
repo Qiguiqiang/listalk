@@ -330,4 +330,6 @@
     <string name="qr_camera_error">相机出错（%1$d），请重试或用配对码</string>
     <string name="qr_no_permission">没有相机权限，无法扫码</string>
     <string name="qr_open_failed">相机打开失败，请重试或用配对码</string>
+    <string name="connection_log">连接日志</string>
+    <string name="connection_log_copied">已复制连接日志（含局域网地址）</string>
 </resources>

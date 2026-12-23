@@ -43,6 +43,14 @@ bash pc/start_linux.sh --gui
 
 Use `bash pc/start_linux.sh --list-devices` to inspect audio devices, or omit `--gui` for console mode. See the [Linux launcher](pc/start_linux.sh) and [virtual-audio setup](pc/setup_linux_virtual.sh).
 
+### When a PC and phone intermittently fail to connect
+
+On Android, open **Add computer / nearby discovery → Connection log**, then tap **Copy** after a failed attempt. On Windows, open **Settings → Diagnostics → Open log folder** and compare `engine.log` for the same attempt. The Android history stores the latest 120 entries locally; times are UTC (Windows logs use local time). Reports contain LAN addresses; review them before sharing.
+
+- `HELLO_NOT_SENT` / `HELLO_SEND_FAILED`: the phone did not send the handshake. Check its socket/network, not the Windows firewall first.
+- `HELLO_SENT` without `HELLO_ACK`: compare the PC log. `HELLO_REJECTED` means the request reached the PC; reselect the phone on the PC or explicitly pair again if required. `HELLO_ACK_SENT` only means Windows submitted the reply, not that the phone received it.
+- `BIND_FAILED`: check for another instance/helper already listening on UDP 47731. Do not disable the firewall globally.
+
 ## Architecture
 
 ```text
@@ -58,7 +66,7 @@ The protocol shares UDP port 47731 for discovery, pairing, audio and keepalive p
 
 | Component | Source and tooling |
 | --- | --- |
-| Android | [`app/`](app/) — Kotlin, Android framework APIs, no Gradle or AndroidX; JDK 17, Kotlin compiler, Android SDK platform/build-tools 34 |
+| Android | [`app/`](app/) — Kotlin, Android framework APIs, no Gradle or AndroidX; JDK 17, Kotlin 1.9.24, Android SDK platform/build-tools 34 |
 | Windows | [`windows-native/AirBridge/`](windows-native/AirBridge/) — .NET 8, Avalonia and NAudio; `win-x64` deployment, NSIS installer |
 | Linux | [`pc/`](pc/) — Python + sounddevice |
 | Virtual audio driver | [`driver/`](driver/) — VS 2022 + WDK; test signing |

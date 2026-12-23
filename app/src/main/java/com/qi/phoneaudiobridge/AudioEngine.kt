@@ -101,6 +101,7 @@ object AudioEngine {
         @Volatile var connected = false
         @Volatile var wantConnect = false
         @Volatile var lastRxMs = 0L
+        @Volatile var manualUntilMs = 0L
         @Volatile var lastHelloMs = 0L
         @Volatile var lastBeaconMs = 0L
         @Volatile var pendingPairCode: String? = null
@@ -797,8 +798,7 @@ object AudioEngine {
         s.episodeStartMs = 0L
         s.autoInitiated = false
         s.wantConnect = true
-        s.lastHelloMs = 0L
-        sendHello(s)
+        beginExplicitHello(s)
     }
 
     fun dismissReturnAsk() {
@@ -882,7 +882,24 @@ object AudioEngine {
     private var sweepCycleDoneAtMs = 0L
 
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
-    @Volatile private var lastLocalIps: Set<String> = emptySet()
+    @Volatile private var boundRoute: RecoveryPolicy.LanRoute? = null
+    private var nextBindCheckMs = 0L
+    private var sawLanLoss = false
+    private val connectionLog = ConnectionTrace()
+    private val flushPending = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val traceHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+    private fun trace(event: String) {
+        connectionLog.record(System.currentTimeMillis(), event)
+        if (flushPending.compareAndSet(false, true)) traceHandler.postDelayed({
+            flushPending.set(false)
+            // apply persists asynchronously. No audio/receive-thread disk IO.
+            appContext?.getSharedPreferences("connection_trace", Context.MODE_PRIVATE)
+                ?.edit()?.putString("recent", connectionLog.snapshot())?.apply()
+        }, 500L)
+    }
+    fun connectionReport(): String = "LisTalk Android v${UpdateChecker.APP_VERSION} · UDP ${Protocol.PORT} · running=$running\n" +
+        "route=${boundRoute?.ipv4} pinned=${pinnedNetworkLabel.ifEmpty { "default" }}\n" +
+        discoveryDiagText() + "\n" + connectionLog.snapshot()
 
     // ---------------- discovery hardening (locks / pinning / diag) ----------------
     // F4: without a MulticastLock most WiFi chipsets drop broadcast/
@@ -944,15 +961,14 @@ object AudioEngine {
         loadIdentityAndRegistry()
         reloadSettings()
         if (running) return
+        connectionLog.restore(appContext!!.getSharedPreferences("connection_trace", Context.MODE_PRIVATE)
+            .getString("recent", "") ?: "")
+        trace("ENGINE_START")
+        val network = lanNetwork()
         try {
-            val s = DatagramSocket(null)
-            s.reuseAddress = true
-            pinSocketToLan(s) // hardening §5.6: pin before bind (see rebindSocket)
-            s.bind(java.net.InetSocketAddress(Protocol.PORT))
-            s.broadcast = true
-            s.soTimeout = 500
-            socket = s
+            openLanSocket(network, routeOf(network))
         } catch (e: Exception) {
+            trace("BIND_FAILED port=${Protocol.PORT} error=${e.javaClass.simpleName}")
             Log.e(TAG, "bind failed", e)
             statusText = str(R.string.engine_status_bind_failed, Protocol.PORT, e.message.toString())
             return
@@ -1034,28 +1050,19 @@ object AudioEngine {
     // re-HELLO immediately — the stream resumes on the new network
     // without the user touching anything.
 
-    private fun currentLocalIps(): Set<String> {
-        val ctx = appContext ?: return emptySet()
-        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return emptySet()
-        val out = HashSet<String>()
-        try {
-            for (n in cm.allNetworks) {
-                val lp = cm.getLinkProperties(n) ?: continue
-                for (la in lp.linkAddresses) {
-                    val a = la.address
-                    if (!a.isLoopbackAddress && a is java.net.Inet4Address) {
-                        a.hostAddress?.let { out.add(it) }
-                    }
-                }
-            }
-        } catch (_: Exception) {}
-        return out
+    private fun routeOf(network: Network?): RecoveryPolicy.LanRoute {
+        val cm = appContext?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val ips = try {
+            network?.let { cm?.getLinkProperties(it) }?.linkAddresses.orEmpty()
+                .map { it.address }.filterIsInstance<java.net.Inet4Address>()
+                .filterNot { it.isLoopbackAddress }.mapNotNull { it.hostAddress }.toSet()
+        } catch (_: Exception) { emptySet() }
+        return RecoveryPolicy.LanRoute(network?.networkHandle, ips)
     }
 
     private fun registerNetworkCallback() {
         val ctx = appContext ?: return
         val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
-        lastLocalIps = currentLocalIps()
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) = maybeNetworkChanged()
             override fun onLost(network: Network) = maybeNetworkChanged()
@@ -1085,31 +1092,55 @@ object AudioEngine {
         } catch (_: Exception) {}
     }
 
-    private fun maybeNetworkChanged() {
+    @Synchronized private fun maybeNetworkChanged() {
         if (!running) return
-        val ips = currentLocalIps()
-        // An empty set mid-roam is transient; act on the new non-empty set.
-        if (ips.isNotEmpty() && ips != lastLocalIps) {
-            lastLocalIps = ips
-            onNetworkChanged()
-        }
-    }
-
-    private fun rebindSocket() {
-        val old = socket
-        try {
-            val s = DatagramSocket(null)
-            s.reuseAddress = true
-            pinSocketToLan(s) // pin BEFORE bind so no packet can leak via the old default route
-            s.bind(java.net.InetSocketAddress(Protocol.PORT))
-            s.broadcast = true
-            s.soTimeout = 500
-            socket = s // recvLoop re-reads the field every iteration
-        } catch (e: Exception) {
-            Log.w(TAG, "socket rebind failed: ${e.message}")
+        val network = lanNetwork()
+        val route = routeOf(network)
+        if (RecoveryPolicy.waitForLan(boundRoute, route)) {
+            // Do not move a previously pinned LAN session to the default
+            // cellular/VPN route while Wi-Fi is temporarily unavailable.
+            if (!sawLanLoss) trace("LAN_LOST waiting for a local network")
+            sawLanLoss = true
             return
         }
+        if (!RecoveryPolicy.needsRebind(boundRoute, route, sawLanLoss)) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now < nextBindCheckMs) return
+        try {
+            openLanSocket(network, route)
+            nextBindCheckMs = 0L
+        } catch (e: Exception) {
+            nextBindCheckMs = now + 3_000L
+            trace("REBIND_FAILED port=${Protocol.PORT} error=${e.javaClass.simpleName}")
+            return // keep the old route marked; the periodic check will retry
+        }
+        onNetworkChanged()
+    }
+
+    private fun openLanSocket(network: Network?, route: RecoveryPolicy.LanRoute) {
+        val candidate = DatagramSocket(null)
+        val routeLabel: String
+        try {
+            candidate.reuseAddress = true
+            routeLabel = pinSocketToLan(candidate, network)
+            if (network != null && routeLabel.isEmpty() && socket != null)
+                throw java.net.SocketException("replacement LAN pin failed")
+            candidate.bind(java.net.InetSocketAddress(Protocol.PORT))
+            candidate.broadcast = true
+            candidate.soTimeout = 500
+        } catch (e: Exception) {
+            candidate.close()
+            throw e
+        }
+        val old = socket
+        socket = candidate
+        pinnedNetworkLabel = routeLabel
+        // A failed initial pin preserves the original default-route fallback;
+        // never label it a LAN binding. Retry when a usable LAN appears.
+        boundRoute = if (routeLabel.isEmpty()) RecoveryPolicy.LanRoute(null, emptySet()) else route
+        sawLanLoss = false
         try { old?.close() } catch (_: Exception) {}
+        trace("BOUND local=${route.ipv4}:${Protocol.PORT} route=${pinnedNetworkLabel.ifEmpty { "default" }}")
     }
 
     // ---------------- WiFi locks + LAN socket pinning (F4 / F3) ----------------
@@ -1188,25 +1219,22 @@ object AudioEngine {
     /** Pin the engine socket to the LAN network (§5.6) so broadcasts,
      *  sweep probes and HELLOs cannot egress into a VPN tunnel or the
      *  cellular default route while the phone shows "WiFi connected". */
-    private fun pinSocketToLan(sock: DatagramSocket) {
-        val n = lanNetwork()
-        if (n == null) {
-            pinnedNetworkLabel = ""
-            return
-        }
-        try {
+    private fun pinSocketToLan(sock: DatagramSocket, n: Network?): String {
+        if (n == null) return ""
+        return try {
             n.bindSocket(sock)
             val ctx = appContext
             val cm = ctx?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             val caps = cm?.getNetworkCapabilities(n)
-            pinnedNetworkLabel = when {
+            when {
                 caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "WIFI"
                 caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> "ETHERNET"
                 else -> "LAN"
             }
         } catch (e: Exception) {
-            pinnedNetworkLabel = ""
+            trace("PIN_FAILED error=${e.javaClass.simpleName}")
             Log.w(TAG, "socket pin to LAN failed: ${e.message}")
+            ""
         }
     }
 
@@ -1220,6 +1248,8 @@ object AudioEngine {
         if (old.os.isNotEmpty()) ns.os = old.os
         ns.wantConnect = old.wantConnect
         ns.autoInitiated = old.autoInitiated
+        ns.manualUntilMs = old.manualUntilMs
+        if (ns.manualUntilMs > System.currentTimeMillis()) ns.autoPaused = false
         ns.pendingPairCode = old.pendingPairCode
         ns.pendingPairToken = old.pendingPairToken
         ns.pairQr = old.pairQr
@@ -1238,9 +1268,8 @@ object AudioEngine {
     private fun onNetworkChanged() {
         if (!running) return
         val now = System.currentTimeMillis()
-        Log.i(TAG, "network changed, local IPs now $lastLocalIps — rebinding + re-resolving")
+        Log.i(TAG, "network changed, active route $boundRoute — re-resolving")
         statusText = str(R.string.engine_status_network_changed)
-        rebindSocket()
         // mDNS browsing is scoped to the old network: restart it.
         try { mdnsDiscovery?.stop() } catch (_: Exception) {}
         try { mdnsDiscovery?.start() } catch (_: Exception) {}
@@ -1546,14 +1575,26 @@ object AudioEngine {
         )
     }
 
+    private fun beginExplicitHello(s: Session) {
+        s.manualUntilMs = System.currentTimeMillis() + RecoveryPolicy.MANUAL_WINDOW_MS
+        s.helloAttempts = 0
+        s.firstHelloAttemptMs = 0L
+        s.autoPaused = false
+        s.autoFailEpisodes = 0
+        s.episodeStartMs = 0L
+        s.lastHelloMs = 0L
+        trace("CONNECT_REQUEST target=${s.addr?.hostAddress}:${Protocol.PORT}")
+        // UI callers never send on Android's main thread. The running
+        // adapt worker performs the first send on its next tick (~1s).
+    }
+
     /** Tap on an unpaired device: connect with an optional pairing code (empty = first-use pairing). */
     fun pairAndConnect(ip: String, pairCode: String?) {
         val s = ensureSession(ip)
         s.wantConnect = true
         s.autoInitiated = false
         s.pendingPairCode = pairCode?.trim()?.takeIf { it.isNotEmpty() }
-        s.lastHelloMs = 0L
-        sendHello(s)
+        beginExplicitHello(s)
     }
 
     /** QR pairing: we already hold the PC's token from the code; HELLO proves it via tokenHash. */
@@ -1566,8 +1607,7 @@ object AudioEngine {
         s.pairQr = true
         s.wantConnect = true
         s.autoInitiated = false
-        s.lastHelloMs = 0L
-        sendHello(s)
+        beginExplicitHello(s)
     }
 
     // ---- 6-digit code search (broadcast HELLO; the PC whose code matches answers) ----
@@ -1577,6 +1617,7 @@ object AudioEngine {
         private set
 
     fun startCodePairing(code: String) {
+        trace("CODE_SEARCH_STARTED port=${Protocol.PORT}")
         codeSearch = code
         codeSearchDeadlineMs = System.currentTimeMillis() + 20000
     }
@@ -1631,8 +1672,7 @@ object AudioEngine {
     fun connectManual(ip: String) {
         val s = ensureSession(ip)
         s.wantConnect = true
-        s.lastHelloMs = 0L
-        sendHello(s)
+        beginExplicitHello(s)
     }
 
     /** Card tap on an auto-connect-failed/paused device = manual retry (§5). */
@@ -1643,8 +1683,7 @@ object AudioEngine {
         s.episodeStartMs = 0L
         s.autoInitiated = true
         s.wantConnect = true
-        s.lastHelloMs = 0L
-        sendHello(s)
+        beginExplicitHello(s)
     }
 
     /** Manual connect from a device card (auto-connect off but PC online). */
@@ -1652,8 +1691,7 @@ object AudioEngine {
         val s = ensureSession(ip)
         s.autoInitiated = false
         s.wantConnect = true
-        s.lastHelloMs = 0L
-        sendHello(s)
+        beginExplicitHello(s)
     }
 
     fun disconnectDevice(ip: String) {
@@ -1748,14 +1786,17 @@ object AudioEngine {
 
     // ---------------- sending ----------------
 
-    private fun sendTo(type: Int, payload: ByteArray, addr: InetAddress, seq: Int = 0, tsUs: Long = Protocol.nowUs(), flags: Int = Protocol.flags(Protocol.CODEC_PCM16, currentRateCode)) {
-        val sock = socket ?: return
+    private fun sendTo(type: Int, payload: ByteArray, addr: InetAddress, seq: Int = 0, tsUs: Long = Protocol.nowUs(), flags: Int = Protocol.flags(Protocol.CODEC_PCM16, currentRateCode)): Boolean {
+        val sock = socket ?: return false
         val bytes = Protocol.pack(type, flags, seq, tsUs, payload)
-        try { sock.send(DatagramPacket(bytes, bytes.size, addr, Protocol.PORT)) } catch (_: Exception) {}
+        return try { sock.send(DatagramPacket(bytes, bytes.size, addr, Protocol.PORT)); true } catch (e: Exception) {
+            if (type == Protocol.TYPE_HELLO) trace("HELLO_SEND_FAILED target=${addr.hostAddress}:${Protocol.PORT} error=${e.javaClass.simpleName}")
+            false
+        }
     }
 
     private fun sendHello(s: Session) {
-        val addr = s.addr ?: return
+        val addr = s.addr ?: run { trace("HELLO_NOT_SENT invalid_address"); return }
         val paired = pairedFor(s)
         val json = JSONObject()
             .put("app", "PhoneAudioBridge")
@@ -1779,8 +1820,11 @@ object AudioEngine {
         s.pendingPairToken?.let { json.put("tokenHash", tokenHash(it)) }
         if (s.pairQr) json.put("pairQr", true)
         s.pendingPairCode?.let { json.put("pairCode", it) }
-        sendTo(Protocol.TYPE_HELLO, json.toString().toByteArray(Charsets.UTF_8), addr)
-        diag.inc(DiscoveryDiag.Channel.DIRECT, DiscoveryDiag.Dir.SENT)
+        if (sendTo(Protocol.TYPE_HELLO, json.toString().toByteArray(Charsets.UTF_8), addr)) {
+            diag.inc(DiscoveryDiag.Channel.DIRECT, DiscoveryDiag.Dir.SENT)
+            trace("HELLO_SENT target=${addr.hostAddress}:${Protocol.PORT} attempt=${s.helloAttempts + 1}")
+        } else if (socket == null) trace("HELLO_NOT_SENT socket=closed")
+
         s.lastHelloMs = System.currentTimeMillis()
         // recovery bookkeeping (v2.2 defect A): attempts since the last
         // HELLO_ACK drive the retry backoff and the isolation verdict.
@@ -2041,6 +2085,8 @@ object AudioEngine {
                     SubnetSweep.parseIpv4(ip)?.let { sweepPlan.noteResponse(it) }
                     val s = ensureSession(ip)
                     val wasConnected = s.connected
+                    if (!wasConnected) trace("HELLO_ACK source=$ip:${pkt.port} attempts=${s.helloAttempts}")
+                    s.manualUntilMs = 0L
                     s.addr = pkt.address
                     s.connected = true
                     s.lastRxMs = nowMs
@@ -2067,7 +2113,9 @@ object AudioEngine {
                 Protocol.TYPE_AUDIO -> {
                     val s = ensureSession(ip)
                     s.addr = pkt.address
-                    if (!s.connected) { s.connected = true; s.wantConnect = true }
+                    // Media can overtake a dropped/delayed ACK. It is not
+                    // a completed handshake: keeping it pending allows retries.
+                    if (!s.connected) continue
                     s.lastRxMs = nowMs
                     s.reResolving = false
                     onAudioReceived(s, h, buf, pkt.length)
@@ -2144,6 +2192,7 @@ object AudioEngine {
         s.name = name
         if (os.isNotEmpty()) s.os = os
         if (deviceId.isNotEmpty()) s.deviceId = deviceId
+        if (deviceId.isNotEmpty() && (s.lastBeaconMs == 0L || nowMs - s.lastBeaconMs > PeerDirectory.FRESH_MS)) trace("DISCOVERED source=$ip:${Protocol.PORT}")
         s.lastBeaconMs = nowMs
         upsertNearby(deviceId.ifEmpty { null }, ip, name, os, "LAN", null, null)
         if (deviceId.isEmpty()) return
@@ -2614,10 +2663,13 @@ object AudioEngine {
 
     private fun adaptLoop() {
         var lastDiscoverMs = 0L
+        var lastRoutePoll = 0L
         while (running) {
             try { Thread.sleep(1000) } catch (_: Exception) { break }
             if (!running) break
             val nowMs = System.currentTimeMillis()
+            val elapsed = android.os.SystemClock.elapsedRealtime()
+            if (elapsed - lastRoutePoll >= 5_000L) { lastRoutePoll = elapsed; maybeNetworkChanged() }
             if (!anyConnected) { micLevel *= 0.5f; speakerLevel *= 0.5f }
 
             // keep discovering (PCs also beacon, but broadcast covers quiet ones)
@@ -2666,6 +2718,7 @@ object AudioEngine {
             val searching = codeSearch
             if (searching != null) {
                 if (nowMs > codeSearchDeadlineMs) {
+                    trace("CODE_SEARCH_TIMEOUT no pairing ACK")
                     codeSearch = null
                 } else {
                     sendCodeSearchHello(searching)
@@ -2707,6 +2760,7 @@ object AudioEngine {
                         }
                     }
                     if (s.lastRxMs > 0 && nowMs - s.lastRxMs > 5000) {
+                        trace("LINK_TIMEOUT target=${s.addr?.hostAddress} idleMs=${nowMs - s.lastRxMs}")
                         s.connected = false
                         reconnectCount++
                         s.resetJitterBuffer()
@@ -2716,7 +2770,16 @@ object AudioEngine {
                     if (!(s.lossPct < 1.0 && s.jitterMs < 5.0)) allGood = false
                 } else if (s.wantConnect) {
                     // (re)connect while the PC is (recently) present
-                    val present = nowMs - s.lastBeaconMs < 10000 || s.lastBeaconMs == 0L
+                    if (s.manualUntilMs > 0L && nowMs >= s.manualUntilMs) {
+                        s.manualUntilMs = 0L
+                        s.wantConnect = false
+                        s.pendingPairCode = null
+                        s.pendingPairToken = null
+                        s.pairQr = false
+                        trace("HELLO_TIMEOUT target=${s.addr?.hostAddress}:${Protocol.PORT} attempts=${s.helloAttempts}; no ACK received")
+                        continue
+                    }
+                    val present = RecoveryPolicy.retryEligible(nowMs, s.lastBeaconMs, s.manualUntilMs)
                     // §5 fuse: an auto-connect episode that fails for 10 s counts
                     // once; 3 failed episodes pause auto-retry until the PC has
                     // been gone >10 s (a fresh appearance resets the fuse).

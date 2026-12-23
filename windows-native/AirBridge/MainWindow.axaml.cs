@@ -292,6 +292,15 @@ public partial class MainWindow : Window
         btnDisconnect.Click += (_, _) => DisconnectSession();
         btnStartService.Click += (_, _) => SetServiceRunning(true);
         btnGotoDiscover.Click += (_, _) => ShowPage(Page.Discover);
+        btnOpenLogs.Click += (_, _) =>
+        {
+            try
+            {
+                Directory.CreateDirectory(StartupLog.DirPath);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(StartupLog.DirPath) { UseShellExecute = true });
+            }
+            catch (Exception ex) { AppendLog($"[日志] {ex.Message}"); }
+        };
         btnOpenDriverDir.Click += (_, _) => OpenDriverFolder();
         btnToggleService.Click += (_, _) => SetServiceRunning(!_engine.Running);
         btnPause.Click += (_, _) => TogglePause();
@@ -636,7 +645,14 @@ public partial class MainWindow : Window
     {
         if (run && !_engine.Running)
         {
-            _engine.Start();
+            try { _engine.Start(); }
+            catch (Exception ex)
+            {
+                StartupLog.Error("BridgeEngine.Start", ex);
+                AppendLog($"[服务] 监听 UDP {_config.Port} 失败：{ex.Message}");
+                Poll();
+                return;
+            }
             StartAudioFromSelection();
             AppendLog("[服务] 桥接服务已启动");
         }
