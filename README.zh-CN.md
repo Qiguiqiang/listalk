@@ -73,7 +73,7 @@ Android 手机                         PC 1 / PC 2 / ...
 | Android | [`app/`](app/) — Kotlin、原生 Android 框架，无 Gradle 或 AndroidX；JDK 17、Kotlin 1.9.24、Android SDK platform/build-tools 34 |
 | Windows | [`windows-native/AirBridge/`](windows-native/AirBridge/) — .NET 8、Avalonia、NAudio；win-x64，NSIS 安装包 |
 | Linux | [`pc/`](pc/) — Python + sounddevice |
-| 虚拟音频驱动 | [`driver/`](driver/) — VS 2022 + WDK，测试签名 |
+| 虚拟音频驱动 | [`driver/`](driver/) — VS 2022 + WDK；手动编译验收不签名，正式发布另需硬件签名 |
 | 虚拟摄像头 | [`windows-native/VirtualCamera/`](windows-native/VirtualCamera/) — Windows Media Foundation 开发源码 |
 | 测试 | [`tools/`](tools/) 和 [`pc/test_protocol.py`](pc/test_protocol.py) |
 
