@@ -39,7 +39,7 @@ public sealed class NearbyDevice
 ///  - nearby-device registry fed by UDP DISCOVER/HELLO and by mDNS (deduped by deviceId);
 ///  - scoped pair/connect windows opened when the user taps a phone in 「添加手机」.
 /// </summary>
-public sealed class BridgeEngine
+public sealed partial class BridgeEngine
 {
     public readonly AppConfig Config;
     public readonly AppSettings Settings;
@@ -91,12 +91,7 @@ public sealed class BridgeEngine
     /// <summary>Raised (on the decoder thread) when a new preview frame is available.</summary>
     public event Action? VideoFrameArrived;
 
-    private readonly ConcurrentQueue<byte[]> _videoRxQueue = new();
-    private readonly VideoReassembler _videoReasm = new();
-    private H264Decoder? _videoDecoder;
-    private volatile bool _videoDecoderDirty;
     private long _videoPacketsReceived;
-    private int _lastReasmDropped;
     private readonly object _frameLock = new();
     private byte[]? _latestFrame;
     private int _latestFrameW, _latestFrameH;
@@ -403,14 +398,14 @@ public sealed class BridgeEngine
     public void Stop()
     {
         if (!Running) return;
+        StopVideo(); _confirmedCameraPeer=null;
         Running = false;
         try { if (Peer is not null) Send(Protocol.TypeBye, ReadOnlySpan<byte>.Empty, 0, 0, RateCode, Peer); } catch { }
         _cts?.Cancel();
         try { _udp?.Close(); } catch { }
         Connected = false;
         VideoStreaming = false;
-        try { _videoDecoder?.Dispose(); } catch { }
-        _videoDecoder = null;
+
         try { VirtualCamera?.Stop(); } catch { }
         StateChanged?.Invoke();
     }
@@ -425,6 +420,7 @@ public sealed class BridgeEngine
     public void DisconnectSession()
     {
         if (Peer is null && !Connected) return;
+        StopVideo(); _confirmedCameraPeer=null;
         try { if (Peer is not null) Send(Protocol.TypeBye, ReadOnlySpan<byte>.Empty, 0, 0, RateCode, Peer); } catch { }
         EmitLog($"[断开] 已断开与 {PeerName} 的会话（服务与发现继续运行）");
         Connected = false;
@@ -726,24 +722,21 @@ public sealed class BridgeEngine
                     if (_pendingRate >= 0 && rateCode == _pendingRate) { ApplyRate(_pendingRate); _pendingRate = -1; }
                     break;
                 case Protocol.TypeBye:
+                    if(Peer?.Equals(addr)!=true) break;
+                    StopVideo(); _confirmedCameraPeer=null;
                     EmitLog("[断开] 手机端已停止，等待重新连接…");
                     Connected = false;
                     VideoStreaming = false;
                     StateChanged?.Invoke();
                     break;
                 case Protocol.TypeVideoConfig:
-                    HandleVideoConfig(payload);
+                    if(CameraPeerMatches(addr)) AcceptCameraConfig(payload);
                     break;
                 case Protocol.TypeVideoData:
-                    // Hard rule (plan §B.2): the receive loop only enqueues
-                    // the payload — RecvLoop already copied it out of the
-                    // socket buffer. Reassembly and decode run on the
-                    // video thread; this thread never blocks on video.
-                    _videoRxQueue.Enqueue(payload);
-                    Interlocked.Increment(ref _videoPacketsReceived);
+                    if(CameraPeerMatches(addr)) AcceptCameraPacket(payload);
                     break;
                 case Protocol.TypeVideoCtrl:
-                    HandleVideoCtrl(payload);
+                    if(CameraPeerMatches(addr)) AcceptCameraState(payload);
                     break;
             }
         }
@@ -799,6 +792,9 @@ public sealed class BridgeEngine
         }
         lock (_winLock) { _pairWindows.Remove(phoneId); _connectWindows.Remove(phoneId); }
         Peer = addr; PeerDeviceId = phoneId; Connected = true; _lastRxUtc = DateTime.UtcNow;
+        if (_cameraEndpoint != null && (!_cameraEndpoint.Equals(addr) || _cameraPhoneId != phoneId)) StopVideo();
+        _confirmedCameraPeer = addr; _confirmedCameraPhoneId = phoneId;
+        Peer = addr; Connected = true; _lastRxUtc = DateTime.UtcNow;
         PeerName = string.IsNullOrEmpty(phoneName) ? "?" : phoneName;
         // Phone-reported per-device speaker gain (see PhoneSpeakerVolume).
         if (info.TryGetValue("speakerVolume", out var svEl) && svEl.ValueKind == JsonValueKind.Number &&
@@ -809,7 +805,7 @@ public sealed class BridgeEngine
         if (info.TryGetValue("caps", out var capsEl) && capsEl.ValueKind == JsonValueKind.Array)
         {
             foreach (var c in capsEl.EnumerateArray())
-                if (c.ValueKind == JsonValueKind.String && c.GetString() == Protocol.CapVideo1)
+                if (c.ValueKind == JsonValueKind.String && c.GetString() == "camera-consent-jpeg1")
                     PhoneVideoCapable = true;
         }
         if (info.TryGetValue("rate", out var rateEl) && rateEl.ValueKind == JsonValueKind.Number &&
@@ -824,7 +820,7 @@ public sealed class BridgeEngine
             ["rate"] = Protocol.RateHz(RateCode), ["codec"] = "pcm16",
             ["deviceId"] = Config.DeviceId, ["name"] = Environment.MachineName, ["os"] = "Windows",
             ["appVersion"] = Protocol.AppVersion, ["protoVersion"] = Protocol.ProtoVersion,
-            ["caps"] = new[] { Protocol.CapVideo1 },
+            ["caps"] = new[] { "camera-consent-jpeg1" },
         };
         if (issueToken)
         {
@@ -866,24 +862,6 @@ public sealed class BridgeEngine
 
     /// <summary>Ask the phone to start its camera relay (VIDEO_CTRL start).
     /// False when there is no connected, video-capable phone.</summary>
-    public bool StartVideo(string quality = "720p")
-    {
-        if (!Connected || Peer is null || !PhoneVideoCapable) return false;
-        SendToPeer(Protocol.TypeVideoCtrl, JsonBytes(new Dictionary<string, object?>
-            { ["action"] = "start", ["quality"] = quality }));
-        VirtualCamera?.Start();
-        return true;
-    }
-
-    /// <summary>Ask the phone to stop its camera relay (VIDEO_CTRL stop).</summary>
-    public void StopVideo()
-    {
-        VirtualCamera?.Stop();
-        if (Peer is null) return;
-        SendToPeer(Protocol.TypeVideoCtrl, JsonBytes(new Dictionary<string, object?>
-            { ["action"] = "stop" }));
-    }
-
     /// <summary>The newest decoded preview frame (BGRA, Width*Height*4),
     /// when one newer than [afterIndex] exists. The array is the decoder's
     /// own buffer — copy it if it must outlive the call.</summary>
@@ -894,120 +872,6 @@ public sealed class BridgeEngine
             bgra = _latestFrame; width = _latestFrameW; height = _latestFrameH; index = _latestFrameIndex;
             return bgra is not null && index != afterIndex;
         }
-    }
-
-    private void HandleVideoConfig(byte[] payload)
-    {
-        var info = ParseJson(payload);
-        int IntOf(string key, int dflt) =>
-            info.TryGetValue(key, out var el) && el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out var v) ? v : dflt;
-        byte[]? csd = null;
-        var csdB64 = Str(info, "csd");
-        if (csdB64.Length > 0)
-        {
-            try { csd = Convert.FromBase64String(csdB64); } catch { csd = null; }
-        }
-        CurrentVideoConfig = new VideoStreamConfig(
-            IntOf("width", 0), IntOf("height", 0), IntOf("fps", 30), IntOf("rotation", 0),
-            info.TryGetValue("mirrored", out var mir) && mir.ValueKind == JsonValueKind.True,
-            Str(info, "lensFacing"), csd);
-        _videoReasm.Reset();
-        _lastReasmDropped = 0;
-        _videoDecoderDirty = true; // the video thread performs the (re)start
-        VideoStreaming = true;
-        var cfg = CurrentVideoConfig;
-        EmitLog($"[视频] 摄像头推流开始：{cfg.Width}x{cfg.Height}@{cfg.Fps} rotation={cfg.Rotation} mirrored={cfg.Mirrored}");
-        StateChanged?.Invoke();
-    }
-
-    private void HandleVideoCtrl(byte[] payload)
-    {
-        var info = ParseJson(payload);
-        if (Str(info, "action") != "state") return;
-        bool streaming = info.TryGetValue("streaming", out var el) && el.ValueKind == JsonValueKind.True;
-        VideoStreaming = streaming;
-        var reason = Str(info, "reason");
-        EmitLog(streaming ? "[视频] 手机已开始摄像头推流" : $"[视频] 手机已停止摄像头推流{(reason.Length > 0 ? $"（{reason}）" : "")}");
-        StateChanged?.Invoke();
-    }
-
-    /// <summary>Video worker: drain the receive queue → reassemble →
-    /// decode. Runs the loss deadlines and the keyframe-request policy
-    /// (≥500 ms apart). Nothing on this thread can stall audio: the
-    /// receive loop only enqueues, the audio loops never touch it.</summary>
-    private void VideoLoop(CancellationToken ct)
-    {
-        long lastKfReqMs = 0;
-        while (!ct.IsCancellationRequested && Running)
-        {
-            bool didWork = false;
-            if (_videoDecoderDirty)
-            {
-                _videoDecoderDirty = false;
-                RestartVideoDecoder();
-            }
-            while (_videoRxQueue.TryDequeue(out var payload))
-            {
-                didWork = true;
-                if (!VideoPackets.TryParseFrag(payload, out var fh, out var data)) continue;
-                foreach (var au in _videoReasm.Offer(fh.FrameId, fh.FragIndex, fh.FragCount, fh.Keyframe, data, NowMs()))
-                {
-                    VideoAccessUnits++;
-                    _videoDecoder?.WriteAccessUnit(au);
-                }
-                SyncVideoDropStats();
-            }
-            foreach (var au in _videoReasm.Expire(NowMs()))
-            {
-                VideoAccessUnits++;
-                _videoDecoder?.WriteAccessUnit(au);
-                didWork = true;
-            }
-            SyncVideoDropStats();
-            if (_videoReasm.KeyframeNeeded && Peer is not null && NowMs() - lastKfReqMs >= 500)
-            {
-                lastKfReqMs = NowMs();
-                _videoReasm.ClearKeyframeNeeded();
-                SendToPeer(Protocol.TypeVideoKeyframeReq, ReadOnlySpan<byte>.Empty);
-            }
-            if (!didWork) { try { Task.Delay(10, ct).Wait(ct); } catch { break; } }
-        }
-    }
-
-    private void SyncVideoDropStats()
-    {
-        int d = _videoReasm.DroppedFrames;
-        // The reassembler resets on every VIDEO_CONFIG (counters restart);
-        // accumulate the delta either way so the engine total is monotone.
-        VideoFramesDropped += d >= _lastReasmDropped ? d - _lastReasmDropped : d;
-        _lastReasmDropped = d;
-    }
-
-    private void RestartVideoDecoder()
-    {
-        var cfg = CurrentVideoConfig;
-        if (cfg is null || cfg.Width <= 0 || cfg.Height <= 0) return;
-        _videoDecoder ??= CreateVideoDecoder();
-        if (_videoDecoder.Start(cfg.Width, cfg.Height, cfg.CsdBytes))
-            EmitLog($"[视频] 解码器已启动（ffmpeg 子进程，{cfg.Width}x{cfg.Height}）");
-        else
-            EmitLog($"[视频] 解码器启动失败：{_videoDecoder.LastError}");
-    }
-
-    private H264Decoder CreateVideoDecoder()
-    {
-        var dec = new H264Decoder();
-        dec.FrameDecoded += (bgra, w, h, _) =>
-        {
-            lock (_frameLock)
-            {
-                _latestFrame = bgra; _latestFrameW = w; _latestFrameH = h;
-                _latestFrameIndex = ++_videoFrameSeq;
-            }
-            VideoFramesDecoded++;
-            VideoFrameArrived?.Invoke();
-        };
-        return dec;
     }
 
     private void AdaptLoop(CancellationToken ct)
@@ -1054,7 +918,7 @@ public sealed class BridgeEngine
                 if (_lastRxUtc != DateTime.MinValue && (DateTime.UtcNow - _lastRxUtc).TotalSeconds > 5.0)
                 {
                     EmitLog("[重连] 5 秒无手机数据，标记断开，等待手机自动重连…");
-                    Connected = false; Jb.Reset();
+                    StopVideo(); _confirmedCameraPeer=null; Connected = false; Jb.Reset();
                 }
                 if (Settings.SampleRatePreference == "auto")
                 {

@@ -7,24 +7,13 @@ using Avalonia.Threading;
 
 namespace AirBridge;
 
-/// <summary>
-/// Camera-relay preview (wave 4, stage 1): renders the engine's decoded
-/// frames (see H264Decoder) into a WriteableBitmap. Deliberately a
-/// SEPARATE window that MainWindow does not reference — stage 2 wires
-/// the entry point into the main UI; here it is constructed directly
-/// (by the SmokeTest video stage in this sandbox).
-///
-/// Frames arrive sensor-raw: rotation/mirroring from VIDEO_CONFIG are
-/// NOT applied in this stage-1 preview (the plan assigns the transform
-/// to the stage-2 virtual-camera source; the preview showing the raw
-/// orientation is a known, documented gap, not a silent one — the
-/// status line reports the configured rotation).
-/// </summary>
+/// <summary>Interactive local preview. A fresh phone approval is required for each sharing session.</summary>
 public partial class VideoPreviewWindow : Window
 {
     private readonly BridgeEngine _engine;
     private readonly DispatcherTimer _timer;
     private WriteableBitmap? _bitmap;
+    private long _renewAt;
     private long _shownIndex = -1;
 
     /// <summary>Parameterless ctor for the XAML runtime loader / designer;
@@ -42,7 +31,7 @@ public partial class VideoPreviewWindow : Window
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         _timer.Tick += (_, _) => RefreshFrame();
         Opened += (_, _) => _timer.Start();
-        Closed += (_, _) => _timer.Stop();
+        Closed += (_, _) => { _timer.Stop(); _bitmap?.Dispose(); _bitmap=null; };
     }
 
     /// <summary>Pull the engine's newest decoded frame into the bitmap.
@@ -52,6 +41,13 @@ public partial class VideoPreviewWindow : Window
         var img = this.FindControl<Image>("img");
         var placeholder = this.FindControl<TextBlock>("placeholder");
         var status = this.FindControl<TextBlock>("status");
+        if(_engine.CameraRequested && Environment.TickCount64>=_renewAt){
+            _renewAt=Environment.TickCount64+2000; _engine.RenewVideoRequest();
+        }
+        if(!_engine.CameraRequested && _bitmap!=null){
+            if(img!=null)img.Source=null; _bitmap.Dispose(); _bitmap=null;
+            if(placeholder!=null)placeholder.IsVisible=true;
+        }
         if (_engine.TryGetLatestVideoFrame(_shownIndex, out var bgra, out int w, out int h, out long index)
             && bgra is not null)
         {
@@ -78,7 +74,7 @@ public partial class VideoPreviewWindow : Window
         {
             var cfg = _engine.CurrentVideoConfig;
             status.Text = cfg is null
-                ? Loc.T("尚未收到视频配置", "No video config received yet")
+                ? _engine.CameraStatus
                 : Loc.F("解码 {0} 帧 · {1}x{2}@{3} · 旋转 {4}°{5} · 丢帧 {6}",
                         "Decoded {0} frames · {1}x{2}@{3} · rotation {4}°{5} · dropped {6}",
                         _engine.VideoFramesDecoded, cfg.Width, cfg.Height, cfg.Fps, cfg.Rotation,

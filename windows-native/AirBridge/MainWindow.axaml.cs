@@ -75,6 +75,8 @@ public partial class MainWindow : Window
     private static readonly IBrush WarnBorder = new SolidColorBrush(Color.Parse("#59FFB224"));
     private static readonly IBrush ErrorBorder = new SolidColorBrush(Color.Parse("#59FF5C5C"));
 
+    private VideoPreviewWindow? _cameraWindow;
+
     public MainWindow()
     {
         _config = AppConfig.Load();
@@ -286,6 +288,13 @@ public partial class MainWindow : Window
         };
 
         // hero / service actions
+        btnPhoneCamera.Click += (_,_) => {
+            if(_cameraWindow!=null){_cameraWindow.Activate();return;}
+            _engine.StartVideo();
+            _cameraWindow=new VideoPreviewWindow(_engine);
+            _cameraWindow.Closed+=(_,_)=>{_engine.StopVideo();_cameraWindow=null;};
+            _cameraWindow.Show(this);
+        };
         btnDisconnect.Click += (_, _) => DisconnectSession();
         btnStartService.Click += (_, _) => SetServiceRunning(true);
         btnGotoDiscover.Click += (_, _) => ShowPage(Page.Discover);
@@ -1147,6 +1156,7 @@ public partial class MainWindow : Window
             // actually streaming, never through pause (or reconnect below).
             heroEyebrow.Text = _settings.Paused ? Loc.Tr("已暂停 · 已连接手机") : Loc.Tr("● LIVE · 已连接手机");
             heroEyebrow.Foreground = _settings.Paused ? Warn : Accent;
+            btnPhoneCamera.IsEnabled = _engine.PhoneVideoCapable;
             heroName.Text = _engine.PeerName;
             heroSub.Text = $"{_engine.Peer?.Address} · {Protocol.RateHz(_engine.RateCode) / 1000} kHz" +
                 (_engine.PhoneAppVersion.Length > 0 ? Loc.F(" · 听说 App v{0}", " · LisTalk App v{0}", _engine.PhoneAppVersion) : "");
@@ -1205,6 +1215,7 @@ public partial class MainWindow : Window
             // B-06: no LIVE claim and no stale sub-line while the link is down.
             heroEyebrow.Text = Loc.Tr("重连中 · 连接中断");
             heroEyebrow.Foreground = Warn;
+            btnPhoneCamera.IsEnabled = false;
             heroName.Text = _lastPeerName;
             heroSub.Text = Loc.Tr("连接中断 · 正在重连，手机回来会自动续连");
             // B-07: the strip must not present pre-drop numbers as current.

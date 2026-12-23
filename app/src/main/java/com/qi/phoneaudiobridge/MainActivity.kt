@@ -696,18 +696,9 @@ class MainActivity : Activity() {
                 AudioEngine.stop()
             }
         }
-        // Camera relay (wave 4 stage 1): a single toggle hook — the
-        // full camera UI is wave 3. Needs the CAMERA permission first
-        // (same permission the QR scanner uses, its own request code so
-        // the grant lands here, not in the scanner).
         btnCameraRelay.setOnClickListener {
-            if (!AudioEngine.cameraRelayActive &&
-                checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA_RELAY)
-            } else {
-                AudioEngine.toggleCameraRelay()
-            }
-            refreshUi()
+            if(AudioEngine.cameraRelayActive){ AudioEngine.stopCameraRelay(); refreshUi() }
+            else chooseCameraTarget()
         }
         // v2.1 pairing hierarchy: nearby discovery is THE entry; scan/code/IP are 其他方式
         findViewById<Button>(R.id.btnAddNearby).setOnClickListener { openDiscover() }
@@ -853,6 +844,22 @@ class MainActivity : Activity() {
         return "${(20 * log10(rms)).roundToInt()} dB"
     }
 
+    private var pendingCameraTarget:AudioEngine.CameraTarget?=null
+    private fun chooseCameraTarget(){
+        val targets=AudioEngine.cameraTargets()
+        if(targets.isEmpty()){ Toast.makeText(this,R.string.camera_open_pc_first,Toast.LENGTH_LONG).show(); return }
+        AlertDialog.Builder(this).setTitle(R.string.camera_choose_pc)
+            .setItems(targets.map { it.label }.toTypedArray()){_,index ->
+                val target=targets[index]
+                if(checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED) beginCamera(target)
+                else { pendingCameraTarget=target; requestPermissions(arrayOf(Manifest.permission.CAMERA),REQ_CAMERA_RELAY) }
+            }.setNegativeButton(android.R.string.cancel,null).show()
+    }
+    private fun beginCamera(target:AudioEngine.CameraTarget){
+        if(!AudioEngine.approveCamera(target)) Toast.makeText(this,R.string.camera_request_expired,Toast.LENGTH_LONG).show()
+        refreshUi()
+    }
+    override fun onStop(){ super.onStop(); AudioEngine.stopCameraRelay() }
     // ---------------- permissions ----------------
 
     // A user gesture survives a permission sheet and asynchronous FGS startup.
@@ -908,8 +915,9 @@ class MainActivity : Activity() {
         } else if (requestCode == REQ_CAMERA_RELAY) {
             // camera-relay toggle was waiting on this permission
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                AudioEngine.toggleCameraRelay()
+                pendingCameraTarget?.let { target -> handler.post { beginCamera(target) } }
             }
+            pendingCameraTarget=null
             refreshUi()
         } else if (requestCode == REQ_BLE) {
             // nearby-devices permission decided: (re)start BLE scan either way
@@ -963,7 +971,8 @@ class MainActivity : Activity() {
     private fun refreshUi() {
         val e = AudioEngine
         btnCameraRelay.text = getString(
-            if (e.cameraRelayActive) R.string.action_camera_relay_stop else R.string.action_camera_relay_start)
+            if (e.cameraRelayActive) R.string.action_camera_relay_stop else if(e.cameraTargets().isNotEmpty()) R.string.camera_choose_pc else R.string.action_camera_relay_start)
+        if(!e.cameraRelayActive && e.lastCameraError != null) btnCameraRelay.text=getString(R.string.camera_failed,e.lastCameraError)
         val now = System.currentTimeMillis()
         if (e.running && !wasRunning) searchStartMs = now
         wasRunning = e.running

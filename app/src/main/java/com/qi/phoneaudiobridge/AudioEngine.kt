@@ -137,6 +137,8 @@ object AudioEngine {
         // the >=500 ms keyframe-request rate limit for this peer.
         @Volatile var pcCaps: Set<String> = emptySet()
         @Volatile var videoWanted = false
+        @Volatile var cameraRequestId = ""
+        @Volatile var cameraRequestMs = 0L
         @Volatile var lastKeyframeReqMs = 0L
         var txSeq = 0
         var pingSeq = 0
@@ -827,6 +829,7 @@ object AudioEngine {
 
     /** Notification/UI 暂停: drop every session and suppress auto-connect. */
     fun pauseAll() {
+        stopCameraRelay()
         userPaused = true
         for (s in sessions.values) {
             if (s.connected) s.addr?.let { sendTo(Protocol.TYPE_BYE, ByteArray(0), it) }
@@ -1257,6 +1260,7 @@ object AudioEngine {
      *  its connect intent and pairing state; the old address is abandoned. */
     private fun retargetSession(old: Session, newIp: String) {
         if (newIp == old.ip) return
+        if(cameraOwner===old) stopCameraRelay()
         val ns = ensureSession(newIp)
         if (old.deviceId != null) ns.deviceId = old.deviceId
         ns.name = old.name
@@ -1282,6 +1286,8 @@ object AudioEngine {
 
     private fun onNetworkChanged() {
         if (!running) return
+        stopCameraRelay()
+        sessions.values.forEach { it.cameraRequestId="" }
         val now = System.currentTimeMillis()
         Log.i(TAG, "network changed, active route $boundRoute — re-resolving")
         statusText = str(R.string.engine_status_network_changed)
@@ -1711,6 +1717,8 @@ object AudioEngine {
 
     fun disconnectDevice(ip: String) {
         val s = sessions[ip] ?: return
+        if(cameraOwner===s) stopCameraRelay()
+        s.cameraRequestId=""
         s.addr?.let { sendTo(Protocol.TYPE_BYE, ByteArray(0), it) }
         s.wantConnect = false
         s.connected = false
@@ -1824,7 +1832,7 @@ object AudioEngine {
             .put("protoVersion", Protocol.PROTO_VERSION)
             // camera-relay capability (wave 4): negotiated here, never by
             // raising PROTO_VERSION — old PCs simply never see the field.
-            .put("caps", org.json.JSONArray().put(Protocol.CAP_VIDEO1))
+            .put("caps", org.json.JSONArray().put("camera-consent-jpeg1"))
         // The PC initializes its 手机音量 slider from OUR registry value
         // (single source of truth, §3.4) instead of a locally persisted
         // guess — report this PC's per-device gain with every HELLO.
@@ -2158,7 +2166,7 @@ object AudioEngine {
                     }
                 }
                 Protocol.TYPE_BYE -> {
-                    sessions[ip]?.let { it.connected = false; it.resetJitterBuffer() }
+                    sessions[ip]?.let { if(cameraOwner===it) stopCameraRelay(); it.cameraRequestId=""; it.connected = false; it.resetJitterBuffer() }
                 }
                 Protocol.TYPE_SET_VOLUME -> {
                     // PC-side 手机音量 slider (remote control): apply at
@@ -2177,20 +2185,12 @@ object AudioEngine {
                     // session only; the relay itself is shared and stops
                     // when no session wants it any more.
                     val s = sessions[ip]
-                    if (s != null) {
+                    if (s != null && s.connected && pkt.port == Protocol.PORT && pkt.address == s.addr) {
                         val json = String(buf, Protocol.HEADER_SIZE, pkt.length - Protocol.HEADER_SIZE, Charsets.UTF_8)
                         handleVideoCtrl(s, json)
                     }
                 }
-                Protocol.TYPE_VIDEO_KEYFRAME_REQ -> {
-                    // decoder on the PC lost sync: ask the encoder for an
-                    // IDR, rate-limited to >=500 ms per session (plan §B.2).
-                    val s = sessions[ip]
-                    if (s != null && cameraRelayActive && nowMs - s.lastKeyframeReqMs >= 500) {
-                        s.lastKeyframeReqMs = nowMs
-                        cameraRelay?.requestKeyframe()
-                    }
-                }
+
             }
         }
     }
@@ -2381,11 +2381,14 @@ object AudioEngine {
 
     @Volatile var cameraRelayActive = false
         private set
-    @Volatile private var cameraRelay: CameraRelay? = null
+    @Volatile private var cameraRelay: ConsentCamera? = null
+    @Volatile private var cameraOwner: Session? = null
+    @Volatile private var approvedRequest: String = ""
     @Volatile private var videoConfigJson: String? = null
-    @Volatile private var lastCameraError: String? = null
+    @Volatile var lastCameraError: String? = null
+        private set
 
-    private class VideoFrame(val au: ByteArray, val keyframe: Boolean, val captureUs: Long)
+    private class VideoFrame(val au: ByteArray, val keyframe: Boolean, val captureUs: Long, val request:String)
 
     private val videoTxQueue = java.util.concurrent.ArrayBlockingQueue<VideoFrame>(60)
     private var videoTxThread: Thread? = null
@@ -2408,79 +2411,53 @@ object AudioEngine {
         get() = "encoded=$videoFramesEncoded packetized=$videoFramesPacketized sentPkts=$videoPacketsSent " +
             "droppedQueue=$videoDroppedQueue droppedNoTarget=$videoDroppedNoTarget active=$cameraRelayActive"
 
-    private val videoListener = object : CameraRelay.Listener {
-        override fun onConfig(configJson: JSONObject, csdAnnexB: ByteArray) {
-            videoConfigJson = configJson.toString()
-            // every session that asked for video gets the config (sent
-            // x3 against UDP loss, plan §B.2); late joiners get it from
-            // onHelloAck / their own VIDEO_CTRL start.
-            for (s in sessions.values) if (s.videoWanted) sendVideoConfigTo(s)
-        }
-
-        override fun onEncodedFrame(au: ByteArray, keyframe: Boolean, captureUs: Long) {
-            videoFramesEncoded++
-            if (!videoTxQueue.offer(VideoFrame(au, keyframe, captureUs))) videoDroppedQueue++
-        }
-
-        override fun onError(reason: String) {
-            Log.w(TAG, "VideoRelay error: $reason")
-            lastCameraError = reason
-            val wasActive = cameraRelayActive
-            cameraRelayActive = false
-            cameraRelay = null
-            if (wasActive) for (s in sessions.values) if (s.videoWanted) sendVideoState(s, false, reason)
-            refreshServiceForeground()
-        }
+    data class CameraTarget(val ip: String,val id:String,val request:String,val label:String)
+    private fun eligible(s:Session, request:String=s.cameraRequestId):Boolean =
+        running && s.connected && !s.reResolving && !userPaused && request.isNotEmpty() &&
+        request == s.cameraRequestId && registry.containsKey(s.deviceId ?: "") &&
+        "camera-consent-jpeg1" in s.pcCaps && s.addr?.hostAddress == s.ip &&
+        android.os.SystemClock.elapsedRealtime()-s.cameraRequestMs in 0..8000
+    fun cameraTargets():List<CameraTarget> = sessions.values.filter { eligible(it) }.mapNotNull {
+        CameraTarget(it.ip,it.deviceId ?: return@mapNotNull null,it.cameraRequestId,"${pairedFor(it)?.displayName ?: it.name} (${it.ip})")
     }
-
     @Synchronized
-    fun startCameraRelay(quality: String = "720p") {
-        if (cameraRelayActive) return
-        val ctx = appContext
-        if (ctx == null) {
-            lastCameraError = "no context"
-            return
-        }
-        if (ctx.checkSelfPermission(android.Manifest.permission.CAMERA) !=
-            android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            lastCameraError = "camera permission not granted"
-            Log.w(TAG, "VideoRelay: CAMERA permission not granted")
-            return
-        }
-        val relay = CameraRelay(ctx, videoListener)
-        cameraRelay = relay
-        videoConfigJson = null
-        videoFrameId = 0
-        videoTxSeq = 0
-        cameraRelayActive = true
-        ensureVideoTxThread()
-        relay.start(quality)
-        refreshServiceForeground()
-        Log.i(TAG, "VideoRelay started (quality=$quality)")
+    fun approveCamera(target:CameraTarget): Boolean {
+        val s=sessions[target.ip] ?: return false
+        val ctx=appContext ?: return false
+        if (!uiInForeground || !eligible(s,target.request) || target.id != s.deviceId ||
+            ctx.checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) return false
+        stopCameraRelay()
+        cameraOwner=s; approvedRequest=target.request; s.videoWanted=true; cameraRelayActive=true
+        lastCameraError=null; videoConfigJson=null; videoTxQueue.clear(); videoFrameId=0
+        val request=target.request
+        val relay=ConsentCamera(ctx,object:CameraRelay.Listener{
+            override fun onConfig(configJson:JSONObject,csdAnnexB:ByteArray){
+                synchronized(this@AudioEngine){
+                    if(cameraOwner!==s || approvedRequest!=request || !eligible(s,request)) return
+                    videoConfigJson=configJson.put("request",request).toString()
+                    sendVideoConfigTo(s); sendVideoState(s,true)
+                }
+            }
+            override fun onEncodedFrame(au:ByteArray,keyframe:Boolean,captureUs:Long){
+                if(cameraOwner!==s || approvedRequest!=request || !eligible(s,request)) return
+                videoFramesEncoded++
+                if(!videoTxQueue.offer(VideoFrame(au,keyframe,captureUs,request))) videoDroppedQueue++
+            }
+            override fun onError(reason:String){ synchronized(this@AudioEngine){
+                if(cameraOwner===s && approvedRequest==request){ lastCameraError=reason; stopCameraRelay() }
+            }}
+        })
+        cameraRelay=relay; refreshServiceForeground(); ensureVideoTxThread(); relay.start()
+        return true
     }
-
     @Synchronized
     fun stopCameraRelay() {
-        if (!cameraRelayActive && cameraRelay == null) return
-        cameraRelayActive = false
-        val relay = cameraRelay
-        cameraRelay = null
-        videoConfigJson = null
-        videoTxQueue.clear()
-        try { relay?.stop() } catch (_: Exception) {}
-        refreshServiceForeground()
-        Log.i(TAG, "VideoRelay stopped: $videoStatsText")
-    }
-
-    /** The one UI hook for wave 4 stage 1 (MainActivity's toggle
-     * button); the full camera UI is wave 3. Returns the new state. */
-    fun toggleCameraRelay(): Boolean {
-        if (cameraRelayActive) {
-            stopCameraRelay()
-            return false
-        }
-        startCameraRelay()
-        return cameraRelayActive
+        val s=cameraOwner
+        val relay=cameraRelay
+        cameraOwner=null; cameraRelay=null; cameraRelayActive=false; approvedRequest=""
+        if(s!=null) { s.videoWanted=false; sendVideoState(s,false,lastCameraError); s.cameraRequestId="" }
+        videoConfigJson=null; videoTxQueue.clear()
+        if(relay!=null){ relay.stop(); refreshServiceForeground() }
     }
 
     private fun ensureVideoTxThread() {
@@ -2494,7 +2471,8 @@ object AudioEngine {
                     null
                 }
                 if (frame == null) {
-                    if (!cameraRelayActive && videoTxQueue.isEmpty()) break
+                    if (!running) break
+                    cameraOwner?.let { if (!eligible(it,approvedRequest)) stopCameraRelay() }
                     continue
                 }
                 val payloads = try {
@@ -2504,7 +2482,7 @@ object AudioEngine {
                 }
                 videoFrameId++
                 videoFramesPacketized++
-                val targets = sessions.values.filter { it.connected && it.videoWanted && it.addr != null }
+                val targets = listOfNotNull(cameraOwner).filter { it.videoWanted && frame.request == approvedRequest && eligible(it,frame.request) }
                 val now = System.currentTimeMillis()
                 if (now - lastLogMs >= 2000) {
                     lastLogMs = now
@@ -2519,7 +2497,9 @@ object AudioEngine {
                     for (s in targets) {
                         // flags = 0: the header's codec/rate bits are an
                         // audio concept; video types don't use them.
-                        sendTo(Protocol.TYPE_VIDEO_DATA, payload, s.addr!!, seq = seq, tsUs = frame.captureUs, flags = 0)
+                        if (s !== cameraOwner || frame.request != approvedRequest || !eligible(s,frame.request)) break
+                        val dest=s.addr ?: break
+                        sendTo(Protocol.TYPE_VIDEO_DATA, frame.request.toByteArray(Charsets.US_ASCII) + payload, dest, seq = seq, tsUs = frame.captureUs, flags = 0)
                         videoPacketsSent++
                     }
                     seq++
@@ -2542,30 +2522,27 @@ object AudioEngine {
 
     private fun sendVideoState(s: Session, streaming: Boolean, reason: String? = null) {
         val addr = s.addr ?: return
-        val json = JSONObject().put("action", "state").put("streaming", streaming)
+        val json = JSONObject().put("action", "state").put("streaming", streaming).put("request",s.cameraRequestId)
         if (reason != null) json.put("reason", reason)
         sendTo(Protocol.TYPE_VIDEO_CTRL, json.toString().toByteArray(Charsets.UTF_8), addr)
     }
 
-    private fun handleVideoCtrl(s: Session, json: String) {
-        val o = try { JSONObject(json) } catch (_: Exception) { return }
-        when (o.optString("action")) {
-            "start" -> {
-                // capability gate (plan §B.2): only a PC that advertised
-                // video1 in its HELLO_ACK may start the camera.
-                if (Protocol.CAP_VIDEO1 !in s.pcCaps) {
-                    sendVideoState(s, false, "pc did not advertise video1")
-                    return
-                }
-                s.videoWanted = true
-                startCameraRelay(o.optString("quality", "720p"))
-                sendVideoState(s, cameraRelayActive, if (cameraRelayActive) null else lastCameraError)
-                if (cameraRelayActive) sendVideoConfigTo(s)
+    @Synchronized private fun handleVideoCtrl(s: Session, json: String) {
+        if (!s.connected || !registry.containsKey(s.deviceId ?: "") || "camera-consent-jpeg1" !in s.pcCaps) return
+        val o=try { JSONObject(json) } catch (_:Exception){ return }
+        val req=o.optString("request"); if (!req.matches(Regex("[a-fA-F0-9]{32}"))) return
+        when(o.optString("action")){
+            "request" -> {
+                if(cameraOwner===s && approvedRequest!=req) stopCameraRelay()
+                val first=s.cameraRequestId!=req
+                s.cameraRequestId=req; s.cameraRequestMs=android.os.SystemClock.elapsedRealtime()
+                // This only creates an invitation. Only a foreground tap can call approveCamera.
+                if(cameraOwner===s && videoConfigJson!=null) sendVideoConfigTo(s)
+                else if(first) sendVideoState(s,false,"awaiting_phone_approval")
             }
-            "stop" -> {
-                s.videoWanted = false
-                if (sessions.values.none { it.videoWanted }) stopCameraRelay()
-                sendVideoState(s, false)
+            "stop" -> if(req==s.cameraRequestId){
+                if(cameraOwner===s) stopCameraRelay()
+                s.cameraRequestId=""
             }
         }
     }
@@ -2756,6 +2733,8 @@ object AudioEngine {
                     }
                     if (s.lastRxMs > 0 && nowMs - s.lastRxMs > 5000) {
                         trace("LINK_TIMEOUT target=${s.addr?.hostAddress} idleMs=${nowMs - s.lastRxMs}")
+                        if(cameraOwner===s) stopCameraRelay()
+                        s.cameraRequestId=""
                         s.connected = false
                         reconnectCount++
                         s.resetJitterBuffer()

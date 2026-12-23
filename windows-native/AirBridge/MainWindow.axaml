@@ -222,7 +222,10 @@
                       </Border>
                     </WrapPanel>
                   </StackPanel>
-                  <Button Name="btnDisconnect" Grid.Column="2" Classes="btn disc" Content="断开连接" VerticalAlignment="Top"/>
+                  <StackPanel Grid.Column="2" VerticalAlignment="Top" Spacing="8">
+                    <Button Name="btnPhoneCamera" Classes="btn" Content="手机摄像头"/>
+                    <Button Name="btnDisconnect" Classes="btn disc" Content="断开连接"/>
+                  </StackPanel>
                 </Grid>
               </Border>
               <!-- hero: empty state -->

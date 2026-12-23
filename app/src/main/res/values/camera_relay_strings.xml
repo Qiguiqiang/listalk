@@ -1,0 +1,6 @@
+<resources>
+    <string name="camera_open_pc_first">请先在已连接电脑的 LisTalk 中点“手机摄像头”，然后在此确认共享。</string>
+    <string name="camera_choose_pc">确认共享摄像头给哪台电脑？</string>
+    <string name="camera_request_expired">摄像头请求已失效，请在电脑重新打开预览。</string>
+    <string name="camera_failed">摄像头未开启：%1$s</string>
+</resources>

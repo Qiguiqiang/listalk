@@ -267,6 +267,7 @@ public static class Loc
         ["非 Windows，跳过"] = "Not Windows — skipped",
         // ---- board item #2 coverage additions ----
         ["已停止"] = "Stopped",
+        ["手机摄像头"] = "Phone camera",
         ["等待手机摄像头画面…"] = "Waiting for the phone camera…",
         ["UDP · 47731 · PCM16 · 协议 v2"] = "UDP · 47731 · PCM16 · Protocol v2",
         // NOTE: version-baked like the 当前版本 v… entry above — the release
