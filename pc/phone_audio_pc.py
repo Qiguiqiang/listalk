@@ -21,6 +21,8 @@ apps can pick the phone up as a microphone; on Linux run
 """
 
 import argparse
+import base64
+import binascii
 import hashlib
 import json
 import os
@@ -566,7 +568,7 @@ class VideoReassembler:
 class Bridge:
     def __init__(self, port=PORT, input_device=None, output_device=None,
                  device_id="", token="", paired_phones=None, pair_code_fn=None,
-                 on_state_save=None):
+                 on_state_save=None, record_video_dir=None):
         self.port = port
         self.input_device = input_device
         self.output_device = output_device
@@ -601,9 +603,9 @@ class Bridge:
         self._lock = threading.Lock()
         self._run_lock = threading.Lock()
         self._workers = []
-        # camera relay (wave 4): negotiated caps, stream state, and the
-        # reassembled-Annex-B dump (video-capture.h264 in the cwd) that
-        # makes this reference peer usable as a real-LAN verification end.
+        # The reference peer has no video viewer. Only advertise recording
+        # when the operator explicitly selects a local output directory.
+        self.record_video_dir = record_video_dir
         self.phone_video_capable = False
         self.video_config = None
         self.video_reasm = VideoReassembler()
@@ -704,9 +706,7 @@ class Bridge:
                 t.join(timeout=1.6)
             self.connected = False
             self.peer = None
-            if self._video_dump is not None:
-                self._video_dump.close()
-                self._video_dump = None
+            self._end_video()
 
     def _beacon_loop(self):
         """Presence: broadcast identity every 1 s so paired phones auto-connect."""
@@ -730,6 +730,8 @@ class Bridge:
             try:
                 data, addr = self.sock.recvfrom(4096)
             except socket.timeout:
+                if not self.connected and self._video_dump is not None:
+                    self._end_video()
                 continue
             except OSError:
                 break
@@ -800,6 +802,7 @@ class Bridge:
                     except OSError as e:
                         print(f"[配置] 上次在线时间未写入；已配对连接继续: {e}")
                 if not self.connected or self.peer != addr:
+                    self._end_video()
                     self.jb.reset()
                     self.stats.reset_sequence()
                     self._pending_rate = -1
@@ -818,7 +821,7 @@ class Bridge:
                     "deviceId": self.device_id,
                     "name": socket.gethostname(),
                     "os": platform.system(),
-                    "caps": [CAP_VIDEO1],
+                    "caps": [CAP_VIDEO1] if self.record_video_dir is not None else [],
                 }
                 if issue_token:
                     ack["token"] = self.token
@@ -860,31 +863,35 @@ class Bridge:
                 print("[断开] 手机端已停止，等待重新连接…")
                 self.connected = False
                 self.jb.reset()
+                self._end_video()
             elif t == TYPE_VIDEO_CONFIG:
+                if self.record_video_dir is None or not self.phone_video_capable:
+                    continue
                 try:
                     config = json.loads(payload.decode("utf-8", "replace"))
                 except ValueError:
                     continue
                 if not isinstance(config, dict):
                     continue
-                self.video_config = config
-                self.video_reasm.reset()
-                self.video_packets = 0
-                self.video_aus = 0
-                if self._video_dump is not None:
-                    self._video_dump.close()
-                self._video_dump = open("video-capture.h264", "wb")
+                if not self._begin_video(config):
+                    continue
                 cfg = self.video_config or {}
                 print(f"[视频] VIDEO_CONFIG {cfg.get('width')}x{cfg.get('height')}@{cfg.get('fps')} "
                       f"codec={cfg.get('codec')} rotation={cfg.get('rotation')} mirrored={cfg.get('mirrored')}")
             elif t == TYPE_VIDEO_DATA:
+                if self._video_dump is None:
+                    continue
                 self.video_packets += 1
                 self._last_rx = time.monotonic()
                 for au in self.video_reasm.offer_payload(payload, time.monotonic()):
                     self.video_aus += 1
                     if self._video_dump is not None:
-                        self._video_dump.write(au)
-                        self._video_dump.flush()
+                        try:
+                            self._video_dump.write(au)
+                        except OSError as e:
+                            print(f"[视频] 写入失败，已停止保存。音频连接继续：{e}")
+                            self._end_video()
+                            break
                 if self.video_reasm.keyframe_needed and time.monotonic() - self._last_keyframe_req >= 0.5:
                     self._last_keyframe_req = time.monotonic()
                     self.video_reasm.keyframe_needed = False
@@ -894,13 +901,51 @@ class Bridge:
                     ctrl = json.loads(payload.decode("utf-8", "replace"))
                 except ValueError:
                     ctrl = {}
-                print(f"[视频] VIDEO_CTRL from phone: {ctrl}")
+                if isinstance(ctrl, dict) and ctrl.get("action") == "state" and ctrl.get("streaming") is False:
+                    self._end_video()
 
     # -- camera relay control (wave 4) --------------------------------------
+    def _end_video(self):
+        stream, self._video_dump = self._video_dump, None
+        if stream is not None:
+            try:
+                stream.close()
+            except OSError as e:
+                print(f"[视频] 保存文件时出错：{e}")
+        self.video_config = None
+        self.video_reasm.reset()
+
+    def _begin_video(self, config):
+        if self._video_dump is not None and config == self.video_config:
+            # The Android sender repeats CONFIG three times; a late repeat
+            # must not truncate bytes or discard unfinished frames.
+            return False
+        if config.get("codec") != "h264" or not isinstance(config.get("csd"), str):
+            return False
+        try:
+            csd = base64.b64decode(config["csd"], validate=True)
+        except (ValueError, binascii.Error):
+            return False
+        if not csd:
+            return False
+        self._end_video()
+        try:
+            self._video_dump = tempfile.NamedTemporaryFile(
+                dir=self.record_video_dir, prefix="listalk-camera-", suffix=".h264", delete=False)
+            self._video_dump.write(csd)
+        except OSError as e:
+            self._end_video()
+            print(f"[视频] 无法打开或写入录像目录，音频连接继续：{e}")
+            return False
+        self.video_config = config
+        self.video_packets = self.video_aus = 0
+        print(f"[视频] 已按设置保存到 {self._video_dump.name}")
+        return True
+
     def start_video(self, quality="720p"):
         """Ask the phone to start its camera relay (VIDEO_CTRL start).
         Only meaningful when the phone advertised caps ["video1"]."""
-        if not self.phone_video_capable or self.peer is None:
+        if self.record_video_dir is None or not self.connected or not self.phone_video_capable or self.peer is None:
             return False
         payload = json.dumps({"action": "start", "quality": quality}).encode("utf-8")
         self._send(TYPE_VIDEO_CTRL, payload=payload)
@@ -1108,6 +1153,7 @@ def main(argv=None):
     ap.add_argument("--port", type=int, default=None, help="UDP 端口（默认 47731）")
     ap.add_argument("--config", default=DEFAULT_CONFIG, help="配置文件路径")
     ap.add_argument("--save-config", action="store_true", help="把本次设备选择写入配置文件")
+    ap.add_argument("--record-video-dir", metavar="DIR", help="启用实验性摄像接力，H.264 写入指定的现有目录；默认关闭")
     ap.add_argument("--gui", action="store_true", help="打开 tkinter 状态窗（声音接力 SoundRelay 桌面界面）")
     args = ap.parse_args(argv)
 
@@ -1151,6 +1197,9 @@ def main(argv=None):
     if port != PORT:
         print(f"[端口] 使用自定义 UDP {port}；发布版 Android 默认使用 {PORT}，两端端口须一致。")
 
+    if args.record_video_dir is not None and not os.path.isdir(args.record_video_dir):
+        ap.error("--record-video-dir 必须指定已有的录像目录")
+
     # identity + pairing code (persisted in the same config file)
     dirty = ensure_identity(cfg)
     dirty = ensure_pair_code(cfg) or dirty
@@ -1170,7 +1219,7 @@ def main(argv=None):
         port=port, input_device=input_device, output_device=output_device,
         device_id=cfg["device_id"], token=cfg["token"],
         paired_phones=cfg["paired_phones"], pair_code_fn=pair_code_fn,
-        on_state_save=on_state_save,
+        on_state_save=on_state_save, record_video_dir=args.record_video_dir,
     )
     if args.save_config:
         in_idx, in_name, _ = pick_device(sd, "input", input_device)

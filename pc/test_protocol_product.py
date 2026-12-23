@@ -188,6 +188,50 @@ class ProductRegression(unittest.TestCase):
                 bridge.running = False
                 worker.join(1)
 
+    def test_video_capture_requires_optin_and_preserves_repeated_config(self):
+        import base64
+        with tempfile.TemporaryDirectory() as d:
+            csd = b"qa-config"
+            config = json.dumps({"codec": "h264", "width":640, "height":480, "fps":30,
+                                 "csd":base64.b64encode(csd).decode()}).encode()
+            for record in (False, True):
+                b = pab.Bridge(device_id="qa-pc", token="qa-only", pair_code_fn=lambda: ("123456", True),
+                               record_video_dir=d if record else None)
+                with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as srv, socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as ph:
+                    srv.bind(("127.0.0.1",0)); srv.settimeout(.05); ph.settimeout(2)
+                    dst = srv.getsockname()
+                    def send(k, payload=b""): ph.sendto(pab.pack_packet(k, payload=payload),dst)
+                    def barrier():
+                        send(pab.TYPE_DISCOVER)
+                        self.assertEqual(pab.unpack_packet(ph.recv(4096))[0]["type"],pab.TYPE_DISCOVER_RESP)
+                    def frag(fid, idx, count, data):
+                        send(pab.TYPE_VIDEO_DATA,pab.VideoReassembler.SUBHEADER.pack(fid,idx,count,0,0)+data)
+                    b.running = True; b.sock = srv
+                    w = threading.Thread(target=b._recv_loop,daemon=True); w.start()
+                    try:
+                        send(pab.TYPE_HELLO,b'{"deviceId":"demo","pairCode":"123456","caps":["video1"]}')
+                        header, ack = pab.unpack_packet(ph.recv(4096))
+                        self.assertEqual(header["type"],pab.TYPE_HELLO_ACK)
+                        self.assertEqual("video1" in json.loads(ack)["caps"],record)
+                        send(pab.TYPE_VIDEO_CONFIG,config)
+                        frag(0,1,2,b"B")
+                        send(pab.TYPE_VIDEO_CONFIG,config)  # between parts of one frame
+                        frag(0,0,2,b"A")
+                        send(pab.TYPE_VIDEO_CONFIG,config)  # after complete frame
+                        frag(1,0,1,b"C")
+                        send(pab.TYPE_VIDEO_CTRL,b'{"action":"state","streaming":false}')
+                        barrier()
+                        self.assertEqual([x.read_bytes() for x in Path(d).glob("*.h264")],
+                                         [csd+b"ABC"] if record else [])
+                        if record:
+                            send(pab.TYPE_VIDEO_CONFIG,config)
+                            frag(0,0,1,b"D")
+                            send(pab.TYPE_BYE);barrier()
+                            self.assertCountEqual([x.read_bytes() for x in Path(d).glob("*.h264")],
+                                                  [csd+b"ABC",csd+b"D"])
+                    finally:
+                        b.running=False; w.join(1)
+
     @unittest.skipUnless(os.environ.get("KOTLINC") or shutil.which("kotlinc"), "Kotlin compiler not configured")
     def test_kotlin_to_live_python_peer(self):
         root = Path(__file__).resolve().parents[1]
