@@ -32,6 +32,10 @@
 
 Windows 安装包在包含驱动组件时，提供可选的听说虚拟音频驱动。该驱动是测试签名版，对 Windows 安全模式有前置要求，暂非正式签名驱动。一般使用场景可用已安装的 VB-CABLE 作为替代。详见[驱动文档](driver/README.md)。仅枚举到虚拟设备不代表音频通路已验证，仍应实际测试录放音；安装包本身未签名也可能触发 Windows SmartScreen。
 
+### 手机摄像头（源码候选，不是已发布功能）
+
+新版双端源码支持先从已连接手机卡打开预览，再由手机用户指定电脑并授权。预览无需额外解码器。[操作与回归说明](docs/PHONE-CAMERA-zh.md)。需要让 64 位 DirectShow 桌面软件选择手机画面时，可另行构建自有、可卸载的摄像头 MSI；在预览里手动启用输出。该组件仍需 Windows 原生验收，不能把它当作现有发布版功能。[支持范围与安装边界](docs/PHONE-CAMERA-SYSTEM-zh.md)。
+
 ### Linux（参考实现）
 
 Python 版是以源码提供的 Linux 工具及参考端，不是现行 Windows 原生客户端，功能并不完全一致。需 Python、PortAudio 与兼容 PulseAudio 的音频服务（PulseAudio 或启用 `pipewire-pulse` 的 PipeWire）。在仓库根目录运行：

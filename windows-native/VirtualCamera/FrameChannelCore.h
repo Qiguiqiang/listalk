@@ -119,6 +119,8 @@ inline uint64_t WriterPublish(uint8_t* base, const uint8_t* bgra, uint32_t width
     }
     const uint64_t seq = LoadU64(base + kOffLatestSeq) + 1;
     uint8_t* slot = base + SlotOffset(static_cast<uint32_t>(seq % kSlotCount));
+    StoreU64(slot + kSlotOffSeq, 0);
+    FullFence();
     std::memcpy(slot + kSlotOffPixels, bgra, static_cast<size_t>(stride) * height);
     StoreU64(slot + kSlotOffTimestampUs, timestampUs);
     StoreU32(slot + kSlotOffWidth, width);

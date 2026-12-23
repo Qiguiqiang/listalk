@@ -11,7 +11,10 @@
                Foreground="#9AA4B0" FontSize="15"
                HorizontalAlignment="Center" VerticalAlignment="Center" />
     <Border VerticalAlignment="Bottom" Background="#99000000" Padding="10,6">
-      <TextBlock Name="status" Text="" Foreground="#D7DEE8" FontSize="12" />
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="2" VerticalAlignment="Center"><TextBlock Name="status" Text="" Foreground="#D7DEE8" FontSize="12" TextWrapping="Wrap"/><TextBlock Name="desktopHint" Foreground="#CFD9DF" FontSize="12" TextWrapping="Wrap"/></StackPanel>
+        <Button Grid.Column="1" Name="desktopCamera" Margin="10,0,0,0" Padding="10,5"/>
+      </Grid>
     </Border>
   </Grid>
 </Window>

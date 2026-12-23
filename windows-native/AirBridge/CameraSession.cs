@@ -13,6 +13,7 @@ public sealed partial class BridgeEngine
     private volatile string _cameraConfigIdentity="";
     private readonly ConcurrentQueue<(string Request,byte[] Payload)> _cameraQueue=new();
     public string CameraStatus {get;private set;}="";
+    public DesktopCameraOutput? DesktopOutput {get;set;}
     public bool CameraRequested=>_cameraRequest.Length!=0;
 
     public bool StartVideo(string quality="preview")
@@ -43,7 +44,7 @@ public sealed partial class BridgeEngine
         }
         if(ep!=null && id.Length!=0)
             Send(Protocol.TypeVideoCtrl,JsonBytes(new {action="stop",request=id}),0,0,RateCode,ep);
-        VirtualCamera?.Stop();
+        DesktopOutput?.Stop(); VirtualCamera?.Stop();
         while(_cameraQueue.TryDequeue(out _)){}
     }
     private void AcceptCameraState(byte[] payload){

@@ -1,0 +1,25 @@
+name: Desktop camera (synthetic COM acceptance)
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['windows-native/DirectShowCamera/**', 'windows-native/AirBridge/*Camera*', '.github/workflows/check-desktop-camera.yml']
+permissions: {contents: read}
+jobs:
+  capture-source:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run only the LisTalk synthetic source (x64)
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%v in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%v\Common7\Tools\VsDevCmd.bat" -arch=x64
+          powershell -NoProfile -File windows-native\DirectShowCamera\build.ps1
+          if errorlevel 1 exit /b 1
+          powershell -NoProfile -File windows-native\DirectShowCamera\verify-isolated-msi.ps1
+          if errorlevel 1 exit /b 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LisTalk-DesktopCamera-candidate-x64
+          path: windows-native/DirectShowCamera/out/LisTalk.DesktopCamera.x64.msi
+          if-no-files-found: error

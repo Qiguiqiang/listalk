@@ -26,12 +26,14 @@ public partial class VideoPreviewWindow : Window
     {
         _engine = engine;
         InitializeComponent();
+        var output=_engine.DesktopOutput??=new DesktopCameraOutput(_engine);
+        desktopCamera.Click+=(_,_)=>{ if(output.Active)output.Stop();else output.Start();RefreshFrame(); };
         Loc.ApplyTo(this); // static XAML strings -> selected language (board item #2)
         Opened += (_, _) => Loc.ApplyTo(this); // ctor walk is partial pre-show (see MainWindow)
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         _timer.Tick += (_, _) => RefreshFrame();
         Opened += (_, _) => _timer.Start();
-        Closed += (_, _) => { _timer.Stop(); _bitmap?.Dispose(); _bitmap=null; };
+        Closed += (_, _) => { _timer.Stop(); output.Stop(); _bitmap?.Dispose(); _bitmap=null; };
     }
 
     /// <summary>Pull the engine's newest decoded frame into the bitmap.
@@ -72,6 +74,11 @@ public partial class VideoPreviewWindow : Window
             img?.InvalidateVisual(); // WriteableBitmap has no Invalidate of its own
             if (placeholder is not null) placeholder.IsVisible = false;
         }
+        var output=_engine.DesktopOutput;
+        desktopCamera.IsEnabled=DesktopCameraOutput.InstalledFiles && (output?.Active==true||(_bitmap!=null && _engine.VideoStreaming));
+        desktopCamera.Content=output?.Active==true?Loc.T("停止桌面输出","Stop camera output"):Loc.T("供桌面应用使用","Share with desktop apps");
+        desktopHint.Text=output?.Error ?? (output?.Active==true?Loc.T("请在 64 位 DirectShow 应用选择 LisTalk Phone Camera。","Choose LisTalk Phone Camera in a 64-bit DirectShow application."):
+            DesktopCameraOutput.InstalledFiles?Loc.T("当前仅在 LisTalk 内预览。","Preview is local to LisTalk."):Loc.T("仅预览：未安装可选的桌面摄像头组件。","Preview only: optional desktop camera component not installed."));
         if (status is not null)
         {
             var cfg = _engine.CurrentVideoConfig;

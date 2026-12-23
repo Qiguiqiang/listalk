@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="LisTalk Desktop Camera (64-bit DirectShow)" Language="1033" Version="1.0.0" Manufacturer="LisTalk" UpgradeCode="{A8258827-E1E3-4BFD-A3D6-B580D47C8308}">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64"/>
+    <MajorUpgrade DowngradeErrorMessage="A newer version of LisTalk Desktop Camera is installed."/>
+    <MediaTemplate EmbedCab="yes"/>
+    <Directory Id="TARGETDIR" Name="SourceDir"><Directory Id="ProgramFiles64Folder"><Directory Id="LisTalk" Name="LisTalk"><Directory Id="Camera" Name="Camera">
+      <Component Id="Provider" Guid="{28537D55-B1B7-4E26-9B10-BA4CFDD9577B}" Win64="yes">
+        <File Id="CameraDLL" Source="LisTalk.DirectShowCamera.dll" KeyPath="yes"/>
+        <RegistryKey Root="HKLM" Key="SOFTWARE\Classes\CLSID\{6498238A-A223-4EC8-B925-113AF8C52B32}">
+          <RegistryValue Type="string" Value="LisTalk Phone Camera"/>
+          <RegistryKey Key="InprocServer32"><RegistryValue Type="string" Value="[#CameraDLL]"/><RegistryValue Name="ThreadingModel" Type="string" Value="Both"/></RegistryKey>
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="SOFTWARE\Classes\CLSID\{860BB310-5D01-11D0-BD3B-00A0C911CE86}\Instance\{6498238A-A223-4EC8-B925-113AF8C52B32}">
+          <RegistryValue Name="CLSID" Type="string" Value="{6498238A-A223-4EC8-B925-113AF8C52B32}"/>
+          <RegistryValue Name="FriendlyName" Type="string" Value="LisTalk Phone Camera"/>
+          <RegistryValue Name="FilterData" Type="binary" Value="$(var.FilterData)"/>
+        </RegistryKey>
+      </Component>
+    </Directory></Directory></Directory></Directory>
+    <Feature Id="Main" Title="LisTalk DirectShow camera" Level="1"><ComponentRef Id="Provider"/></Feature>
+  </Product>
+</Wix>

@@ -68,7 +68,7 @@ public sealed class VirtualCameraChannel : IDisposable
 
     /// <summary>Create-or-open the mapping and map a writable view.
     /// Never throws; failures land in LastError.</summary>
-    public bool Open()
+    public bool Open(bool desktopOnly = false)
     {
         if (_view != IntPtr.Zero) return true;
         if (!OperatingSystem.IsWindows())
@@ -82,7 +82,8 @@ public sealed class VirtualCameraChannel : IDisposable
             // DACL: the reader (Frame Server) does not run as this user.
             string userSid = WindowsIdentity.GetCurrent().User?.Value ?? "";
             if (userSid.Length == 0) { LastError = "cannot determine current user SID"; return false; }
-            string sddl = $"D:(A;;GA;;;{userSid})(A;;GR;;;LS)(A;;GR;;;SY)";
+            string sddl = desktopOnly ? $"D:P(A;;GA;;;{userSid})" : $"D:(A;;GA;;;{userSid})(A;;GR;;;LS)(A;;GR;;;SY)";
+            var mappingName=desktopOnly ? @"Local\LisTalk.CameraFrames.v2."+userSid : MappingName;
             if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
                     sddl, 1 /* SDDL_REVISION_1 */, out sd, out _))
             {
@@ -96,13 +97,17 @@ public sealed class VirtualCameraChannel : IDisposable
                 bInheritHandle = false,
             };
             _mapping = CreateFileMappingW(new IntPtr(-1), ref sa,
-                0x04 /* PAGE_READWRITE */, 0, (uint)TotalBytes, MappingName);
+                0x04 /* PAGE_READWRITE */, 0, (uint)TotalBytes, mappingName);
             if (_mapping == IntPtr.Zero)
             {
                 LastError = $"CreateFileMapping failed: {Marshal.GetLastWin32Error()}";
                 return false;
             }
             CreatedNew = Marshal.GetLastWin32Error() != 183 /* ERROR_ALREADY_EXISTS */;
+            if(desktopOnly && !CreatedNew){
+                CloseHandle(_mapping); _mapping=IntPtr.Zero;
+                LastError="another desktop-camera publisher is using the same channel"; return false;
+            }
             _view = MapViewOfFile(_mapping, 0x0002 /* FILE_MAP_WRITE */, 0, 0, (UIntPtr)TotalBytes);
             if (_view == IntPtr.Zero)
             {
@@ -190,6 +195,7 @@ public sealed class VirtualCameraChannel : IDisposable
 
         long seq = Marshal.ReadInt64(_view, OffLatestSeq) + 1;
         int slotOff = SlotOffset((int)(seq % SlotCount));
+        Marshal.WriteInt64(_view,slotOff+SlotOffSeq,0); Thread.MemoryBarrier();
         Marshal.Copy(bgra, 0, _view + slotOff + SlotOffPixels, stride * height);
         Marshal.WriteInt64(_view, slotOff + SlotOffTimestampUs, timestampUs);
         Marshal.WriteInt32(_view, slotOff + SlotOffWidth, width);
@@ -221,13 +227,13 @@ public sealed class VirtualCameraChannel : IDisposable
         [MarshalAs(UnmanagedType.Bool)] public bool bInheritHandle;
     }
 
-    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(
         string stringSecurityDescriptor, uint stringSDRevision,
         out IntPtr securityDescriptor, out uint securityDescriptorSize);
 
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
     private static extern IntPtr CreateFileMappingW(
         IntPtr hFile, ref SECURITY_ATTRIBUTES lpFileMappingAttributes,
         uint flProtect, uint dwMaximumSizeHigh, uint dwMaximumSizeLow, string lpName);

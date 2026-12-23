@@ -32,6 +32,10 @@ Bluetooth connects the headset to the phone; BLE assists device discovery. Direc
 
 The Windows installer offers an optional LisTalk virtual audio driver when the build includes it. This driver is test-signed and has Windows security-mode prerequisites; it is not a production-signed driver. For ordinary use, an already-installed VB-CABLE can serve as the fallback. See [driver documentation](driver/README.md) for details. Device enumeration alone does not establish that the virtual driver passes audio; verify the actual recording/playback path. The installer itself may also trigger Windows SmartScreen because it is unsigned.
 
+### Phone camera (source candidate, not an existing release feature)
+
+Open the phone camera from the paired device card, then approve that computer on the phone. The preview needs no external decoder. A separate first-party MSI targets 64-bit DirectShow desktop clients; desktop output must be explicitly enabled from a live preview. Windows-native and real-device acceptance are release gates, not implied by building the source. See the [preview protocol and tests](docs/PHONE-CAMERA-zh.md) and [desktop component compatibility](docs/PHONE-CAMERA-SYSTEM-zh.md).
+
 ### Linux (reference implementation)
 
 The Python implementation is a source-only Linux utility/reference peer, not the current Windows-native product and not feature-equivalent. It requires Python, PortAudio and a PulseAudio-compatible audio server (PulseAudio or PipeWire with `pipewire-pulse`). Run from the repository root:
