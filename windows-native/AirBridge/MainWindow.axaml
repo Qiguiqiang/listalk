@@ -242,62 +242,6 @@
                 </Grid>
               </Border>
 
-              <!-- stats strip -->
-              <Border Classes="card" CornerRadius="12" Margin="0,14,0,0">
-                <Grid ColumnDefinitions="*,1,*,1,*,1,*,1,*">
-                  <StackPanel Margin="16,11">
-                    <TextBlock Text="丢包率" FontSize="11" Foreground="{StaticResource Text3}"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                      <TextBlock Name="statLoss" Text="--" Classes="mono" FontSize="14.5" FontWeight="SemiBold" Foreground="{StaticResource Text1}"/>
-                      <TextBlock Text=" %" FontSize="11" Foreground="{StaticResource Text2}" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
-                    </StackPanel>
-                  </StackPanel>
-                  <Border Grid.Column="1" Background="{StaticResource Stroke}"/>
-                  <StackPanel Grid.Column="2" Margin="16,11">
-                    <TextBlock Text="抖动" FontSize="11" Foreground="{StaticResource Text3}"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                      <TextBlock Name="statJitter" Text="--" Classes="mono" FontSize="14.5" FontWeight="SemiBold" Foreground="{StaticResource Text1}"/>
-                      <TextBlock Text=" ms" FontSize="11" Foreground="{StaticResource Text2}" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
-                    </StackPanel>
-                  </StackPanel>
-                  <Border Grid.Column="3" Background="{StaticResource Stroke}"/>
-                  <StackPanel Grid.Column="4" Margin="16,11">
-                    <TextBlock Text="抖动缓冲" FontSize="11" Foreground="{StaticResource Text3}"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                      <TextBlock Name="statBuffer" Text="--" Classes="mono" FontSize="14.5" FontWeight="SemiBold" Foreground="{StaticResource Text1}"/>
-                      <TextBlock Name="statBufferNote" Text=" ms · 自适应" FontSize="11" Foreground="{StaticResource Text2}" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
-                    </StackPanel>
-                  </StackPanel>
-                  <Border Grid.Column="5" Background="{StaticResource Stroke}"/>
-                  <StackPanel Grid.Column="6" Margin="16,11">
-                    <TextBlock Text="上行（麦克风）" FontSize="11" Foreground="{StaticResource Text3}"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                      <TextBlock Name="statUp" Text="--" Classes="mono" FontSize="14.5" FontWeight="SemiBold" Foreground="{StaticResource Text1}"/>
-                      <TextBlock Text=" kbps" FontSize="11" Foreground="{StaticResource Text2}" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
-                    </StackPanel>
-                  </StackPanel>
-                  <Border Grid.Column="7" Background="{StaticResource Stroke}"/>
-                  <StackPanel Grid.Column="8" Margin="16,11">
-                    <TextBlock Text="下行（扬声器）" FontSize="11" Foreground="{StaticResource Text3}"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                      <TextBlock Name="statDown" Text="--" Classes="mono" FontSize="14.5" FontWeight="SemiBold" Foreground="{StaticResource Text1}"/>
-                      <TextBlock Text=" kbps" FontSize="11" Foreground="{StaticResource Text2}" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
-                    </StackPanel>
-                  </StackPanel>
-                </Grid>
-              </Border>
-
-              <!-- sparkline -->
-              <Border Classes="card" CornerRadius="12" Margin="0,14,0,0" Padding="16,12,16,8">
-                <StackPanel>
-                  <Grid>
-                    <TextBlock Text="延迟 · 近 60 秒" FontSize="11" Foreground="{StaticResource Text3}"/>
-                    <TextBlock Name="sparkNow" Text="当前 -- ms" Classes="mono" FontSize="11" Foreground="{StaticResource Text3}" HorizontalAlignment="Right"/>
-                  </Grid>
-                  <local:Sparkline Name="spark" Height="44" Margin="0,4,0,0"/>
-                </StackPanel>
-              </Border>
-
               <!-- channels -->
               <Grid Margin="2,22,2,12">
                 <StackPanel Orientation="Horizontal" Spacing="10">
@@ -387,6 +331,71 @@
                   </StackPanel>
                 </Border>
               </Grid>
+              <!-- Transport measurements remain available without pushing daily audio controls below the fold. -->
+              <Expander Name="connectionDetails" IsExpanded="False" HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Stretch" Margin="0,14,0,0">
+                <Expander.Header>
+                  <TextBlock Text="连接详情" FontWeight="SemiBold"/>
+                </Expander.Header>
+                <StackPanel>
+                  <!-- stats strip -->
+                  <Border Classes="card" CornerRadius="12" Margin="0,14,0,0">
+                    <Grid ColumnDefinitions="*,1,*,1,*,1,*,1,*">
+                      <StackPanel Margin="16,11">
+                        <TextBlock Text="丢包率" FontSize="11" Foreground="{StaticResource Text3}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                          <TextBlock Name="statLoss" Text="--" Classes="mono" FontSize="14.5" FontWeight="SemiBold" Foreground="{StaticResource Text1}"/>
+                          <TextBlock Text=" %" FontSize="11" Foreground="{StaticResource Text2}" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
+                        </StackPanel>
+                      </StackPanel>
+                      <Border Grid.Column="1" Background="{StaticResource Stroke}"/>
+                      <StackPanel Grid.Column="2" Margin="16,11">
+                        <TextBlock Text="抖动" FontSize="11" Foreground="{StaticResource Text3}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                          <TextBlock Name="statJitter" Text="--" Classes="mono" FontSize="14.5" FontWeight="SemiBold" Foreground="{StaticResource Text1}"/>
+                          <TextBlock Text=" ms" FontSize="11" Foreground="{StaticResource Text2}" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
+                        </StackPanel>
+                      </StackPanel>
+                      <Border Grid.Column="3" Background="{StaticResource Stroke}"/>
+                      <StackPanel Grid.Column="4" Margin="16,11">
+                        <TextBlock Text="抖动缓冲" FontSize="11" Foreground="{StaticResource Text3}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                          <TextBlock Name="statBuffer" Text="--" Classes="mono" FontSize="14.5" FontWeight="SemiBold" Foreground="{StaticResource Text1}"/>
+                          <TextBlock Name="statBufferNote" Text=" ms · 自适应" FontSize="11" Foreground="{StaticResource Text2}" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
+                        </StackPanel>
+                      </StackPanel>
+                      <Border Grid.Column="5" Background="{StaticResource Stroke}"/>
+                      <StackPanel Grid.Column="6" Margin="16,11">
+                        <TextBlock Text="上行（麦克风）" FontSize="11" Foreground="{StaticResource Text3}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                          <TextBlock Name="statUp" Text="--" Classes="mono" FontSize="14.5" FontWeight="SemiBold" Foreground="{StaticResource Text1}"/>
+                          <TextBlock Text=" kbps" FontSize="11" Foreground="{StaticResource Text2}" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
+                        </StackPanel>
+                      </StackPanel>
+                      <Border Grid.Column="7" Background="{StaticResource Stroke}"/>
+                      <StackPanel Grid.Column="8" Margin="16,11">
+                        <TextBlock Text="下行（扬声器）" FontSize="11" Foreground="{StaticResource Text3}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                          <TextBlock Name="statDown" Text="--" Classes="mono" FontSize="14.5" FontWeight="SemiBold" Foreground="{StaticResource Text1}"/>
+                          <TextBlock Text=" kbps" FontSize="11" Foreground="{StaticResource Text2}" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
+                        </StackPanel>
+                      </StackPanel>
+                    </Grid>
+                  </Border>
+
+                  <!-- sparkline -->
+                  <Border Classes="card" CornerRadius="12" Margin="0,14,0,0" Padding="16,12,16,8">
+                    <StackPanel>
+                      <Grid>
+                        <TextBlock Text="延迟 · 近 60 秒" FontSize="11" Foreground="{StaticResource Text3}"/>
+                        <TextBlock Name="sparkNow" Text="当前 -- ms" Classes="mono" FontSize="11" Foreground="{StaticResource Text3}" HorizontalAlignment="Right"/>
+                      </Grid>
+                      <local:Sparkline Name="spark" Height="44" Margin="0,4,0,0"/>
+                    </StackPanel>
+                  </Border>
+
+                </StackPanel>
+              </Expander>
               <TextBlock Text="关闭窗口将最小化到系统托盘，推流不会中断 · 在手机上也能断开这台电脑"
                          FontSize="11.5" Foreground="{StaticResource Text3}" TextAlignment="Center" Margin="0,14,0,0"/>
             </StackPanel>

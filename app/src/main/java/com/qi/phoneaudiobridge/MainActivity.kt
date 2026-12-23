@@ -711,9 +711,6 @@ class MainActivity : Activity() {
         }
         // v2.1 pairing hierarchy: nearby discovery is THE entry; scan/code/IP are 其他方式
         findViewById<Button>(R.id.btnAddNearby).setOnClickListener { openDiscover() }
-        findViewById<TextView>(R.id.btnAddScan).setOnClickListener { openScan(null) }
-        findViewById<TextView>(R.id.btnAddCode).setOnClickListener { openCode(null) }
-        findViewById<TextView>(R.id.btnAddManual).setOnClickListener { showManualIpDialog() }
         findViewById<TextView>(R.id.btnOpenSettings).setOnClickListener { openSettings() }
         findViewById<TextView>(R.id.btnBannerUndo).setOnClickListener {
             for (ip in bannerIps) AudioEngine.disconnectDevice(ip)

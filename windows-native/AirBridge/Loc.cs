@@ -85,6 +85,7 @@ public static class Loc
         ["启动服务"] = "Start service",
         ["停止服务"] = "Stop service",
         // ---- stats strip / sparkline ----
+        ["连接详情"] = "Connection details",
         ["丢包率"] = "Packet loss",
         ["抖动"] = "Jitter",
         ["抖动缓冲"] = "Jitter buffer",

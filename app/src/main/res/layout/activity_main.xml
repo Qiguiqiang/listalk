@@ -55,6 +55,9 @@
                 android:textSize="13sp" />
             <TextView
                 android:id="@+id/btnOpenSettings"
+                android:minHeight="48dp"
+                android:minWidth="48dp"
+                android:gravity="center"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
@@ -381,116 +384,6 @@
                 android:visibility="gone" />
         </LinearLayout>
 
-        <!-- Device section: the home centrepiece (one card per PC, built in code) -->
-        <LinearLayout
-            android:id="@+id/deviceSection"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:orientation="vertical">
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/section_pc_devices"
-                android:textColor="#F2F5F9"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/section_pc_devices_hint"
-                android:textColor="#5F6D80"
-                android:textSize="12sp" />
-
-            <LinearLayout
-                android:id="@+id/deviceContainer"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical" />
-
-            <TextView
-                android:id="@+id/tvNoDevice"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:textColor="#9AA7B8"
-                android:textSize="13sp"
-                android:visibility="gone" />
-
-            
-        </LinearLayout>
-
-        <!-- Add-a-PC card (UI_SPEC_MULTIDEVICE §1) -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:background="@drawable/bg_card_dashed"
-            android:orientation="vertical">
-
-            <Button
-                android:id="@+id/btnAddNearby"
-                android:layout_width="match_parent"
-                android:layout_height="56dp"
-                android:background="@drawable/btn_primary"
-                android:text="@string/action_pair_new_pc"
-                android:textColor="#052417"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="@string/pair_new_pc_hint"
-                android:textColor="#9AA7B8"
-                android:textSize="12sp" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/label_other_ways"
-                    android:textColor="#5F6D80"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:id="@+id/btnAddScan"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:padding="8dp"
-                    android:text="@string/action_pair_by_scan"
-                    android:textColor="#45C7F2"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/btnAddCode"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:padding="8dp"
-                    android:text="@string/action_pair_by_code"
-                    android:textColor="#45C7F2"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/btnAddManual"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:padding="8dp"
-                    android:text="@string/action_manual_ip"
-                    android:textColor="#45C7F2"
-                    android:textSize="13sp" />
-            </LinearLayout>
-        </LinearLayout>
-
         <!-- Channel cards (connected only) -->
         <LinearLayout
             android:id="@+id/channelSection"
@@ -668,6 +561,60 @@
             android:textSize="16sp"
             android:textStyle="bold" />
 
+        <!-- Device section: the home centrepiece (one card per PC, built in code) -->
+        <LinearLayout
+            android:id="@+id/deviceSection"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/section_pc_devices"
+                android:textColor="#F2F5F9"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/section_pc_devices_hint"
+                android:textColor="#5F6D80"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:id="@+id/deviceContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <TextView
+                android:id="@+id/tvNoDevice"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textColor="#9AA7B8"
+                android:textSize="13sp"
+                android:visibility="gone" />
+
+
+        </LinearLayout>
+
+        <!-- Pairing alternatives live together in the nearby-PC sheet. -->
+        <Button
+            android:id="@+id/btnAddNearby"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_btn_outline_sky"
+            android:text="@string/action_pair_new_pc"
+            android:textAllCaps="false"
+            android:textColor="#BFE3F5"
+            android:textSize="15sp" />
+
         <!-- Camera relay toggle (wave 4 stage 1: minimal hook only;
              the full camera UI is wave 3) -->
         <Button
@@ -696,7 +643,7 @@
             android:textColor="#5F6D80"
             android:textSize="12sp" />
 
-        
+
     </LinearLayout>
 </ScrollView>
 
@@ -1651,8 +1598,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:gravity="center"
-            android:orientation="horizontal">
+            android:orientation="vertical">
 
             <TextView
                 android:layout_width="wrap_content"
@@ -1661,9 +1607,19 @@
                 android:textColor="#5F6D80"
                 android:textSize="12sp" />
 
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:orientation="horizontal">
+
             <TextView
                 android:id="@+id/btnDiscoverScan"
-                android:layout_width="wrap_content"
+                android:minHeight="48dp"
+                android:gravity="center"
+                android:focusable="true"
+                android:layout_weight="1"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:padding="8dp"
                 android:text="@string/action_pair_by_scan"
@@ -1672,7 +1628,11 @@
 
             <TextView
                 android:id="@+id/btnDiscoverCode"
-                android:layout_width="wrap_content"
+                android:minHeight="48dp"
+                android:gravity="center"
+                android:focusable="true"
+                android:layout_weight="1"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:padding="8dp"
                 android:text="@string/action_pair_by_code"
@@ -1681,12 +1641,17 @@
 
             <TextView
                 android:id="@+id/btnDiscoverManual"
-                android:layout_width="wrap_content"
+                android:minHeight="48dp"
+                android:gravity="center"
+                android:focusable="true"
+                android:layout_weight="1"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:padding="8dp"
                 android:text="@string/action_manual_ip"
                 android:textColor="#45C7F2"
                 android:textSize="13sp" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 
