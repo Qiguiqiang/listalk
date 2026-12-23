@@ -4,8 +4,14 @@ if (-not (Get-Command cl -ErrorAction SilentlyContinue)) { throw 'Open an x64 VS
 New-Item -ItemType Directory -Force $Output | Out-Null
 Push-Location $Output
 try {
-  & cl /nologo /std:c++17 /EHsc /MT /O2 /DUNICODE /D_UNICODE /LD "$PSScriptRoot/Camera.cpp" /link /MACHINE:X64 /OUT:LisTalk.DirectShowCamera.dll strmiids.lib ole32.lib uuid.lib advapi32.lib
+  & cl /nologo /std:c++17 /EHsc /MT /O2 /DUNICODE /D_UNICODE /LD "$PSScriptRoot/Camera.cpp" /link /MACHINE:X64 "/DEF:$PSScriptRoot/Camera.def" /OUT:LisTalk.DirectShowCamera.dll strmiids.lib ole32.lib uuid.lib advapi32.lib
   if($LASTEXITCODE){throw 'Camera DLL build failed'}
+  # COM loads these by their exact undecorated names, not via an import library.
+  $exports=(& dumpbin /nologo /exports LisTalk.DirectShowCamera.dll) -join "`n"
+  if($LASTEXITCODE){throw 'Cannot inspect camera DLL exports'}
+  foreach($name in 'DllCanUnloadNow','DllGetClassObject'){
+    if($exports -notmatch "(?m)^\s*\d+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]+\s+$name\s*$"){throw "Missing COM export: $name"}
+  }
   & cl /nologo /std:c++17 /EHsc /MT /O2 /DUNICODE /D_UNICODE "$PSScriptRoot/SyntheticSmoke.cpp" /link /MACHINE:X64 /OUT:SyntheticSmoke.exe strmiids.lib ole32.lib oleaut32.lib uuid.lib advapi32.lib
   if($LASTEXITCODE){throw 'Synthetic consumer build failed'}
   & cl /nologo /std:c++17 /EHsc /MT /O2 "$PSScriptRoot/InventoryChecks.cpp" /link /MACHINE:X64 /OUT:InventoryChecks.exe

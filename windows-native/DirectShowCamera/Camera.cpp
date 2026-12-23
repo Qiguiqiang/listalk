@@ -665,9 +665,9 @@ public:
   }
 };
 } // namespace
-extern "C" __declspec(dllexport) HRESULT WINAPI DllGetClassObject(REFCLSID cls,
-                                                                  REFIID id,
-                                                                  void **p) {
+// Match combaseapi.h. Export names are specified by Camera.def; adding
+// __declspec(dllexport) to a previously declared SDK entry point is not portable.
+STDAPI DllGetClassObject(REFCLSID cls, REFIID id, LPVOID *p) {
   if (!p)
     return E_POINTER;
   *p = nullptr;
@@ -680,6 +680,6 @@ extern "C" __declspec(dllexport) HRESULT WINAPI DllGetClassObject(REFCLSID cls,
   f->Release();
   return hr;
 }
-extern "C" __declspec(dllexport) HRESULT WINAPI DllCanUnloadNow() {
+STDAPI DllCanUnloadNow(void) {
   return objects.load() == 0 ? S_OK : S_FALSE;
 }

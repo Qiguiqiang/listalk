@@ -1,0 +1,4 @@
+LIBRARY "LisTalk.DirectShowCamera"
+EXPORTS
+    DllGetClassObject
+    DllCanUnloadNow
