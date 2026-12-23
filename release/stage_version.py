@@ -33,4 +33,3 @@ def stage(v,code):
     for p,b in outputs.items():p.write_bytes(b)
     print(f'Staged {v} ({code}); update.json remains {old}')
 if __name__=='__main__':stage(sys.argv[1],int(sys.argv[2]))
-

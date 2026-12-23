@@ -74,4 +74,3 @@ def main(prev,new,setup,v,code,bt):
 if __name__=='__main__':
     if len(sys.argv)!=7: raise SystemExit(__doc__)
     main(Path(sys.argv[1]),Path(sys.argv[2]),Path(sys.argv[3]),sys.argv[4],int(sys.argv[5]),Path(sys.argv[6]))
-
