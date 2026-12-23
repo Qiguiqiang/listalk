@@ -29,6 +29,7 @@ import secrets
 import socket
 import struct
 import sys
+import tempfile
 import threading
 import time
 
@@ -141,11 +142,9 @@ def decide_hello_auth(paired_phones, phone_id, token_hash_given, pair_code,
 
 def local_ip():
     try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("8.8.8.8", 80))
-        ip = s.getsockname()[0]
-        s.close()
-        return ip
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            return s.getsockname()[0]
     except OSError:
         try:
             return socket.gethostbyname(socket.gethostname())
@@ -230,11 +229,12 @@ class JitterBuffer:
 
     def push(self, seq, payload):
         with self._lock:
-            if self._next_seq is None or seq < self._next_seq - 200:
-                self._next_seq = seq
+            if self._next_seq is not None and seq < self._next_seq - 200:
+                self._next_seq = None
                 self._primed = False
                 self._buf.clear()
-            if seq >= (self._next_seq or 0):
+            # Before priming, accept earlier frames that arrived out of order.
+            if self._next_seq is None or seq >= self._next_seq:
                 self._buf[seq] = payload
                 while len(self._buf) > 20:  # cap ~200 ms
                     oldest = min(self._buf)
@@ -251,6 +251,12 @@ class JitterBuffer:
                     self._primed = True
                 else:
                     return None
+            if not self._buf:
+                # A muted/paused sender may resume at the next contiguous
+                # sequence. Do not run ahead while the receive queue is empty.
+                self._primed = False
+                self.underruns += 1
+                return None
             payload = self._buf.pop(self._next_seq, None)
             self._next_seq += 1
             if payload is None:
@@ -339,7 +345,9 @@ def output_device_score(name):
         score = max(score, 85)
     if "voicemeeter" in n:
         score = max(score, 80)
-    if "phoneaudiobridge" in n or "phone-mic" in n or "phone_mic" in n:
+    if "phoneaudiobridge-speaker" in n or "phonespeaker" in n:
+        return 0  # apps play here; never feed phone mic back into it
+    if "phoneaudiobridge-mic" in n or "phonemic" in n or "phone-mic" in n or "phone_mic" in n:
         score = max(score, 100)  # our Linux virtual sink (setup_linux_virtual.sh)
     if "monitor" in n:
         score = min(score, 10)  # monitors are capture-side, avoid for output
@@ -353,7 +361,9 @@ def input_device_score(name):
     score = 0
     if "cable output" in n:
         score = max(score, 100)
-    if "phoneaudiobridge" in n or "phone-speaker" in n or "phone_speaker" in n:
+    if "phoneaudiobridge-mic" in n or "phonemic" in n:
+        return 0  # contains the phone's own mic, not the computer mix
+    if "phoneaudiobridge-speaker" in n or "phonespeaker" in n or "phone-speaker" in n or "phone_speaker" in n:
         score = max(score, 100)  # our Linux virtual source
     if "monitor" in n:
         score = max(score, 95)
@@ -388,13 +398,15 @@ def list_devices(sd):
 def pick_device(sd, kind, explicit_index=None):
     """kind: 'input' or 'output'. Returns (index, name, how)."""
     devices = list_devices(sd)
+    chan_key = "max_input" if kind == "input" else "max_output"
     if explicit_index is not None:
         for d in devices:
             if d["index"] == explicit_index:
+                if d[chan_key] <= 0:
+                    raise SystemExit(f"设备 #{explicit_index} 不支持所选方向 {kind}，请用 --list-devices 核对")
                 return explicit_index, d["name"], "配置指定"
         raise SystemExit(f"设备索引 {explicit_index} 不存在，先用 --list-devices 查看")
     score_fn = input_device_score if kind == "input" else output_device_score
-    chan_key = "max_input" if kind == "input" else "max_output"
     best = None
     for d in devices:
         if d[chan_key] <= 0:
@@ -587,6 +599,8 @@ class Bridge:
         self._in_built_rate = -1
         self._out_built_rate = -1
         self._lock = threading.Lock()
+        self._run_lock = threading.Lock()
+        self._workers = []
         # camera relay (wave 4): negotiated caps, stream state, and the
         # reassembled-Annex-B dump (video-capture.h264 in the cwd) that
         # makes this reference peer usable as a real-LAN verification end.
@@ -618,21 +632,43 @@ class Bridge:
         self.running = False
 
     # -- main loops ----------------------------------------------------------
-    def run(self):
+    def run(self, cancel_start=None):
+        if not self._run_lock.acquire(blocking=False):
+            raise RuntimeError("服务已经启动或正在停止")
+        try:
+            if any(t.is_alive() for t in self._workers):
+                raise RuntimeError("音频线程尚未停止，请稍后重试")
+            self._run(cancel_start)
+        finally:
+            self._run_lock.release()
+
+    def _run(self, cancel_start):
         import sounddevice as sd  # lazy: protocol tests don't need PortAudio
 
-        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        self.sock.bind(("0.0.0.0", self.port))
-        self.sock.settimeout(0.5)
-        self.running = True
-        self.started_at = time.time()
-        threading.Thread(target=self._beacon_loop, name="beacon", daemon=True).start()
-
+        # Resolve both devices before binding/announcing an unusable service.
         in_idx, in_name, in_how = pick_device(sd, "input", self.input_device)
         out_idx, out_name, out_how = pick_device(sd, "output", self.output_device)
         self.input_device, self.output_device = in_idx, out_idx
+        if cancel_start is not None and cancel_start.is_set():
+            return
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            sock.bind(("0.0.0.0", self.port))
+            sock.settimeout(0.5)
+        except OSError:
+            sock.close()
+            raise
+        self.sock = sock
+        self.peer = None
+        self.connected = False
+        self.jb.reset()
+        self.stats = LinkStats()
+        self._pending_rate = -1
+        self._good_windows = 0
+        self.running = True
+        self.started_at = time.time()
         print(f"[设备] 电脑声音采集（发给手机）: #{in_idx} {in_name}（{in_how}）")
         print(f"[设备] 手机麦克风播放（给其他应用当麦）: #{out_idx} {out_name}（{out_how}）")
         print(f"[监听] UDP {self.port}，等待手机连接…（手机 App 点“开始”后点此电脑）")
@@ -640,26 +676,37 @@ class Bridge:
               "若电脑这边用音箱外放、又选了电脑自己的麦克风做输入，那是电脑自身的声学回路，与本桥无关。")
 
         threads = [
+            threading.Thread(target=self._beacon_loop, name="beacon", daemon=True),
             threading.Thread(target=self._recv_loop, name="recv", daemon=True),
             threading.Thread(target=self._capture_loop, args=(sd,), name="capture", daemon=True),
             threading.Thread(target=self._playout_loop, args=(sd,), name="playout", daemon=True),
             threading.Thread(target=self._adapt_loop, name="adapt", daemon=True),
         ]
-        for t in threads:
-            t.start()
+        self._workers = []
         try:
-            while self.running:
+            for t in threads:
+                t.start()
+                self._workers.append(t)
+            while self.running and not (cancel_start is not None and cancel_start.is_set()):
                 time.sleep(0.5)
         except KeyboardInterrupt:
             print("\n[退出] 正在关闭…")
         finally:
             self.running = False
-            if self.peer:
+            if self.connected and self.peer:
                 self._send(TYPE_BYE)
             try:
                 self.sock.close()
             except OSError:
                 pass
+
+            for t in self._workers:
+                t.join(timeout=1.6)
+            self.connected = False
+            self.peer = None
+            if self._video_dump is not None:
+                self._video_dump.close()
+                self._video_dump = None
 
     def _beacon_loop(self):
         """Presence: broadcast identity every 1 s so paired phones auto-connect."""
@@ -729,6 +776,29 @@ class Bridge:
                         self._last_reject_log = time.monotonic()
                         print(f"[配对] 拒绝未配对手机的连接请求 ({addr[0]})——请在手机上输入本机配对码或扫码配对")
                     continue
+                peer_name = info.get("name", "?")
+                if issue_token:
+                    # Do not report successful pairing if we cannot keep it
+                    # across restart. Preserve any existing active session.
+                    prior = self.paired_phones.get(phone_id)
+                    self.paired_phones[phone_id] = {"name": peer_name, "lastSeen": time.time()}
+                    try:
+                        self.on_state_save()
+                    except OSError as e:
+                        if prior is None:
+                            self.paired_phones.pop(phone_id, None)
+                        else:
+                            self.paired_phones[phone_id] = prior
+                        print(f"[配对] 配置写入失败；本次新配对未生效。请检查配置目录权限和磁盘空间: {e}")
+                        continue
+                elif phone_id in self.paired_phones:
+                    # Updating a timestamp must not take down an already
+                    # paired phone's receive thread or block its handshake.
+                    self.paired_phones[phone_id]["lastSeen"] = time.time()
+                    try:
+                        self.on_state_save()
+                    except OSError as e:
+                        print(f"[配置] 上次在线时间未写入；已配对连接继续: {e}")
                 if not self.connected or self.peer != addr:
                     self.jb.reset()
                     self.stats.reset_sequence()
@@ -736,7 +806,7 @@ class Bridge:
                 self.peer = addr
                 self.connected = True
                 self._last_rx = time.monotonic()
-                self.peer_name = info.get("name", "?")
+                self.peer_name = peer_name
                 caps = info.get("caps")
                 self.phone_video_capable = isinstance(caps, list) and CAP_VIDEO1 in caps
                 want = HZ_RATE[requested_hz]
@@ -751,20 +821,13 @@ class Bridge:
                     "caps": [CAP_VIDEO1],
                 }
                 if issue_token:
-                    self.paired_phones[phone_id] = {
-                        "name": self.peer_name, "lastSeen": time.time(),
-                    }
-                    self.on_state_save()
                     ack["token"] = self.token
                     ack["verifyCode"] = verify_code_for(self.token, phone_id)
                     self.last_verify_code = ack["verifyCode"]
                     self.last_pair_phone = self.peer_name
                     print(f"[配对] 新手机已配对: {self.peer_name} ({phone_id})")
-                    print(f"[配对] 核对验证码: {ack['verifyCode']}（应与手机确认屏上一致）")
-                else:
-                    if phone_id in self.paired_phones:
-                        self.paired_phones[phone_id]["lastSeen"] = time.time()
-                        self.on_state_save()
+                    if sys.stdout.isatty():
+                        print(f"[配对] 核对验证码: {ack['verifyCode']}（应与手机确认屏上一致）")
                 self._send(TYPE_HELLO_ACK, payload=json.dumps(ack).encode("utf-8"), addr=addr)
                 print(f"[连接] 手机 {self.peer_name} ({addr[0]}) 已连接，{RATE_HZ[self.rate_code]} Hz")
             # All session traffic is restricted to the peer admitted by
@@ -922,8 +985,9 @@ class Bridge:
                     continue
             payload = self.jb.pop()
             if payload is None:
-                time.sleep(0.003)
-                continue
+                # PortAudio write is our playout clock, including a missing
+                # frame. A 3 ms polling loop consumed 10 ms sequence numbers.
+                payload = bytes(frame_bytes(self._out_built_rate))
             arr = np.frombuffer(payload, dtype=np.int16)
             if arr.size:
                 rms = float(np.sqrt(np.mean(arr.astype(np.float64) ** 2))) / 32768.0
@@ -1008,15 +1072,32 @@ DEFAULT_CONFIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "phone
 def load_config(path):
     try:
         with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
+            cfg = json.load(f)
+    except FileNotFoundError:
         return {}
+    if not isinstance(cfg, dict):
+        raise ValueError("配置文件的顶层必须是对象")
+    return cfg
 
 
 def save_config(path, cfg):
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(cfg, f, ensure_ascii=False, indent=2)
-    print(f"[配置] 已保存到 {path}: {cfg}")
+    # Pairing state lives in this file: do not print it, expose it to
+    # other local users or destroy an existing file on a partial write.
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8",
+                                         dir=os.path.dirname(os.path.abspath(path)),
+                                         prefix=".listalk-", delete=False) as f:
+            tmp = f.name
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+        tmp = None
+    finally:
+        if tmp is not None:
+            os.unlink(tmp)
+    print(f"[配置] 已保存到 {path}")
 
 
 def main(argv=None):
@@ -1024,7 +1105,7 @@ def main(argv=None):
     ap.add_argument("--list-devices", action="store_true", help="列出全部音频设备后退出")
     ap.add_argument("--input-device", type=int, default=None, help="采集设备索引（电脑声音→手机）")
     ap.add_argument("--output-device", type=int, default=None, help="播放设备索引（手机麦→电脑应用）")
-    ap.add_argument("--port", type=int, default=PORT, help="UDP 端口（默认 47731）")
+    ap.add_argument("--port", type=int, default=None, help="UDP 端口（默认 47731）")
     ap.add_argument("--config", default=DEFAULT_CONFIG, help="配置文件路径")
     ap.add_argument("--save-config", action="store_true", help="把本次设备选择写入配置文件")
     ap.add_argument("--gui", action="store_true", help="打开 tkinter 状态窗（声音接力 SoundRelay 桌面界面）")
@@ -1057,10 +1138,18 @@ def main(argv=None):
             print(f"{d['index']:>4}  {'/'.join(kinds):<18} {d['name']} [{d['hostapi']}] {' '.join(marks)}")
         return 0
 
-    cfg = load_config(args.config)
+    try:
+        cfg = load_config(args.config)
+    except (OSError, ValueError) as e:
+        print(f"[配置] 无法读取 {args.config}：{e}。原文件未改动；请检查配置或选用其他 --config。", file=sys.stderr)
+        return 2
     input_device = args.input_device if args.input_device is not None else cfg.get("input_device")
     output_device = args.output_device if args.output_device is not None else cfg.get("output_device")
-    port = args.port or cfg.get("port", PORT)
+    port = args.port if args.port is not None else cfg.get("port", PORT)
+    if type(port) is not int or not 1 <= port <= 65535:
+        ap.error("UDP 端口须为 1 至 65535 的整数")
+    if port != PORT:
+        print(f"[端口] 使用自定义 UDP {port}；发布版 Android 默认使用 {PORT}，两端端口须一致。")
 
     # identity + pairing code (persisted in the same config file)
     dirty = ensure_identity(cfg)
@@ -1099,18 +1188,24 @@ def main(argv=None):
             return run_gui(bridge, cfg, args.config, pair_code_fn)
 
     print_pairing_info(bridge, cfg)
-    bridge.run()
+    try:
+        bridge.run()
+    except OSError as e:
+        print(f"[启动失败] 请检查 UDP {port} 与音频设备：{e}", file=sys.stderr)
+        return 2
     return 0
 
 
 def print_pairing_info(bridge, cfg):
+    if not sys.stdout.isatty():
+        print("[配对] 非交互输出已隐藏配对信息。请在交互终端运行，或使用 --gui 查看。")
+        return
     code, _valid = bridge.pair_code_fn()
     payload = pairing_payload(bridge.device_id, socket.gethostname(), platform.system(),
                                local_ip(), bridge.port, bridge.token)
     print("=" * 60)
     print(" 声音接力 SoundRelay — 配对信息")
     print(f" 配对码（10 分钟内有效）: {code}")
-    print(f" 二维码内容（手机扫码用）: {payload}")
     try:
         import qrcode
         qr = qrcode.QRCode(border=1)
@@ -1202,17 +1297,15 @@ def run_gui(bridge, cfg, config_path, pair_code_fn):
     tk.Label(dev_card, text="手机麦克风输出 →（给其他应用当麦克风）", bg=SURFACE, fg=TEXT2, font=FONT).pack(anchor="w", padx=14)
     out_combo = ttk.Combobox(dev_card, values=out_names, state="readonly", width=58)
     out_combo.pack(padx=14, fill="x")
-    for i, n in enumerate(out_names):
-        if n.endswith(out_pick_name):
-            out_combo.current(i)
+    if out_pick_name and f"#{_oi} {out_pick_name}" in out_names:
+        out_combo.set(f"#{_oi} {out_pick_name}")
     out_badge = tk.Label(dev_card, text="", bg=SURFACE, fg=ACCENT, font=FONT)
     out_badge.pack(anchor="w", padx=14)
     tk.Label(dev_card, text="送到手机的声音 ←（采集电脑声音）", bg=SURFACE, fg=TEXT2, font=FONT).pack(anchor="w", padx=14)
     in_combo = ttk.Combobox(dev_card, values=in_names, state="readonly", width=58)
     in_combo.pack(padx=14, fill="x")
-    for i, n in enumerate(in_names):
-        if n.endswith(in_pick_name):
-            in_combo.current(i)
+    if in_pick_name and f"#{_ii} {in_pick_name}" in in_names:
+        in_combo.set(f"#{_ii} {in_pick_name}")
     in_badge = tk.Label(dev_card, text="", bg=SURFACE, fg=ACCENT, font=FONT)
     in_badge.pack(anchor="w", padx=14, pady=(0, 10))
 
@@ -1285,29 +1378,42 @@ def run_gui(bridge, cfg, config_path, pair_code_fn):
     qr_btn.pack(anchor="w", padx=14, pady=(2, 12))
 
     # start/stop
-    state = {"thread": None}
+    state = {"thread": None, "cancel": None, "error": ""}
     btn_var = tk.StringVar(value="启动服务")
     def toggle_service():
         if state["thread"] is None:
             bridge.output_device = name_to_idx.get(out_combo.get(), bridge.output_device)
             bridge.input_device = name_to_idx.get(in_combo.get(), bridge.input_device)
             cfg["paired_phones"] = bridge.paired_phones
-            state["thread"] = _threading.Thread(target=bridge.run, daemon=True)
+            cancel = _threading.Event()
+            state["cancel"], state["error"] = cancel, ""
+            def service():
+                try:
+                    bridge.run(cancel)
+                except (Exception, SystemExit) as e:
+                    state["error"] = str(e) or type(e).__name__
+            state["thread"] = _threading.Thread(target=service, daemon=True)
             state["thread"].start()
             btn_var.set("停止服务")
             out_combo.config(state="disabled"); in_combo.config(state="disabled")
         else:
+            state["cancel"].set()
             bridge.stop()
-            state["thread"] = None
-            btn_var.set("启动服务")
-            out_combo.config(state="readonly"); in_combo.config(state="readonly")
-    tk.Button(root, textvariable=btn_var, command=toggle_service,
-              bg=ACCENT, fg=ON_ACCENT, font=FONT_B, relief="flat", height=2).pack(fill="x", padx=16)
+            btn_var.set("正在停止…")
+            service_button.config(state="disabled")
+    service_button = tk.Button(root, textvariable=btn_var, command=toggle_service,
+                               bg=ACCENT, fg=ON_ACCENT, font=FONT_B, relief="flat", height=2)
+    service_button.pack(fill="x", padx=16)
     tk.Label(root, text="服务运行中 · 本机 IP 供手机手动连接时填写",
              bg=BG, fg=TEXT3, font=FONT).pack(pady=(6, 0))
 
     rtt_history = []
     def poll():
+        if state["thread"] is not None and not state["thread"].is_alive():
+            state["thread"] = None
+            btn_var.set("启动服务")
+            service_button.config(state="normal")
+            out_combo.config(state="readonly"); in_combo.config(state="readonly")
         code, valid = pair_code_fn()
         remain = int(float(cfg.get("pair_code_expires", 0)) - time.time())
         code_var.set(f"配对码 {code}" + (f"（剩 {max(0, remain) // 60} 分钟）" if valid else ""))
@@ -1339,7 +1445,13 @@ def run_gui(bridge, cfg, config_path, pair_code_fn):
                                  (f"\n本机 IP：{'、'.join(ips)}" if ips else ""))
             badge_var.set("-- ms"); badge.config(fg=TEXT2)
         else:
-            status_var.set("● 未启动")
+            error = state["error"]
+            status_var.set("● 启动失败" if error else "● 未启动")
+            hero_title.config(text="服务启动失败" if error else "服务未启动")
+            hero_sub.config(text=error or "选择设备后点击「启动服务」。")
+            badge_var.set("-- ms")
+            stats_var.set("丢包 --% · 抖动 -- ms · 缓冲 -- ms")
+            rtt_history.clear()
         # sparkline (last 60 s of RTT)
         spark.delete("all")
         if len(rtt_history) >= 2:
@@ -1354,6 +1466,8 @@ def run_gui(bridge, cfg, config_path, pair_code_fn):
     poll()
 
     def on_close():
+        if state["cancel"] is not None:
+            state["cancel"].set()
         bridge.stop()
         root.destroy()
     root.protocol("WM_DELETE_WINDOW", on_close)
