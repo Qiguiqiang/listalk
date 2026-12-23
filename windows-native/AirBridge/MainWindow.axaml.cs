@@ -307,7 +307,7 @@ public partial class MainWindow : Window
             }
             catch (Exception ex) { AppendLog($"[日志] {ex.Message}"); }
         };
-        btnOpenDriverDir.Click += (_, _) => OpenDriverFolder();
+        btnOpenDriverDir.Click += (_, _) => OpenSoundSettings();
         btnToggleService.Click += (_, _) => SetServiceRunning(!_engine.Running);
         btnPause.Click += (_, _) => TogglePause();
         SyncPauseLabels(); // B-03: labels mirror the persisted Paused from the start
@@ -573,7 +573,7 @@ public partial class MainWindow : Window
         tvOutBadge.Text = ""; tvInBadge.Text = "";
         if (_selOutput is not null)
         {
-            tvOutBadge.Text = _selOutput.Score > 0 ? Loc.Tr("✓ 已自动识别虚拟声卡") : Loc.Tr("还没检测到虚拟声卡，其他软件将选不到手机麦克风（请安装声桥 AirBridge 虚拟音频驱动或 VB-CABLE）");
+            tvOutBadge.Text = _selOutput.Score > 0 ? Loc.Tr("✓ 已自动识别虚拟声卡") : Loc.T("当前输出未识别为虚拟声卡","The selected output is not recognized as a virtual audio device");
             tvOutBadge.Foreground = _selOutput.Score > 0 ? Accent : Warn;
         }
         if (_selInput is not null)
@@ -621,23 +621,11 @@ public partial class MainWindow : Window
         pillVdevText.Foreground = pillFg;
     }
 
-    /// <summary>Board item #1: the connect-page hint's action — open the
-    /// bundled driver folder so the user can re-run 一键安装.bat by hand
-    /// (the fix for "installed but no device ever appeared"). Falls back
-    /// to the app folder when the driver component was not installed.</summary>
-    private void OpenDriverFolder()
+    // Do not direct ordinary users to legacy, test-signed driver scripts.
+    private void OpenSoundSettings()
     {
-        string dir = Path.Combine(AppContext.BaseDirectory, "driver");
-        try
-        {
-            if (!Directory.Exists(dir))
-            {
-                AppendLog(Loc.Tr("[驱动] 未找到随附的驱动文件夹（驱动组件未安装），打开程序目录代替"));
-                dir = AppContext.BaseDirectory;
-            }
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(dir) { UseShellExecute = true });
-        }
-        catch (Exception ex) { AppendLog($"[驱动] 打开驱动文件夹失败：{ex.Message}"); }
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:sound") { UseShellExecute=true }); }
+        catch (Exception ex) { AppendLog($"[Audio] {ex.Message}"); }
     }
 
     private void StartAudioFromSelection()
@@ -1282,12 +1270,12 @@ public partial class MainWindow : Window
         bannerVdev.IsVisible = vdevHint != DeviceScoring.VdevHint.None;
         if (vdevHint == DeviceScoring.VdevHint.NoVirtual)
         {
-            tvVdevWarn.Text = Loc.Tr("未检测到虚拟音频设备：手机麦克风的声音正送到电脑的真实扬声器，其他软件用不了手机麦克风。打开驱动文件夹、重新运行一键安装.bat 装好虚拟音频驱动即可解决。");
+            tvVdevWarn.Text = Loc.T("当前输出不是已识别的虚拟麦克风通道。请检查所选输出，不要运行旧版测试驱动脚本。","The current output is not a recognized virtual microphone route. Check the selected output; do not run legacy test-driver scripts.");
             btnOpenDriverDir.IsVisible = true;
         }
         else if (vdevHint == DeviceScoring.VdevHint.CableFallback)
         {
-            tvVdevWarn.Text = Loc.Tr("手机麦克风正经 VB-CABLE 转发（备用方案）：其他软件要用手机麦克风，必须在麦克风列表里选 CABLE Output。");
+            tvVdevWarn.Text = Loc.T("已选择其他虚拟路由，请用录音软件验证实际输入。","An alternative route is selected. Verify the input with a recording test.");
             btnOpenDriverDir.IsVisible = false;
         }
 

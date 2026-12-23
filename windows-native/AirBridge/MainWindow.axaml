@@ -184,7 +184,7 @@
             <Border Name="bannerVdev" Background="{StaticResource WarnDim}" CornerRadius="9" Padding="12,8" IsVisible="False">
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Name="tvVdevWarn" Text="" FontSize="13" Foreground="{StaticResource Warn}" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                <Button Name="btnOpenDriverDir" Grid.Column="1" Classes="btn sm" Content="打开驱动文件夹" Margin="10,0,0,0" IsVisible="False"/>
+                <Button Name="btnOpenDriverDir" Grid.Column="1" Classes="btn sm" Content="打开声音设置" Margin="10,0,0,0" IsVisible="False"/>
               </Grid>
             </Border>
           </StackPanel>

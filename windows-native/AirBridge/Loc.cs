@@ -121,7 +121,7 @@ public static class Loc
         ["未检测到虚拟音频设备：请安装声桥 AirBridge 虚拟音频驱动组件，或安装 VB-CABLE 作为备用"] = "No virtual audio device detected: install the AirBridge virtual audio driver component, or VB-CABLE as a fallback",
         ["未安装"] = "Not installed",
         // ---- connect-page virtual-device hint (board item #1) ----
-        ["打开驱动文件夹"] = "Open driver folder",
+        ["打开声音设置"] = "Open Sound settings",
         ["未检测到虚拟音频设备：手机麦克风的声音正送到电脑的真实扬声器，其他软件用不了手机麦克风。打开驱动文件夹、重新运行一键安装.bat 装好虚拟音频驱动即可解决。"] = "No virtual audio device: the phone microphone is playing through the PC's real speakers and other apps cannot use it as a microphone. Open the driver folder and re-run the one-click driver setup to install the virtual audio driver.",
         ["手机麦克风正经 VB-CABLE 转发（备用方案）：其他软件要用手机麦克风，必须在麦克风列表里选 CABLE Output。"] = "The phone microphone is routed through VB-CABLE (fallback): for another app to use the phone as its microphone, it must select CABLE Output in its microphone list.",
         ["[驱动] 未找到随附的驱动文件夹（驱动组件未安装），打开程序目录代替"] = "[Driver] Bundled driver folder not found (driver component not installed) — opening the app folder instead",
