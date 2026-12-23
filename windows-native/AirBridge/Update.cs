@@ -24,6 +24,11 @@ public static class UpdateChecker
     public const string UpdateManifestUrl = "https://raw.githubusercontent.com/Qiguiqiang/listalk/main/update.json";
     public const string CurrentVersion = "2.3.2";
 
+    // Startup is delayed but controls must be touched on the UI dispatcher.
+    // The network request itself is awaited asynchronously; it does not block the window.
+    public static void ScheduleStartupCheck(Func<bool> enabled, Func<Task> check, TimeSpan delay) =>
+        DispatcherTimer.RunOnce(() => { if (enabled()) _ = check(); }, delay);
+
     public sealed record UpdateInfo(string Version, string Url, string Sha256, string Notes);
     public sealed record ManifestInfo(UpdateInfo? Windows, UpdateInfo? Android);
 

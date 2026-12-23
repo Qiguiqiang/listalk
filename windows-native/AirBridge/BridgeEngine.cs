@@ -53,6 +53,7 @@ public sealed class BridgeEngine
     public bool Connected { get; private set; }
     public bool Paused => Settings.Paused;
     public string PeerName { get; private set; } = "?";
+    public string PeerDeviceId { get; private set; } = "";
     public IPEndPoint? Peer { get; private set; }
     public int RateCode { get; private set; } = Protocol.Rate48k;
     public DateTime StartedAtUtc { get; private set; }
@@ -797,7 +798,7 @@ public sealed class BridgeEngine
             return;
         }
         lock (_winLock) { _pairWindows.Remove(phoneId); _connectWindows.Remove(phoneId); }
-        Peer = addr; Connected = true; _lastRxUtc = DateTime.UtcNow;
+        Peer = addr; PeerDeviceId = phoneId; Connected = true; _lastRxUtc = DateTime.UtcNow;
         PeerName = string.IsNullOrEmpty(phoneName) ? "?" : phoneName;
         // Phone-reported per-device speaker gain (see PhoneSpeakerVolume).
         if (info.TryGetValue("speakerVolume", out var svEl) && svEl.ValueKind == JsonValueKind.Number &&

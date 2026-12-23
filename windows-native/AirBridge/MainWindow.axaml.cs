@@ -158,10 +158,8 @@ public partial class MainWindow : Window
         // the user is only prompted when a newer version actually exists.
         if (_settings.AutoCheckUpdates)
         {
-            DispatcherTimer.RunOnce(() =>
-            {
-                if (!_reallyExit && _settings.AutoCheckUpdates) _ = CheckForUpdatesAsync(manual: false);
-            }, TimeSpan.FromSeconds(4));
+            UpdateChecker.ScheduleStartupCheck(() => !_reallyExit && _settings.AutoCheckUpdates,
+                () => CheckForUpdatesAsync(manual: false), TimeSpan.FromSeconds(4));
         }
     }
 
@@ -1333,7 +1331,7 @@ public partial class MainWindow : Window
         var sig = new System.Text.StringBuilder();
         foreach (var kv in _config.PairedPhones) sig.Append($"P{kv.Key}|{kv.Value.Name}|{kv.Value.LastSeen}|{kv.Value.LastIp}|");
         foreach (var d in nearby) sig.Append($"N{d.Key}|{d.Name}|{d.Ip}|{d.Online}|{d.Paired}|{string.Join("+", d.Transports)}|");
-        sig.Append(_engine.Connected ? _engine.PeerName : "-");
+        sig.Append(_engine.Connected ? _engine.PeerDeviceId : "-");
         sig.Append(ReconnectMode());
         if (sig.ToString() == _lastListSig) return;
         _lastListSig = sig.ToString();
@@ -1343,7 +1341,7 @@ public partial class MainWindow : Window
         foreach (var kv in _config.PairedPhones)
         {
             var live = nearby.FirstOrDefault(d => d.DeviceId == kv.Key);
-            bool isCurrent = _engine.Connected && live is not null && live.Name == _engine.PeerName;
+            bool isCurrent = DeviceRowInteraction.IsCurrent(_engine.Connected, _engine.PeerDeviceId, kv.Key);
             // v2.2.3 FB-6: fall back to the learned/stored IP when the phone
             // is not currently visible (e.g. on another subnet).
             string ip = live?.Ip ?? (string.IsNullOrEmpty(kv.Value.LastIp) ? "—" : kv.Value.LastIp);
@@ -1369,7 +1367,7 @@ public partial class MainWindow : Window
                 connect.Click += (_, _) => { _engine.TapConnectStored(id); AppendLog($"[发现] 已向 {nm} 的上次地址发起连接（60 秒内放行它的自动重连）"); };
                 action.Children.Add(connect);
             }
-            action.Children.Add(new TextBlock { Text = Loc.Tr("自动连接"), FontSize = 11.5, Foreground = Text3, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+            action.Children.Add(new TextBlock { Text = Loc.T("全局自动连接", "Auto-connect (all)"), FontSize = 11.5, Foreground = Text3, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
             var sw = new SwitchControl { Width = 38, Height = 22, Small = true, IsChecked = ReconnectMode() == "always", VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
             sw.CheckedChanged += (_, v) => SetReconnectMode(v ? "always" : "never", fromUi: true);
             action.Children.Add(sw);
@@ -1392,8 +1390,7 @@ public partial class MainWindow : Window
             pair.Click += (_, _) =>
             {
                 _engine.TapPair(dev);
-                pair.Content = Loc.Tr("已发起…");
-                pair.IsEnabled = false;
+                DeviceRowInteraction.ShowPairRequested(pair, TimeSpan.FromSeconds(3));
                 AppendLog($"[发现] 正在与 {dev.Name} 配对：请看手机上的确认屏，并核对验证码一致后在手机上确认");
             };
             nearbyList.Children.Add(BuildDeviceRow(
