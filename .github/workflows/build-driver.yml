@@ -1,16 +1,19 @@
-# Windows WDK compilation check only. No signing, install, release or binary upload.
-name: Check experimental audio driver compilation
+# Windows WDK compilation + INF validation only. No signing, install, release or binary upload.
+name: Check experimental audio driver and INF
 
 on:
   push:
     branches: [qa/experimental-devices]
+    paths:
+      - "driver/**"
+      - ".github/workflows/build-driver.yml"
   workflow_dispatch:
 permissions:
   contents: read
 
 jobs:
   build-driver:
-    name: Compile driver only (Release|x64)
+    name: Compile driver and verify packaged INF (Release|x64)
     # Pinned to windows-2022: that image ships Visual Studio 2022, which
     # is the official pairing for WDK 10.0.26100. windows-latest now
     # carries VS 2026, whose toolset the 26100 DriverKit build tasks do
@@ -25,6 +28,9 @@ jobs:
 
       - name: Set up MSBuild
         uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce
+        with:
+          vs-version: "[17.0,18.0)"
+          msbuild-architecture: x64
 
       # WDK version is pinned to 10.0.26100: the SDK build number must match
       # the WDK build number, and 26100 is the kit that pairs with the
@@ -118,10 +124,8 @@ jobs:
           }
           $tasks | ForEach-Object { Write-Host "Found: $($_.FullName)" }
 
-      - name: Build driver solution (Release|x64)
-        shell: pwsh
-        run: |
-          msbuild driver\src\SimpleAudioSample\SimpleAudioSample.sln `
-            /t:Rebuild /p:Configuration=Release /p:Platform=x64 /p:SignMode=Off `
-            /m /nologo /v:minimal
-          if ($LASTEXITCODE -ne 0) { throw "msbuild failed (exit $LASTEXITCODE)" }
+      - name: Verify gate rejects the previous false-green log
+        run: python -m unittest discover -s driver/ci -p "test_*.py" -v
+
+      - name: Compile and independently verify actual packaged INF (/w and /h)
+        run: python driver/ci/check_wdk.py

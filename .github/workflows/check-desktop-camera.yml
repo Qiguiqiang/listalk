@@ -2,6 +2,9 @@ name: Desktop camera (synthetic COM acceptance)
 on:
   push:
     branches: [qa/experimental-devices]
+    paths:
+      - "windows-native/DirectShowCamera/**"
+      - ".github/workflows/check-desktop-camera.yml"
   workflow_dispatch:
 permissions: {contents: read}
 jobs:
