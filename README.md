@@ -37,7 +37,7 @@ Connect, then switch on **Camera → PC** on the phone (or press **Open camera**
 
 ### Android and Windows
 
-1. For the 2.x pair, download the matching Android APK and Windows setup EXE from [Releases](https://github.com/Qiguiqiang/listalk/releases/latest). Android needs permission to install the APK and grant microphone access.
+1. For the 2.x pair, download the matching Android APK and Windows setup EXE from [Releases](https://github.com/Qiguiqiang/listalk/releases/tag/v2.3.2). Android needs permission to install the APK and grant microphone access.
 2. Install and start both applications. Put the phone and PC on the same trusted Wi-Fi network, or connect them through USB network tethering.
 3. On the phone, select **Pair a new PC**, choose the nearby PC or use its pairing QR/code, and confirm that the verification code matches on both screens.
 4. To send phone microphone audio to a meeting or recording application, select the appropriate virtual microphone on the PC. To listen to PC audio on the phone, select the corresponding PC capture source and the phone's desired output device.
@@ -108,7 +108,7 @@ The JVM harness needs Java and Kotlin. A source checkout does not contain the AP
 
 ## Project status and limitations
 
-The published release manifest currently lists **v2.3.2** for Android and Windows. Real-world latency, echo cancellation and audio routing vary by phone, headphones, operating system and network. The source targets low latency; it is not a guarantee of measured end-to-end latency. The latency badge measures round-trip network time, not complete audio-path latency.
+The current version is **3.1.0**; the 2.x update feed stays at **v2.3.2**. Real-world latency, echo cancellation and audio routing vary by phone, headphones, operating system and network. The source targets low latency; it is not a guarantee of measured end-to-end latency. The latency badge measures round-trip network time, not complete audio-path latency.
 
 - Pairing uses a local token/hash mechanism; the current UDP audio transport is not end-to-end encrypted. Use a trusted local network only.
 - Android audio focus/capture behaviour, device switching and Mesh roaming require device testing.
