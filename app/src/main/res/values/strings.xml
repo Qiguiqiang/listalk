@@ -104,7 +104,7 @@
     <string name="update_downloading_toast">Downloading update…</string>
     <string name="update_download_failed_card">Failed to download version %1$s. Please try again.</string>
     <string name="update_download_failed_toast">Download failed. Please try again.</string>
-    <string name="update_verify_failed">Update package failed verification (SHA-256 mismatch). Installation aborted.</string>
+    <string name="update_verify_failed">The update did not match the expected file, app identity or signer, so it was not installed.</string>
     <string name="update_downloaded_card">Version %1$s downloaded and verified. Opening the installer…</string>
     <string name="install_perm_title">Install permission needed</string>
     <string name="install_perm_msg">Allow LisTalk to install unknown apps in system settings, then come back and check for updates again.</string>
@@ -345,4 +345,5 @@
         <item quantity="one">%d PC connected</item>
         <item quantity="other">%d PCs connected</item>
     </plurals>
+    <string name="update_unpublished_v3">No version has been published here yet</string>
 </resources>

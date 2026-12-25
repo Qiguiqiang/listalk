@@ -11,7 +11,16 @@ BT="$SDK/build-tools/34.0.0"
 ANDROID_JAR="$SDK/platforms/android-34/android.jar"
 KOTLINC="${KOTLINC:-$HOME/tools/kotlinc/bin/kotlinc}"
 WORK="build-manual/work"
-VERSION=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' app/src/main/AndroidManifest.xml)
+CHANNEL="${LISTALK_ANDROID_CHANNEL:-legacy}"
+case "$CHANNEL" in legacy|v3) ;; *) echo "Unknown Android channel: $CHANNEL" >&2; exit 2;; esac
+MANIFEST=app/src/main/AndroidManifest.xml
+if [[ "$CHANNEL" == v3 ]]; then
+    WORK="build-manual/v3/work"
+    mkdir -p build-manual/v3
+    MANIFEST=build-manual/v3/AndroidManifest.xml
+    python3 release/android_v3_manifest.py > "$MANIFEST"
+fi
+VERSION=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' "$MANIFEST")
 if [[ -z "$VERSION" ]]; then echo "Missing android:versionName" >&2; exit 1; fi
 APK="LisTalk-Android-v${VERSION}.apk"
 
@@ -21,7 +30,7 @@ mkdir -p "$WORK/gen" "$WORK/dex"
 echo "== 1/5 资源编译与链接 =="
 "$BT/aapt2" compile --dir app/src/main/res -o "$WORK/res.zip"
 "$BT/aapt2" link -o "$WORK/base.apk" -I "$ANDROID_JAR" \
-    --manifest app/src/main/AndroidManifest.xml \
+    --manifest "$MANIFEST" --custom-package com.qi.phoneaudiobridge \
     --java "$WORK/gen" \
     --min-sdk-version 26 --target-sdk-version 34 \
     "$WORK/res.zip"
@@ -30,6 +39,7 @@ echo "== 2/5 Kotlin 编译 =="
 find app/src/main/java -name '*.kt' > "$WORK/sources.txt"
 "$KOTLINC" -cp "$ANDROID_JAR:app/libs/zxing-core-3.5.3.jar" -jvm-target 17 -no-reflect \
     -d "$WORK/app.jar" \
+    "app/src/$CHANNEL/ReleaseChannel.kt" \
     @"$WORK/sources.txt" \
     $(find "$WORK/gen" -name '*.java')
 
@@ -51,8 +61,9 @@ cp "$WORK/base.apk" "$WORK/unsigned.apk"
 (cd "$WORK/dex" && zip -q "../unsigned.apk" classes.dex)
 "$BT/zipalign" -f -p 4 "$WORK/unsigned.apk" "$WORK/aligned.apk"
 
-if [[ "${LISTALK_UNSIGNED_CANDIDATE:-0}" == 1 ]]; then
+if [[ "$CHANNEL" == v3 || "${LISTALK_UNSIGNED_CANDIDATE:-0}" == 1 ]]; then
     OUT="build-manual/Listalk-v${VERSION}-unsigned.apk"
+    if [[ "$CHANNEL" == v3 ]]; then OUT="build-manual/v3/LisTalk-Android-v${VERSION}-unsigned.apk"; fi
     cp "$WORK/aligned.apk" "$OUT"
     "$BT/zipalign" -c 4 "$OUT"
     echo "UNSIGNED CANDIDATE ONLY: $OUT"

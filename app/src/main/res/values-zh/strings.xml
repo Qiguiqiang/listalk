@@ -101,7 +101,7 @@
     <string name="update_downloading_toast">正在下载更新…</string>
     <string name="update_download_failed_card">下载新版本 %1$s 失败，请重试</string>
     <string name="update_download_failed_toast">下载失败，请重试</string>
-    <string name="update_verify_failed">更新包校验失败（SHA-256 不一致），已中止安装</string>
+    <string name="update_verify_failed">安装包和更新信息、本机应用或签名对不上，已停止安装</string>
     <string name="update_downloaded_card">新版本 %1$s 下载完成并校验通过，正在打开安装器…</string>
     <string name="install_perm_title">需要安装权限</string>
     <string name="install_perm_msg">请在系统设置里允许 LisTalk 安装未知应用，然后回来重新检查更新。</string>
@@ -341,4 +341,5 @@
     <plurals name="pcs_connected">
         <item quantity="other">已连接 %d 台电脑</item>
     </plurals>
+    <string name="update_unpublished_v3">这里还没有发布过版本</string>
 </resources>
