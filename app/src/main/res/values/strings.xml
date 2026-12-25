@@ -12,7 +12,7 @@
     <string name="action_switch_to_headset">Switch to headset</string>
     <string name="action_dismiss">Not now</string>
     <string name="hero_not_started">Not started yet</string>
-    <string name="hero_hint_first_run">Open LisTalk on your PC first, then tap “Start searching” below</string>
+    <string name="hero_hint_first_run">Open LisTalkCam on your PC first, then tap “Start searching” below</string>
     <string name="label_mic_to_pc">Microphone → PC</string>
     <string name="label_pc_to_speaker">PC → Speaker</string>
     <string name="stats_placeholder" formatted="false">Loss --% · Jitter -- ms · Buffer -- ms</string>
@@ -28,15 +28,15 @@
     <string name="label_echo_suppression">Echo suppression</string>
     <string name="speaker_card_desc">PC audio plays through the phone</string>
     <string name="speaker_state_playing">● Playing</string>
-    <string name="loop_guard_note">⚠ The PC sent your own voice back, so it was blocked. In LisTalk on the PC, choose another device under “PC → Speaker”</string>
+    <string name="loop_guard_note">⚠ The PC sent your own voice back, so it was blocked. In LisTalkCam on the PC, choose another device under “PC → Speaker”</string>
     <string name="label_playback_volume">Playback volume</string>
     <string name="action_start_search">Start searching</string>
     <string name="action_torch">🔦 Torch</string>
     <string name="scan_hint_aim">Point at the QR code on the PC screen</string>
-    <string name="scan_hint_pc">Open LisTalk on the PC and choose “Add phone” on the left to see the QR code</string>
+    <string name="scan_hint_pc">Open LisTalkCam on the PC and choose “Add phone” on the left to see the QR code</string>
     <string name="scan_to_code_link">No QR code? Enter a pairing code →</string>
     <string name="code_title">← Enter pairing code</string>
-    <string name="code_hint">Open LisTalk on the PC, choose “Add phone” on the left, and type the 6-digit code here (valid for 10 minutes)</string>
+    <string name="code_hint">Open LisTalkCam on the PC, choose “Add phone” on the left, and type the 6-digit code here (valid for 10 minutes)</string>
     <string name="code_auto_hint">The search starts by itself once all 6 digits are in</string>
     <string name="action_find_and_pair">Find &amp; pair</string>
     <string name="code_to_scan_link">Scanning is faster → Scan QR code</string>
@@ -61,14 +61,14 @@
     <string name="reconnect_never_label">Never auto-connect (just list it; I connect manually)</string>
     <string name="reconnect_note">Short dropouts (under 60 s) always resume by themselves. Each PC also has its own Auto-connect switch.</string>
     <string name="settings_background_title">Run in background</string>
-    <string name="settings_background_desc">On: stays connected with the screen off or another app open. Off: works only while LisTalk is open.</string>
+    <string name="settings_background_desc">On: stays connected with the screen off or another app open. Off: works only while LisTalkCam is open.</string>
     <string name="action_battery_guide">Turn off battery optimization</string>
     <string name="settings_echo_title">Echo suppression</string>
     <string name="settings_output_title">Audio output</string>
     <string name="settings_mic_title">Microphone</string>
     <string name="settings_mic_mode_label">Microphone mode (applies on next connection)</string>
-    <string name="mic_mode_comm_label">Call (the phone’s own echo removal plus LisTalk’s, for loudspeaker use)</string>
-    <string name="mic_mode_hd_label">HD (fullest sound, LisTalk’s echo removal only)</string>
+    <string name="mic_mode_comm_label">Call (the phone’s own echo removal plus LisTalkCam’s, for loudspeaker use)</string>
+    <string name="mic_mode_hd_label">HD (fullest sound, LisTalkCam’s echo removal only)</string>
     <string name="mic_mode_auto_label">Auto (Call on speaker, HD with a headset)</string>
     <string name="settings_mic_sens_label">Sensitivity</string>
     <string name="mic_sens_std_label">Standard</string>
@@ -80,7 +80,7 @@
     <string name="settings_network_title">Other subnets</string>
     <string name="settings_extra_subnets_desc">Usually left empty. If the PC is on another subnet or reached through a VPN or mesh (OpenVPN, WireGuard, Tailscale), enter its subnet or its address there; separate several with commas.</string>
     <string name="extra_subnets_hint">e.g. 192.168.88.0/24, 100.101.2.3</string>
-    <string name="extra_subnets_saved_toast">Saved. LisTalk will look there too</string>
+    <string name="extra_subnets_saved_toast">Saved. LisTalkCam will look there too</string>
     <string name="settings_notifications_title">Event notifications</string>
     <string name="settings_notifications_desc">When a PC connects by itself, or comes back and asks. The permanent “running” notification is required by Android and not affected.</string>
     <string name="settings_update_title">App updates</string>
@@ -88,7 +88,7 @@
     <string name="action_check_update">Check for updates</string>
     <string name="discover_title">← Nearby PCs</string>
     <string name="discover_searching">Looking for nearby PCs…</string>
-    <string name="discover_empty">No PC found yet. Check that LisTalk is open on the PC and that both are on the same Wi-Fi</string>
+    <string name="discover_empty">No PC found yet. Check that LisTalkCam is open on the PC and that both are on the same Wi-Fi</string>
     <string name="update_current_version">Current version %1$s</string>
     <string name="update_checking">Checking for updates… (current version %1$s)</string>
     <string name="update_manifest_invalid">the server sent something unexpected. Try again later</string>
@@ -107,7 +107,7 @@
     <string name="update_verify_failed">The update did not match the expected file, app identity or signer, so it was not installed.</string>
     <string name="update_downloaded_card">Version %1$s downloaded and verified. Opening the installer…</string>
     <string name="install_perm_title">Install permission needed</string>
-    <string name="install_perm_msg">Allow LisTalk to install unknown apps in system settings, then come back and check for updates again.</string>
+    <string name="install_perm_msg">Allow LisTalkCam to install unknown apps in system settings, then come back and check for updates again.</string>
     <string name="action_go_settings">Open settings</string>
     <string name="installer_failed_toast">Couldn’t open the system installer: %1$s</string>
     <string name="update_summary_failed">Failed: %1$s</string>
@@ -116,12 +116,12 @@
     <string name="update_error_network">the update server cannot be reached. Try again later</string>
     <string name="manual_ip_hint">PC IP, e.g. 192.168.1.20</string>
     <string name="manual_ip_title">Enter PC IP manually</string>
-    <string name="manual_ip_msg">This is the last-resort option — for standard pairing, use the nearby list under “Pair new PC”.</string>
+    <string name="manual_ip_msg">For a PC that does not show up in the list, for example one reached through a VPN or mesh. Its address is shown in LisTalkCam on the PC.</string>
     <string name="manual_ip_empty_toast">Enter the PC’s IP first</string>
-    <string name="mic_perm_toast">LisTalk needs the microphone to start. Allow it in the system settings</string>
+    <string name="mic_perm_toast">LisTalkCam needs the microphone to start. Allow it in the system settings</string>
     <string name="scan_need_camera_perm_short">Camera permission is needed to scan — or use “Enter pairing code” below</string>
     <string name="scan_need_camera_perm_long">Camera permission is needed to scan — grant it and retry, or use “Enter pairing code” below</string>
-    <string name="scan_not_soundrelay_qr">This isn’t a LisTalk pairing QR code</string>
+    <string name="scan_not_soundrelay_qr">This isn’t a LisTalkCam pairing QR code</string>
     <string name="code_searching">Looking for this PC…</string>
     <string name="already_paired_banner">This PC is already paired</string>
     <string name="code_invalid_error">Pairing code not found or expired. Check it and try again.</string>
@@ -137,7 +137,7 @@
     <string name="action_got_it">Got it</string>
     <string name="reconnect_banner">Connection lost. Reconnecting… (attempt %1$d) · Streaming resumes automatically when the network recovers</string>
     <string name="hero_live_eyebrow">● Connected</string>
-    <string name="hero_paused_title">LisTalk paused</string>
+    <string name="hero_paused_title">LisTalkCam paused</string>
     <string name="hero_paused_sub">Tap “Resume” below, or Resume in the notification</string>
     <string name="state_paused">Paused</string>
     <string name="status_searching_pc">Looking for your PCs…</string>
@@ -211,15 +211,15 @@
     <string name="last_seen_never">Never connected</string>
     <string name="last_seen_today">Today %1$s</string>
     <string name="last_seen_yesterday">Yesterday %1$s</string>
-    <string name="battery_ok">Battery optimization is off, so the system will not stop LisTalk in the background ✓</string>
-    <string name="battery_warn">Battery optimization is on, so the system may stop LisTalk in the background. Better turn it off</string>
+    <string name="battery_ok">Battery optimization is off, so the system will not stop LisTalkCam in the background ✓</string>
+    <string name="battery_warn">Battery optimization is on, so the system may stop LisTalkCam in the background. Better turn it off</string>
     <string name="output_state_format">Current output: %1$s</string>
     <string name="input_state_format">Current input: %1$s</string>
     <string name="output_auto_label">Auto (follow system: headset if present, otherwise speaker)</string>
     <string name="input_auto_label">Auto (follow system)</string>
     <string name="input_device_mic_suffix">%1$s microphone</string>
-    <string name="bg_on_toast">Background mode on: LisTalk keeps working after you close the app</string>
-    <string name="bg_off_toast">Foreground-only mode: LisTalk stops when you close the app</string>
+    <string name="bg_on_toast">Background mode on: LisTalkCam keeps working after you close the app</string>
+    <string name="bg_off_toast">Foreground-only mode: LisTalkCam stops when you close the app</string>
     <string name="mic_mode_effective_toast">Microphone mode takes effect on the next connection</string>
     <string name="nearby_paired_suffix">" · Paired"</string>
     <string name="engine_status_not_started">Not started</string>
@@ -227,9 +227,9 @@
     <string name="engine_status_network_changed">Network changed. Reconnecting…</string>
     <string name="engine_status_stopped">Stopped</string>
     <string name="engine_status_disconnected_reconnecting">Connection to %1$s lost. Reconnecting…</string>
-    <string name="engine_status_isolated">“%1$s” is visible but does not answer. Most likely its firewall blocks LisTalk, or the router isolates devices, as guest networks do</string>
+    <string name="engine_status_isolated">“%1$s” is visible but does not answer. Most likely its firewall blocks LisTalkCam, or the router isolates devices, as guest networks do</string>
     <string name="engine_status_wrong_network">This phone is neither on Wi-Fi nor in a VPN with the PC, so it cannot find it</string>
-    <string name="engine_status_send_no_receive">No PC has answered so far. Check that LisTalk is open on the PC and that both are on the same Wi-Fi, not a guest network</string>
+    <string name="engine_status_send_no_receive">No PC has answered so far. Check that LisTalkCam is open on the PC and that both are on the same Wi-Fi, not a guest network</string>
     <string name="engine_status_auto_paused">Several attempts failed, so auto-connect is paused. Tap the PC to try again</string>
     <string name="engine_status_reconnecting">Reconnecting…</string>
     <string name="engine_status_connecting">Connecting to PC…</string>
@@ -260,9 +260,9 @@
     <string name="playout_diag_format">Output %1$s · Track %2$s · Played %3$d frames · Write errors %4$d · Rebuilds %5$d · Route re-pins %6$d · Call volume %7$d/%8$d</string>
     <string name="track_state_playing">Playing</string>
     <string name="track_state_unknown">Unknown</string>
-    <string name="notif_channel_name">LisTalk</string>
-    <string name="notif_title_paused">LisTalk paused</string>
-    <string name="notif_title_running">LisTalk running</string>
+    <string name="notif_channel_name">LisTalkCam</string>
+    <string name="notif_title_paused">LisTalkCam paused</string>
+    <string name="notif_title_running">LisTalkCam running</string>
     <string name="notif_text_paused">Paused — tap Resume to restore auto-connect</string>
     <string name="notif_text_running">Phone mic → PC · PC audio → Phone</string>
     <string name="notif_text_call_paused">In a call — microphone sending paused</string>
@@ -300,7 +300,7 @@
     <string name="connection_log_copied">Connection log copied (includes LAN addresses)</string>
     <string name="btn_stop_service">Stop searching</string>
     <string name="bridge_start_failed">Could not start the service: %1$s</string>
-    <string name="app_name">LisTalk</string>
+    <string name="app_name">LisTalkCam</string>
     <string name="hero_searching_eyebrow">SEARCHING</string>
     <string name="conn_details">Connection details</string>
     <string name="discover_found">Tap Pair, then confirm on that PC</string>
@@ -316,7 +316,7 @@
     <string name="accent_phone">Follow phone</string>
     <string name="accent_phone_note">Follows this phone, and changes with its wallpaper or theme</string>
     <string name="accent_own">Custom colour</string>
-    <string name="accent_own_hint">Drag to pick a colour, or type its code, such as the one used on the PC. LisTalk makes it lighter or darker where needed so that text stays readable.</string>
+    <string name="accent_own_hint">Drag to pick a colour, or type its code, such as the one used on the PC. LisTalkCam makes it lighter or darker where needed so that text stays readable.</string>
     <string name="accent_sample">Like this</string>
     <string name="hero_asking_eyebrow">WAITING FOR THE PC</string>
     <string name="hero_asking">Now confirm on the PC</string>
@@ -327,14 +327,14 @@
     <string name="pc_declined">Turned down on “%1$s”</string>
     <string name="pc_manual">“%1$s” only connects from its own side. Click Connect there</string>
     <string name="pc_not_confirmed">Nobody confirmed on “%1$s”. Try again</string>
-    <string name="pc_no_answer">“%1$s” did not answer. Check that LisTalk is open there and that both are on the same Wi-Fi</string>
+    <string name="pc_no_answer">“%1$s” did not answer. Check that LisTalkCam is open there and that both are on the same Wi-Fi</string>
     <string name="echo_on">On. The other side will not hear itself</string>
     <string name="echo_working">Removing the phone’s own sound right now, %1$d dB quieter</string>
     <string name="echo_on_headset">On. With a headset there is hardly any echo anyway</string>
     <string name="nearby_no_network">Close by, but not on the same network</string>
     <!-- in the order of Skin.PRESETS -->
     <string-array name="accent_names">
-        <item>LisTalk green</item>
+        <item>LisTalkCam green</item>
         <item>Sky blue</item>
         <item>Blue</item>
         <item>Violet</item>

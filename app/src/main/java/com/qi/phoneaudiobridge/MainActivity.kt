@@ -218,6 +218,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppLocale.remind(this)
         AudioEngine.attachContext(applicationContext)
         usingService = BridgeService.isRunning
         setContentView(R.layout.activity_main)
@@ -308,6 +309,16 @@ class MainActivity : Activity() {
             v.translationX = 0f
         }
         syncBackCallbackRegistration()
+    }
+
+    /** Cards and banners come and go softly, and what is below them glides instead of jumping. */
+    private fun easeLayout(group: ViewGroup) {
+        group.layoutTransition = android.animation.LayoutTransition().apply {
+            setDuration(200)
+            setStartDelay(android.animation.LayoutTransition.APPEARING, 60)
+            setStartDelay(android.animation.LayoutTransition.CHANGE_DISAPPEARING, 0)
+            setAnimateParentHierarchy(false)
+        }
     }
 
     /** The digits are the only thing to do on the code page, so the keyboard comes with it. */
@@ -711,6 +722,7 @@ class MainActivity : Activity() {
         btnStop = findViewById(R.id.btnStop)
         btnStats = findViewById(R.id.btnStats)
         cardCamera = findViewById(R.id.cardCamera)
+        easeLayout(findViewById<ViewGroup>(R.id.homeScroll).getChildAt(0) as ViewGroup); easeLayout(cardCamera as ViewGroup)
         swCamera = findViewById(R.id.swCamera)
         tvCameraState = findViewById(R.id.tvCameraState)
         cameraLive = findViewById(R.id.cameraLive)
@@ -852,7 +864,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.manual_ip_title))
             .setMessage(getString(R.string.manual_ip_msg))
-            .setView(et)
+            .setView(android.widget.FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(et) })
             .setPositiveButton(getString(R.string.action_connect)) { _, _ ->
                 val ip = et.text.toString().trim()
                 if (ip.isEmpty()) {
@@ -2590,7 +2602,7 @@ class MainActivity : Activity() {
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(android.R.string.copy) { _, _ ->
                     val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                    cm.setPrimaryClip(android.content.ClipData.newPlainText("LisTalk", report))
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("LisTalkCam", report))
                     Toast.makeText(this, R.string.connection_log_copied, Toast.LENGTH_SHORT).show()
                 }.open()
         }

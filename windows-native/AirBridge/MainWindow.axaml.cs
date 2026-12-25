@@ -93,7 +93,7 @@ public partial class MainWindow : Window
 
         InitializeComponent();
         StartupLog.Stage("MainWindow: XAML loaded");
-        Title = Loc.T("听说 LisTalk", "LisTalk");
+        Title = Loc.T("听说看 LisTalkCam", "LisTalkCam");
         try { Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://AirBridge/airbridge.ico"))); } catch { }
 
         _engine.Log += msg => Dispatcher.UIThread.Post(() => AppendLog(msg));
@@ -128,7 +128,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             StartupLog.Error("BridgeEngine.Start", ex);
-            AppendLog($"[服务] LisTalk 服务启动失败：{ex.Message}（启动日志：{StartupLog.FilePath}）");
+            AppendLog($"[服务] 听说看服务启动失败：{ex.Message}（启动日志：{StartupLog.FilePath}）");
         }
         // FB-2 hardening, same rule as the engine start above (B-13):
         // mDNS/BLE are optional discovery transports — a start failure
@@ -215,6 +215,7 @@ public partial class MainWindow : Window
 
     private void ShowPage(Page p)
     {
+        bool turned = _page != p && IsVisible;
         _page = p;
         pageDevice.IsVisible = p == Page.Device;
         pageDiscover.IsVisible = p == Page.Discover;
@@ -227,6 +228,7 @@ public partial class MainWindow : Window
         SetNav(navUpdate, navUpdateBar, false);
         SetNav(navAbout, navAboutBar, p == Page.About);
         if (p == Page.Discover) { _discoverShownAt = DateTime.UtcNow; _lastListSig = ""; }
+        if (turned) Motion.Enter(p switch { Page.Discover => pageDiscover, Page.Settings => pageSettings, Page.About => pageAbout, _ => pageDevice });
     }
 
     private static void SetNav(Button btn, Border bar, bool on)
@@ -437,10 +439,10 @@ public partial class MainWindow : Window
     private void SetLocalIdentityTexts()
     {
         tbAboutVer.Text = Loc.F("版本 v{0} · Windows 版", "Version v{0} · Windows", UpdateChecker.CurrentVersion);
-        tbSetFoot.Text = Loc.F("听说 LisTalk v{0} · 设置保存在本机，不上传任何数据", "LisTalk v{0} · Settings are stored locally — nothing is uploaded", UpdateChecker.CurrentVersion);
+        tbSetFoot.Text = Loc.F("听说看 LisTalkCam v{0} · 设置保存在本机，不上传任何数据", "LisTalkCam v{0} · Settings are stored locally — nothing is uploaded", UpdateChecker.CurrentVersion);
         if (Protocol.IsPortablePreview)
         {
-            Title = Loc.T("LisTalk 3.0.0 · 便携预览", "LisTalk 3.0.0 · Portable Preview");
+            Title = Loc.F("听说看 LisTalkCam {0} · 便携版", "LisTalkCam {0} · Portable", UpdateChecker.CurrentVersion);
             tbAboutVer.Text = Title;
             tbSetFoot.Text = Loc.T("独立预览配置 · 与已安装版分开保存", "Separate preview profile · installed settings are not used");
             tvUpdDesc.Text = tvUpdateStatus.Text = Loc.T("此便携预览版不检查更新、不启动安装器。", "This portable preview does not check for updates or launch an installer.");
@@ -477,7 +479,7 @@ public partial class MainWindow : Window
     private void ApplyLanguageToUi()
     {
         Loc.ApplyTo(this);
-        Title = Loc.T("听说 LisTalk", "LisTalk");
+        Title = Loc.T("听说看 LisTalkCam", "LisTalkCam");
         foreach (var render in _liveTexts.Values.ToList()) render();
         segReconnect.SetItems(new[] { Loc.Tr("每次询问"), Loc.Tr("总是自动连接"), Loc.Tr("从不自动") }, ReconnectModeIndex());
         segRate.SetItems(new[] { Loc.Tr("自适应"), Loc.Tr("锁定 48 kHz"), Loc.Tr("锁定 24 kHz"), Loc.Tr("锁定 16 kHz") },
@@ -487,7 +489,7 @@ public partial class MainWindow : Window
         accentPicker.Show(_settings.AccentColor);
         if (_trayOpen is not null) _trayOpen.Header = Loc.Tr("打开主窗口");
         if (_traySettings is not null) _traySettings.Header = Loc.Tr("设置…");
-        if (_trayExit is not null) _trayExit.Header = Loc.Tr("退出 LisTalk");
+        if (_trayExit is not null) _trayExit.Header = Loc.Tr("退出听说看");
         if (_trayMic is not null) _trayMic.Header = Loc.Tr("麦克风 → 电脑");
         if (_traySpk is not null) _traySpk.Header = Loc.Tr("电脑 → 扬声器");
         if (_trayCam is not null) _trayCam.Header = Loc.Tr("手机摄像头 → 电脑");
@@ -571,7 +573,7 @@ public partial class MainWindow : Window
 
     private static bool IsVirtual(AudioDeviceInfo d) => AudioRoutePolicy.Detect(new[] { d }) != AudioRoutePolicy.Inventory.None;
     private static string DeviceTag(AudioDeviceInfo d) =>
-        d.Score >= 110 ? Loc.Tr("LisTalk 设备") : IsVirtual(d) ? Loc.T("虚拟声卡", "Virtual device") : "";
+        d.Score >= 110 ? Loc.Tr("听说看设备") : IsVirtual(d) ? Loc.T("虚拟声卡", "Virtual device") : "";
 
     private static void SetPickerTag(Border tag, TextBlock text, AudioDeviceInfo d, bool sky)
     {
@@ -660,7 +662,7 @@ public partial class MainWindow : Window
         IBrush pillBg, pillFg;
         if (inventory == AudioRoutePolicy.Inventory.Branded)
         {
-            desc = Loc.T("已检测到 LisTalk 虚拟声卡，其他软件可以把手机当麦克风用", "The LisTalk virtual device is installed, so other apps can use the phone as a microphone");
+            desc = Loc.T("已检测到听说看虚拟声卡，其他软件可以把手机当麦克风用", "The LisTalkCam virtual device is installed, so other apps can use the phone as a microphone");
             pill = Loc.T("已检测到", "Detected"); pillBg = AccentDim; pillFg = Accent;
         }
         else if (inventory == AudioRoutePolicy.Inventory.ThirdParty)
@@ -730,13 +732,13 @@ public partial class MainWindow : Window
                 return;
             }
             StartAudioFromSelection();
-            AppendLog("[服务] LisTalk 服务已启动");
+            AppendLog("[服务] 听说看服务已启动");
         }
         else if (!run && _engine.Running)
         {
             _engine.Stop();
             _audio.Stop();
-            AppendLog("[服务] LisTalk 服务已停止（已通知手机断开）");
+            AppendLog("[服务] 听说看服务已停止（已通知手机断开）");
         }
         Poll();
     }
@@ -1006,7 +1008,7 @@ public partial class MainWindow : Window
     // ---------------- tray / background ----------------
     private void SetupTray()
     {
-        _trayStatus = new NativeMenuItem(Loc.Tr("听说 LisTalk · 未连接")) { IsEnabled = false };
+        _trayStatus = new NativeMenuItem(Loc.Tr("听说看 LisTalkCam · 未连接")) { IsEnabled = false };
         var open = new NativeMenuItem(Loc.Tr("打开主窗口"));
         _trayOpen = open;
         open.Click += (_, _) => ShowFromTray();
@@ -1027,7 +1029,7 @@ public partial class MainWindow : Window
         var settings = new NativeMenuItem(Loc.Tr("设置…"));
         _traySettings = settings;
         settings.Click += (_, _) => { ShowFromTray(); ShowPage(Page.Settings); };
-        var exit = new NativeMenuItem(Loc.Tr("退出 LisTalk"));
+        var exit = new NativeMenuItem(Loc.Tr("退出听说看"));
         _trayExit = exit;
         exit.Click += (_, _) => RequestExit();
         var menu = new NativeMenu();
@@ -1044,7 +1046,7 @@ public partial class MainWindow : Window
         menu.Items.Add(settings);
         menu.Items.Add(new NativeMenuItemSeparator());
         menu.Items.Add(exit);
-        _tray = new TrayIcon { ToolTipText = Loc.T("听说 LisTalk", "LisTalk"), Menu = menu };
+        _tray = new TrayIcon { ToolTipText = Loc.T("听说看 LisTalkCam", "LisTalkCam"), Menu = menu };
         try { _tray.Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://AirBridge/airbridge.ico"))); } catch { }
         _tray.Clicked += (_, _) => ShowFromTray();
         TrayIcon.SetIcons(Application.Current!, new TrayIcons { _tray });
@@ -1139,7 +1141,7 @@ public partial class MainWindow : Window
             status = c.Rotation % 180 == 0 ? $"{c.Width}×{c.Height} · {_engine.CameraFps} fps" : $"{c.Height}×{c.Width} · {_engine.CameraFps} fps";
         else if (status.Length == 0)
             status = !_engine.Connected ? Loc.T("连上手机后，可以把它当这台电脑的摄像头用", "Once a phone is connected, it can be this PC's camera")
-                : !able ? Loc.T("手机上的 LisTalk 版本较旧，更新后才能使用摄像头", "Update LisTalk on the phone to use its camera")
+                : !able ? Loc.T("手机上的听说看版本较旧，更新后才能使用摄像头", "Update LisTalkCam on the phone to use its camera")
                 : Loc.T("把手机当这台电脑的摄像头用，打开时需要在手机上点「允许」", "Use the phone as this PC's camera. The phone asks before it opens");
         camStatus.Text = status;
         camBody.IsVisible = on;
@@ -1151,7 +1153,7 @@ public partial class MainWindow : Window
         camHowTo.Text = !DesktopCamera.Available ? Loc.T("这个版本不带虚拟摄像头，画面只能在这里看。", "This build has no virtual camera, so the picture is only shown here.")
             : !cam.Enabled ? Loc.T("「给其他软件当摄像头用」已关闭，画面只在这里显示。可以在「设置」里打开。", "“Use as a camera in other apps” is off, so the picture is only shown here. Turn it on in Settings.")
             : cam.Error is { } error ? Loc.F("其他软件暂时用不了这个画面：{0}", "Other apps cannot use the picture right now: {0}", error)
-            : Loc.T("在那个软件的摄像头列表里选「LisTalk Camera」。列表里没有的话，把那个软件关掉重开。", "Choose “LisTalk Camera” in that app's camera list. If it is not there, close and reopen the app.");
+            : Loc.T("在那个软件的摄像头列表里选「LisTalkCam」。列表里没有的话，把那个软件关掉重开。", "Choose “LisTalkCam” in that app's camera list. If it is not there, close and reopen the app.");
         if (_trayCam is not null) { _trayCam.IsChecked = on; _trayCam.IsEnabled = on || able; }
     }
 
@@ -1204,7 +1206,7 @@ public partial class MainWindow : Window
             try
             {
                 var gen = new QRCodeGenerator();
-                var data = gen.CreateQrCode(payload, QRCodeGenerator.ECCLevel.M);
+                var data = gen.CreateQrCode(payload, QRCodeGenerator.ECCLevel.L);
                 var png = new PngByteQRCode(data).GetGraphic(8);
                 imgQr.Source = new Bitmap(new MemoryStream(png));
             }
@@ -1221,7 +1223,7 @@ public partial class MainWindow : Window
             tvVerifyCode.Text = _engine.LastVerifyCode;
             tvVerify.Text = Loc.F("{0} 上显示的也是这个码的话，在手机上点确认。不一样就点取消", "If {0} shows the same code, confirm on the phone. If not, cancel there", _engine.LastPairPhone);
         }
-        else tvVerify.Text = Loc.T("现在到手机上的 LisTalk 里点「配对」，再核对两边显示的验证码", "Now tap Pair in LisTalk on the phone, then compare the codes on both screens");
+        else tvVerify.Text = Loc.T("现在到手机上的听说看里点「配对」，再核对两边显示的验证码", "Now tap Pair in LisTalkCam on the phone, then compare the codes on both screens");
 
         double dt = Math.Max(0.1, (now - _lastPollUtc).TotalSeconds);
         _lastPollUtc = now;
@@ -1231,7 +1233,7 @@ public partial class MainWindow : Window
             // Another phone took over: its time, volume and latency start afresh.
             if (_engine.PeerDeviceId != _peerId) { _peerId = _engine.PeerDeviceId; _wasConnected = _volSynced = false; _rttHistory.Clear(); }
             if (!_wasConnected) _connectedSinceUtc = now;
-            if (_tray is not null && _settings.Notifications) _tray.ToolTipText = Loc.F("听说 LisTalk · 已连接 {0}", "LisTalk · Connected to {0}", _engine.PeerName);
+            if (_tray is not null && _settings.Notifications) _tray.ToolTipText = Loc.F("听说看 LisTalkCam · 已连接 {0}", "LisTalkCam · Connected to {0}", _engine.PeerName);
             _wasConnected = true;
             _everConnected = true;
             _disconnectedAtUtc = null;
@@ -1270,7 +1272,7 @@ public partial class MainWindow : Window
             heroEyebrow.Foreground = _settings.Paused ? Warn : Accent;
             heroName.Text = _engine.PeerName;
             heroSub.Text = $"{_engine.Peer?.Address} · {Protocol.RateHz(_engine.RateCode) / 1000} kHz" +
-                (_engine.PhoneAppVersion.Length > 0 ? Loc.F(" · LisTalk App v{0}", " · LisTalk App v{0}", _engine.PhoneAppVersion) : "");
+                (_engine.PhoneAppVersion.Length > 0 ? Loc.F(" · LisTalkCam App v{0}", " · LisTalkCam App v{0}", _engine.PhoneAppVersion) : "");
             tbChipRate.Text = $"{Protocol.RateHz(_engine.RateCode) / 1000} kHz";
             if (s.RttMs >= 0)
             {
@@ -1341,7 +1343,7 @@ public partial class MainWindow : Window
             sideConnTitle.Text = Loc.F("重连中 · {0}", "Reconnecting · {0}", _lastPeerName);
             sideConnSub.Text = Loc.Tr("连接中断，正在重连…");
             chipMismatch.IsVisible = false;
-            if (_tray is not null && _settings.Notifications) _tray.ToolTipText = Loc.Tr("听说 LisTalk · 重连中");
+            if (_tray is not null && _settings.Notifications) _tray.ToolTipText = Loc.Tr("听说看 LisTalkCam · 重连中");
         }
         else
         {
@@ -1352,14 +1354,14 @@ public partial class MainWindow : Window
             devStatusWord.Foreground = Text1B;
             devPulse.IsActive = false;
             sidePulse.IsActive = false;
-            devStatusInfo1.Text = _engine.Running ? Loc.Tr("等待手机打开 LisTalk") : Loc.Tr("服务已停止");
+            devStatusInfo1.Text = _engine.Running ? Loc.Tr("等待手机打开听说看") : Loc.Tr("服务已停止");
             devStatusInfo2.Text = Loc.F("本机 IP {0}", "This PC IP {0}", BridgeEngine.LocalIp());
             hero.IsVisible = false;
             heroEmpty.IsVisible = true;
             heroEmptyTitle.Text = _engine.Running ? Loc.Tr("等待手机连接") : Loc.Tr("服务已停止");
             heroEmptyDesc.Text = _engine.Running
-                ? Loc.F("在手机上打开 LisTalk 即可自动找到这台电脑 · 本机 IP：{0}", "Open LisTalk on your phone and it will find this PC automatically · This PC IP: {0}", BridgeEngine.LocalIp())
-                : Loc.Tr("LisTalk 服务已停止，手机无法发现这台电脑");
+                ? Loc.F("在手机上打开听说看即可自动找到这台电脑 · 本机 IP：{0}", "Open LisTalkCam on your phone and it will find this PC automatically · This PC IP: {0}", BridgeEngine.LocalIp())
+                : Loc.Tr("听说看服务已停止，手机无法发现这台电脑");
             btnStartService.IsVisible = !_engine.Running;
             btnGotoDiscover.IsVisible = _engine.Running;
             // A phone of ours is right here but not connected: offer that first.
@@ -1371,7 +1373,7 @@ public partial class MainWindow : Window
                 btnReconnect.Tag = here;
                 if (btnReconnect.IsEnabled) btnReconnect.Content = Loc.F("连接 {0}", "Connect {0}", here.Name);
                 heroEmptyTitle.Text = Loc.F("{0} 在附近，还没有连接", "{0} is nearby, not connected", here.Name);
-                heroEmptyDesc.Text = Loc.T("点「连接」，或在手机的 LisTalk 里点这台电脑。手机上可能会先问一下", "Press Connect, or tap this PC in LisTalk on the phone. The phone may ask first");
+                heroEmptyDesc.Text = Loc.T("点「连接」，或在手机的听说看里点这台电脑。手机上可能会先问一下", "Press Connect, or tap this PC in LisTalkCam on the phone. The phone may ask first");
             }
             statLoss.Text = "--"; statJitter.Text = "--"; statBuffer.Text = "--";
             statUp.Text = "--"; statDown.Text = "--";
@@ -1379,7 +1381,7 @@ public partial class MainWindow : Window
             sideConnTitle.Text = Loc.Tr("未连接");
             sideConnSub.Text = _engine.Running ? Loc.Tr("等待手机连接") : Loc.Tr("服务未启动");
             chipMismatch.IsVisible = false;
-            if (_tray is not null && _settings.Notifications) _tray.ToolTipText = Loc.Tr("听说 LisTalk · 等待手机连接");
+            if (_tray is not null && _settings.Notifications) _tray.ToolTipText = Loc.Tr("听说看 LisTalkCam · 等待手机连接");
         }
         _lastRx = s.Rx; _lastTx = s.Tx;
 
@@ -1406,7 +1408,7 @@ public partial class MainWindow : Window
             bool phoneNewer = Version.TryParse(_engine.PhoneAppVersion, out var pv) && pv > Version.Parse(Protocol.AppVersion);
             tvVersionWarn.Text = Loc.F("手机上是 v{0}，这台电脑上是 v{1}。{2}", "The phone has v{0}, this PC has v{1}. {2}",
                 _engine.PhoneAppVersion.Length > 0 ? _engine.PhoneAppVersion : Loc.Tr("未知"), Protocol.AppVersion,
-                phoneNewer ? Loc.T("请更新电脑上的 LisTalk", "Please update LisTalk on this PC") : Loc.T("请更新手机上的 LisTalk", "Please update LisTalk on the phone"));
+                phoneNewer ? Loc.T("请更新电脑上的听说看", "Please update LisTalkCam on this PC") : Loc.T("请更新手机上的听说看", "Please update LisTalkCam on the phone"));
             btnVersionUpdate.IsVisible = phoneNewer;
             pillVersions.Background = WarnDim;
             pillVersionsText.Text = Loc.F("手机 v{0} · 电脑 v{1}", "Phone v{0} · PC v{1}", _engine.PhoneAppVersion.Length > 0 ? _engine.PhoneAppVersion : "?", Protocol.AppVersion);
@@ -1424,9 +1426,9 @@ public partial class MainWindow : Window
             // the sidebar — 传输中 only while actually streaming.
             _trayStatus.Header = _engine.Connected
                 ? _settings.Paused
-                    ? Loc.F("听说 LisTalk · 已暂停 · {0}", "LisTalk · Paused · {0}", _engine.PeerName)
-                    : Loc.F("听说 LisTalk · 传输中 · {0} · {1} ms", "LisTalk · Streaming · {0} · {1} ms", _engine.PeerName, s.RttMs.ToString("F0"))
-                : Loc.Tr("听说 LisTalk · 未连接");
+                    ? Loc.F("听说看 LisTalkCam · 已暂停 · {0}", "LisTalkCam · Paused · {0}", _engine.PeerName)
+                    : Loc.F("听说看 LisTalkCam · 传输中 · {0} · {1} ms", "LisTalkCam · Streaming · {0} · {1} ms", _engine.PeerName, s.RttMs.ToString("F0"))
+                : Loc.Tr("听说看 LisTalkCam · 未连接");
         if (_trayDisc is not null)
         {
             _trayDisc.Header = _engine.Connected ? Loc.F("断开 {0}", "Disconnect {0}", _engine.PeerName) : Loc.Tr("断开");
@@ -1442,7 +1444,7 @@ public partial class MainWindow : Window
                 _engine.Running ? Loc.Tr("已运行") : Loc.Tr("未运行"), _mdns.Status, _ble.Status)
             + "\n" + _engine.DiscoveryHealthText;
         btnRepairFirewall.IsVisible = !Protocol.IsPortablePreview && _engine.Firewall.CurrentState != FirewallGuard.State.Ok;
-        tbScanInfo.Text = Loc.F("在手机上打开 LisTalk，它就会出现在下面 · 已找 {0} 秒", "Open LisTalk on the phone and it appears below · {0} s so far", (int)(now - _discoverShownAt).TotalSeconds);
+        tbScanInfo.Text = Loc.F("在手机上打开听说看，它就会出现在下面 · 已找 {0} 秒", "Open LisTalkCam on the phone and it appears below · {0} s so far", (int)(now - _discoverShownAt).TotalSeconds);
 
         tvTrayHint.IsVisible = _settings.CloseToTray;
         UpdateCamera();

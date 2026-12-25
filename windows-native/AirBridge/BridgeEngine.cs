@@ -1111,10 +1111,17 @@ public sealed partial class BridgeEngine
     }
 
     /// <summary>Exact QR payload string per PROTOCOL.md.</summary>
-    public string PairingQrPayload() => JsonSerializer.Serialize(new Dictionary<string, object?>
+    public string PairingQrPayload()
     {
-        ["app"] = "AirBridge", ["v"] = 1, ["deviceId"] = Config.DeviceId,
-        ["name"] = Environment.MachineName, ["os"] = "Windows",
-        ["ip"] = LocalIp(), ["port"] = Config.Port, ["token"] = Config.Token, ["ips"] = LocalIps(),
-    });
+        var code = new Dictionary<string, object?>
+        {
+            ["app"] = "AirBridge", ["v"] = 1, ["deviceId"] = Config.DeviceId,
+            ["name"] = Environment.MachineName, ["os"] = "Windows",
+            ["ip"] = LocalIp(), ["port"] = Config.Port, ["token"] = Config.Token,
+        };
+        // Only the others, and only a few: every character makes the code harder to scan.
+        var others = LocalIps().Where(ip => ip != LocalIp()).Take(3).ToArray();
+        if (others.Length > 0) code["ips"] = others;
+        return JsonSerializer.Serialize(code);
+    }
 }

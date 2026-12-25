@@ -1,14 +1,14 @@
 [English](README.md) | **简体中文**
 
-# LisTalk 听说
+# 听说看 LisTalkCam
 
-**将 Android 手机和耳机变成电脑的无线麦克风与扬声器。**
+**把闲置的安卓手机变成电脑的摄像头、麦克风和扬声器。**
 
-听说在本地网络中双向接力音频。手机或连接的耳机可以作为电脑麦克风，也能播放电脑的声音。一台手机可同时连接多台电脑，各自独立控制音量及收发开关。
+手机的画面会变成电脑上的虚拟摄像头 **LisTalkCam**，会议和直播软件都能选。麦克风和扬声器可以同时用，手机不会把自己放出来的声音又收进去。一台手机可以同时连多台电脑。
 
 [下载最新版](https://github.com/Qiguiqiang/listalk/releases/latest) · [通信协议](PROTOCOL.md) · [系统架构](docs/ARCHITECTURE.md)
 
-**Android 3.0.0（首次安装）：** [下载已签名 APK](https://github.com/Qiguiqiang/listalk/releases/download/android-v3.0.0/LisTalk-Android-v3.0.0.apk) · [发行说明](https://github.com/Qiguiqiang/listalk/releases/tag/android-v3.0.0)。首次需手动安装，可与 2.x 并存，不用卸载。先停止旧版的音频服务，再打开 **LisTalk 3**、授予麦克风权限并重新配对电脑。Windows 继续用 **2.3.2**；旧版 2.x 不会提示安装此 APK。LisTalk 3 只检查自己的更新渠道。
+**3.1.0 版：** [安卓 APK](https://github.com/Qiguiqiang/listalk/releases/tag/android-v3.1.0) · [Windows 便携版](https://github.com/Qiguiqiang/listalk/releases/tag/windows-portable-v3.1.0)。用摄像头需要两端都是 3.1.0。手机新版和 2.x 可以并存，先停掉旧版，再重新配对电脑。Windows 版没有签名，运行时系统可能会先询问。
 
 ## 主要功能
 
@@ -21,6 +21,17 @@
 - **更新及语言：** Android 与 Windows 支持在线更新和中英双语界面，默认跟随系统语言；更新下载按清单中的 SHA-256 校验。
 
 蓝牙用于耳机与手机的连接，以及辅助近感发现；手机直接通过蓝牙向电脑传输音频不是当前已发布功能。USB 网络共享可承载同一局域网协议。
+
+## 手机当摄像头
+
+连接后，在手机上打开 **「摄像头 → 电脑」**，或在电脑上点「打开摄像头」再到手机上允许，然后在会议或直播软件里选 **LisTalkCam**。它是 DirectShow 摄像头，Windows 自带的「相机」和以管理员身份运行的软件看不到它。共享时手机上的听说看要留在屏幕上。详见[使用说明](docs/PHONE-CAMERA-zh.md)。
+
+## 组网：局域网、mesh、VPN、隧道
+
+- 同一个 Wi-Fi、mesh 组网、网线、USB 网络共享：自动发现。
+- 家里分了多个网段：在「设置 → 跨网段查找」填一次电脑所在的网段。
+- OpenVPN、WireGuard、Tailscale 等：手机保留 Wi-Fi 连接，同时在 VPN 里另开一条。配对后会记住电脑的全部地址，在家、在外都能找到。第一次没出现在列表里时，用「手动输入 IP」填电脑的 VPN 地址，或者扫电脑上的二维码。
+- VPN 要允许两台设备互相访问 UDP 47731（OpenVPN 是 client-to-client），并且没有把听说看排除在外。Windows 常把 VPN 网卡算作「公用网络」，防火墙可能拦住进来的数据。
 
 ## 快速开始
 
@@ -101,7 +112,7 @@ JVM 测试需 Java 和 Kotlin。源码仓库不包含 APK 或 EXE；发布前应
 
 - 配对依赖本地令牌及哈希，UDP 音频传输暂未端到端加密，请仅在可信局域网内使用。
 - Android 音频焦点、采集、设备切换与 Mesh 漫游仍需真机验证。
-- 摄像头接力及虚拟摄像头仍是开发领域，v2.3.2 Windows 发布版不包含可用虚拟摄像头功能。
+- 回声消除、VPN 选路和摄像头目前只在仿真和模拟器上验证过，还没有在多种真机上测试。
 - 手机电脑间蓝牙直接传音频、非网络 USB 音频直连、Opus 压缩仍属未来功能，协议预留字段不代表已经实现。
 - Windows 驱动正式签名以及跨平台可复现发布构建仍是开发目标。
 

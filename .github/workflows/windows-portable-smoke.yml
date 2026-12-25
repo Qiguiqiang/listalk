@@ -34,13 +34,16 @@ jobs:
           if ((dotnet --version) -ne '10.0.405') { throw 'Unexpected SDK' }
           $project = 'windows-native/AirBridge/AirBridge.csproj'
           dotnet restore $project -p:LisTalkPortablePreview=true -p:NuGetAuditMode=all -p:TreatWarningsAsErrors=true
+          # The camera DLLs become part of the exe, so they are built (and self-tested) first.
+          powershell -NoProfile -ExecutionPolicy Bypass -File windows-native/DirectShowCamera/build.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Camera DLL build failed' }
           dotnet publish $project -c Release --no-restore -p:LisTalkPortablePreview=true -o out/publish
       - name: Package and test the actual extracted EXE
         timeout-minutes: 4
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          $name = 'LisTalk-Windows-x64-Portable-Preview-v3.0.0.zip'
+          $name = 'LisTalk-Windows-x64-Portable-Preview-v3.1.0.zip'
           New-Item -ItemType Directory -Force out/handoff | Out-Null
           $zip = "out/handoff/$name"
           $deps = 'windows-native/AirBridge/bin/Release/net10.0-windows10.0.19041.0/win-x64/AirBridge.deps.json'
@@ -52,7 +55,7 @@ jobs:
           $eHash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($eHash -ne (Get-FileHash out/publish/AirBridge.exe -Algorithm SHA256).Hash.ToLowerInvariant()) { throw 'Extracted bytes differ' }
           $v = (Get-Item $exe).VersionInfo
-          if ($v.FileVersion -ne '3.0.0.0' -or -not $v.ProductVersion.StartsWith('3.0.0')) { throw "Unexpected EXE identity: $($v.FileVersion)" }
+          if ($v.FileVersion -ne '3.1.0.0' -or -not $v.ProductVersion.StartsWith('3.1.0')) { throw "Unexpected EXE identity: $($v.FileVersion)" }
           $proc = Start-Process -FilePath $exe -ArgumentList '--preview-self-check' -WorkingDirectory (Split-Path $exe) -PassThru
           if (-not $proc.WaitForExit(60000)) { $proc.Kill($true); throw 'Portable self-check timed out' }
           $proc.Refresh()

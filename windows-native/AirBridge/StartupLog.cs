@@ -56,7 +56,7 @@ public static class StartupLog
         try
         {
             string text = (Loc.IsZh ? zh : en) + "\n\n" + FilePath;
-            string caption = Loc.IsZh ? "听说 LisTalk" : "LisTalk";
+            string caption = Loc.IsZh ? "听说看 LisTalkCam" : "LisTalkCam";
             _ = MessageBoxW(IntPtr.Zero, text, caption, icon);
         }
         catch { }

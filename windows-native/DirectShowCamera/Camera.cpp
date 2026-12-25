@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// "LisTalk Camera": a user-mode DirectShow capture source that shows the phone
+// "LisTalkCam": a user-mode DirectShow capture source that shows the phone
 // picture LisTalk publishes for the current Windows user. Whichever app opens
 // the camera loads this DLL. It cannot switch the phone camera on, touches no
 // device and registers nothing itself: LisTalk writes the per-user
@@ -26,7 +26,7 @@ using listalk::FrameBytes;
 using listalk::Pixel;
 
 const CLSID kCamera = {0x6498238a, 0xa223, 0x4ec8, {0xb9, 0x25, 0x11, 0x3a, 0xf8, 0xc5, 0x2b, 0x32}};
-const wchar_t kName[] = L"LisTalk Camera";
+const wchar_t kName[] = L"LisTalkCam";
 const GUID kI420 = {0x30323449, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
 
 // The first entry is what an app gets when it does not choose.
@@ -196,7 +196,7 @@ void DrawCard(Canvas &c) {
       DeleteObject(font);
     };
     text(zh ? L"手机摄像头未开启" : L"Phone camera is off", c.h / 2 - c.h / 40, c.h / 16, RGB(242, 245, 249));
-    text(zh ? L"在手机上打开 LisTalk，开启「摄像头 → 电脑」" : L"Open LisTalk on your phone and switch on “Camera → PC”",
+    text(zh ? L"在手机上打开听说看，开启「摄像头 → 电脑」" : L"Open LisTalkCam on your phone and switch on “Camera → PC”",
          c.h / 2 + c.h / 9, c.h / 27, RGB(154, 167, 184));
     GdiFlush();
     std::copy_n(static_cast<const uint8_t *>(bits), c.px.size(), c.px.data());

@@ -5,7 +5,7 @@ using Microsoft.Win32;
 namespace AirBridge;
 
 /// <summary>
-/// "LisTalk Camera": lets meeting and streaming apps pick the phone picture
+/// "LisTalkCam": lets meeting and streaming apps pick the phone picture
 /// like any webcam. Those apps load a small DirectShow DLL (source in
 /// windows-native/DirectShowCamera) that reads the frames published here
 /// through shared memory only this Windows user can open. The DLL has no way
@@ -20,7 +20,7 @@ public sealed class DesktopCamera : IDisposable
 {
     /// <summary>What other apps show. Fixed, because they read it from the
     /// registry and may be running while the language changes here.</summary>
-    public const string Name = "LisTalk Camera";
+    public const string Name = "LisTalkCam";
 
     private const string Clsid = "{6498238A-A223-4EC8-B925-113AF8C52B32}";
     private const string ClassKey = @"Software\Classes\CLSID\" + Clsid;

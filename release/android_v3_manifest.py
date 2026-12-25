@@ -19,7 +19,7 @@ def manifest():
     key='{%s}'%NS; old=x.attrib['package']; v,code=cfg()
     if old != OLD_ID: raise ValueError('legacy package identity changed')
     x.set('package',NEW_ID);x.set(key+'versionName',v);x.set(key+'versionCode',str(code))
-    app=x.find('application');app.set(key+'label','LisTalk 3');app.set(key+'allowBackup','false')
+    app=x.find('application');app.set(key+'label','@string/app_name');app.set(key+'allowBackup','false')
     for e in app.iter():
         if e.tag in {'activity','service','receiver','provider','application','activity-alias'}:
             for attr in ('name','targetActivity'):

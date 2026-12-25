@@ -682,7 +682,7 @@ try
         var preview2 = new VideoPreviewWindow(vengine2);
         preview2.Show();
         Dispatcher.UIThread.RunJobs();
-        LAssert(preview2.Title == "Phone camera - LisTalk", "preview window title is in English");
+        LAssert(preview2.Title == "Phone camera - LisTalkCam", "preview window title is in English");
         preview2.Close();
         wEn.Hide();
         wZh.Hide();

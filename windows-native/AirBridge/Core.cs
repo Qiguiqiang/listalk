@@ -129,7 +129,7 @@ public sealed class AppSettings
     public string ExtraSubnets { get; set; } = "";
     public bool MicToPc { get; set; } = true;
     public bool PcToPhone { get; set; } = true;
-    /// <summary>List the phone picture as "LisTalk Camera" in other apps, from the first time the camera is used.</summary>
+    /// <summary>List the phone picture as "LisTalkCam" in other apps, from the first time the camera is used.</summary>
     public bool DesktopCamera { get; set; } = true;
     public bool Paused { get; set; } = false;
     /// <summary>Desktop UI (spec §3.10): reconnect behaviour when a paired phone returns —

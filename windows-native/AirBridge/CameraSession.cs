@@ -26,7 +26,7 @@ public sealed partial class BridgeEngine
         !CameraRequested ? _cameraNote?.Invoke() ?? "" :
         CameraLive ? "" :
         VideoStreaming || _cameraFromPhone ? Loc.T("手机正在打开摄像头…","The phone is opening its camera…") :
-        Loc.T("请在手机上点「允许」。没看到提示的话，先在手机上打开 LisTalk","Tap Allow on the phone. If nothing shows up there, open LisTalk on it first");
+        Loc.T("请在手机上点「允许」。没看到提示的话，先在手机上打开听说看","Tap Allow on the phone. If nothing shows up there, open LisTalkCam on it first");
     /// <summary>The camera was switched on at the phone.</summary>
     public event Action? CameraOffered;
 
@@ -34,7 +34,7 @@ public sealed partial class BridgeEngine
     {
         var ep=_confirmedCameraPeer;
         if(!Connected || ep==null || !ep.Equals(Peer) || !PhoneVideoCapable) {
-            _cameraNote=()=>Loc.T("请先连接手机，并把手机上的 LisTalk 更新到最新版","Connect a phone with the latest LisTalk first"); return false;
+            _cameraNote=()=>Loc.T("请先连接手机，并把手机上的听说看更新到最新版","Connect a phone with the latest LisTalkCam first"); return false;
         }
         StopVideo();
         _cameraPhoneId=_confirmedCameraPhoneId; _cameraEndpoint=ep; _cameraAskedMs=NowMs();
@@ -95,8 +95,8 @@ public sealed partial class BridgeEngine
     private static string CameraEndText(string reason)=>reason switch {
         "" => Loc.T("手机上关闭了摄像头","The camera was switched off on the phone"),
         "declined" => Loc.T("手机上选择了拒绝","Not allowed on the phone"),
-        "no_permission" => Loc.T("手机没有给 LisTalk 相机权限","LisTalk has no camera permission on the phone"),
-        "left_app" => Loc.T("手机离开了 LisTalk，摄像头已自动关闭","The phone left LisTalk, so its camera went off"),
+        "no_permission" => Loc.T("手机没有给听说看相机权限","LisTalkCam has no camera permission on the phone"),
+        "left_app" => Loc.T("手机离开了听说看，摄像头已自动关闭","The phone left LisTalkCam, so its camera went off"),
         "moved" => Loc.T("手机改为共享给另一台电脑","The phone is now sharing with another PC"),
         "camera_in_use" => Loc.T("手机的摄像头正被其他应用占用","Another app is using the phone camera"),
         "no_camera" => Loc.T("这台手机没有可用的摄像头","This phone has no usable camera"),

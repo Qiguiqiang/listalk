@@ -391,7 +391,7 @@ public sealed class AccentPicker : StackPanel
         _systemText.Text = Loc.Tr("跟随系统");
         _ownText.Text = Loc.T("自定义", "Custom");
         _hint.Text = Loc.T("拖动选颜色，或直接填色号。为了看得清，明暗会按深浅色自动调整。",
-            "Drag to pick a colour, or type its code. LisTalk makes it lighter or darker where needed so that text stays readable.");
+            "Drag to pick a colour, or type its code. LisTalkCam makes it lighter or darker where needed so that text stays readable.");
         _systemDot.Fill = new SolidColorBrush(Skin.SystemAccent);
         bool own = value.StartsWith('#') && !Skin.Presets.Contains(value);
         _ownDot.Fill = own && Color.TryParse(value, out var c) ? new SolidColorBrush(c) : HueBar.Rainbow;

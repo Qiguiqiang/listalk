@@ -17,7 +17,7 @@ public static class Protocol
     public const string AppVersion = "2.3.2";
     public static bool IsPortablePreview => false;
 #else
-    public const string AppVersion = "3.0.0";
+    public const string AppVersion = "3.1.0";
     public static bool IsPortablePreview => true;
 #endif
     public const int ProtoVersion = 2;

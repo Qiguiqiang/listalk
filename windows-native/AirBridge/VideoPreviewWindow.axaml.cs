@@ -22,5 +22,5 @@ public partial class VideoPreviewWindow : Window
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
     }
 
-    public void ShowTitle() => Title = Loc.T("手机摄像头 - LisTalk", "Phone camera - LisTalk");
+    public void ShowTitle() => Title = Loc.T("手机摄像头 - 听说看", "Phone camera - LisTalkCam");
 }

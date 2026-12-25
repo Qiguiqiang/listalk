@@ -22,11 +22,11 @@ import java.util.Locale
  */
 object AppLocale {
 
-    /** Wrap a base context for the persisted language (on 33+ the system
-     * does that). Safe to call before attachBaseContext completes: reads
+    /** Wrap a base context for the persisted language. On 33+ the system does that
+     * too, but it forgets when the app is installed anew over kept data. Safe to call before attachBaseContext completes: reads
      * SharedPreferences off [base]. */
     fun wrap(base: Context): Context {
-        val chosen = if (Build.VERSION.SDK_INT >= 33) "" else AppSettings.language(base)
+        val chosen = AppSettings.language(base)
         val phone = Resources.getSystem().configuration.locales[0].language
         // There is one Chinese text. Readers of traditional Chinese get that rather than English.
         val lang = chosen.ifEmpty { if (phone == "zh") "zh" else return base }
@@ -34,6 +34,16 @@ object AppLocale {
         val config = Configuration()
         config.setLocale(Locale.forLanguageTag(lang))
         return base.createConfigurationContext(config)
+    }
+
+    /** The choice made in here counts; tell the system again if it has lost it (33+). */
+    fun remind(context: Context) {
+        if (Build.VERSION.SDK_INT < 33) return
+        val lm = context.getSystemService(LocaleManager::class.java) ?: return
+        val want = AppSettings.language(context)
+        val has = lm.applicationLocales
+        if ((if (has.isEmpty) "" else has[0].language) != want)
+            lm.applicationLocales = if (want.isEmpty()) LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(want)
     }
 
     /** Persist + apply a new language choice. On 33+ the framework

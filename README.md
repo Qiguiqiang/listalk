@@ -1,14 +1,14 @@
 **English** | [简体中文](README.zh-CN.md)
 
-# LisTalk
+# LisTalkCam (听说看)
 
-**Use your Android phone and headphones as a wireless microphone and speaker for your PC.**
+**Turn a spare Android phone into your PC's webcam, microphone and speaker.**
 
-LisTalk relays audio in both directions on your local network. Speak into your phone or connected headset and use that audio as a PC microphone; listen to your PC audio through the phone or headset. One phone can connect to several PCs simultaneously, with independent volume and channel controls.
+The phone's picture becomes a virtual camera called **LisTalkCam** that meeting and streaming apps on the PC can pick. Its microphone and loudspeaker work both ways at once, and the phone keeps its own loudspeaker out of its microphone. One phone can serve several PCs.
 
 [Download the latest release](https://github.com/Qiguiqiang/listalk/releases/latest) · [Protocol](PROTOCOL.md) · [Architecture](docs/ARCHITECTURE.md)
 
-**Android 3.0.0 (first install):** [Download the signed APK](https://github.com/Qiguiqiang/listalk/releases/download/android-v3.0.0/LisTalk-Android-v3.0.0.apk) · [Release notes](https://github.com/Qiguiqiang/listalk/releases/tag/android-v3.0.0). Install it manually alongside 2.x; no uninstall is needed. Stop the old app’s audio service, open **LisTalk 3**, grant microphone access, and pair your PC again. Windows stays on **2.3.2**. Android 2.x will not offer this APK as an update. LisTalk 3 checks its own release channel.
+**Version 3.1.0:** [Android APK](https://github.com/Qiguiqiang/listalk/releases/tag/android-v3.1.0) · [Windows portable ZIP](https://github.com/Qiguiqiang/listalk/releases/tag/windows-portable-v3.1.0). Both ends need 3.1.0 for the camera. The phone app installs next to 2.x under its own name; stop the old one and pair the PC again. The Windows build is not signed, so Windows may ask before it runs.
 
 ## Features
 
@@ -21,6 +21,17 @@ LisTalk relays audio in both directions on your local network. Speak into your p
 - **Updates and language:** Android and Windows offer online updates and English/Chinese interfaces that follow the system language by default. Update downloads are checked against the manifest's SHA-256 hash.
 
 Bluetooth connects the headset to the phone; BLE assists device discovery. Direct Bluetooth audio streaming between phone and PC is not a released feature. USB network tethering can carry the same LAN protocol.
+
+## Phone as webcam
+
+Connect, then switch on **Camera → PC** on the phone (or press **Open camera** on the PC and allow it on the phone). Pick **LisTalkCam** in the meeting or streaming app. It is a DirectShow camera: Windows' own Camera app and programs run as administrator do not list it. The app has to stay on the phone's screen while it shares.
+
+## Networks: Wi-Fi, mesh, VPN, tunnels
+
+- Same Wi-Fi, mesh Wi-Fi, cable or USB tethering: found by itself.
+- Another subnet at home: enter it once under Settings → Other subnets.
+- OpenVPN, WireGuard, Tailscale and the like: the phone keeps its Wi-Fi connection and opens a second one inside the VPN. After pairing it remembers every address the PC has, so it finds the PC at home and away. If a PC does not show up the first time, use **Enter IP manually** with its VPN address, or scan its QR code.
+- The VPN must let the two devices reach each other over UDP 47731 (client-to-client in OpenVPN), and must not exclude LisTalkCam. On Windows, VPN adapters often count as a *public* network, where the firewall may block incoming packets.
 
 ## Get started
 
@@ -101,7 +112,7 @@ The published release manifest currently lists **v2.3.2** for Android and Window
 
 - Pairing uses a local token/hash mechanism; the current UDP audio transport is not end-to-end encrypted. Use a trusted local network only.
 - Android audio focus/capture behaviour, device switching and Mesh roaming require device testing.
-- The camera relay and virtual-camera implementation are development areas; the virtual camera is not a supported feature of the v2.3.2 Windows release.
+- Echo removal, VPN routing and the camera were tested in simulation and on an emulator, not yet on a range of real phones.
 - Direct Bluetooth audio, direct non-network USB audio, and Opus compression remain future work. Reserved protocol fields do not mean these features are shipped.
 - Production-signed Windows drivers and reproducible, cross-platform release builds remain development goals.
 

@@ -9,7 +9,7 @@
     <string name="action_switch_to_headset">切换到耳机</string>
     <string name="action_dismiss">不用</string>
     <string name="hero_not_started">还没开始</string>
-    <string name="hero_hint_first_run">先在电脑上打开 LisTalk，再点下方「开始搜索」</string>
+    <string name="hero_hint_first_run">先在电脑上打开听说看，再点下方「开始搜索」</string>
     <string name="label_mic_to_pc">麦克风 → 电脑</string>
     <string name="label_pc_to_speaker">电脑 → 扬声器</string>
     <string name="stats_placeholder" formatted="false">丢包 --% · 抖动 -- ms · 缓冲 -- ms</string>
@@ -25,15 +25,15 @@
     <string name="label_echo_suppression">回声抑制</string>
     <string name="speaker_card_desc">电脑的声音从手机播放</string>
     <string name="speaker_state_playing">● 正在播放</string>
-    <string name="loop_guard_note">⚠ 电脑把你的声音又传了回来，已经拦下。请在电脑的 LisTalk 里换一个「把电脑上哪里的声音送到手机」</string>
+    <string name="loop_guard_note">⚠ 电脑把你的声音又传了回来，已经拦下。请在电脑的听说看里换一个「把电脑上哪里的声音送到手机」</string>
     <string name="label_playback_volume">播放音量</string>
     <string name="action_start_search">开始搜索</string>
     <string name="action_torch">🔦 手电</string>
     <string name="scan_hint_aim">对准电脑屏幕上的二维码</string>
-    <string name="scan_hint_pc">在电脑上打开 LisTalk，点左侧「添加手机」就能看到二维码</string>
+    <string name="scan_hint_pc">在电脑上打开听说看，点左侧「添加手机」就能看到二维码</string>
     <string name="scan_to_code_link">没有二维码？输入配对码 →</string>
     <string name="code_title">← 输入配对码</string>
-    <string name="code_hint">在电脑上打开 LisTalk，点左侧「添加手机」，把显示的 6 位配对码输进来（10 分钟内有效）</string>
+    <string name="code_hint">在电脑上打开听说看，点左侧「添加手机」，把显示的 6 位配对码输进来（10 分钟内有效）</string>
     <string name="code_auto_hint">输满 6 位会自动开始查找</string>
     <string name="action_find_and_pair">查找并配对</string>
     <string name="code_to_scan_link">用扫码更快 → 扫码配对</string>
@@ -58,7 +58,7 @@
     <string name="reconnect_never_label">从不自动（只在列表里显示，我手动连）</string>
     <string name="reconnect_note">短暂掉线（60 秒内）总会自动续上。每台电脑另有自己的「自动连接」开关。</string>
     <string name="settings_background_title">后台运行</string>
-    <string name="settings_background_desc">开着时，熄屏或切到别的应用也能连着电脑。关掉后只在打开 LisTalk 时工作。</string>
+    <string name="settings_background_desc">开着时，熄屏或切到别的应用也能连着电脑。关掉后只在打开听说看时工作。</string>
     <string name="action_battery_guide">去关闭电池优化</string>
     <string name="settings_echo_title">回声抑制</string>
     <string name="settings_output_title">声音输出</string>
@@ -85,7 +85,7 @@
     <string name="action_check_update">检查更新</string>
     <string name="discover_title">← 附近的电脑</string>
     <string name="discover_searching">正在找附近的电脑…</string>
-    <string name="discover_empty">还没找到电脑。请确认电脑上已打开 LisTalk，并且和手机连着同一个 Wi-Fi</string>
+    <string name="discover_empty">还没找到电脑。请确认电脑上已打开听说看，并且和手机连着同一个 Wi-Fi</string>
     <string name="update_current_version">当前版本 %1$s</string>
     <string name="update_checking">正在检查更新…（当前版本 %1$s）</string>
     <string name="update_manifest_invalid">服务器返回的内容不对，请稍后再试</string>
@@ -104,7 +104,7 @@
     <string name="update_verify_failed">安装包和更新信息、本机应用或签名对不上，已停止安装</string>
     <string name="update_downloaded_card">新版本 %1$s 下载完成并校验通过，正在打开安装器…</string>
     <string name="install_perm_title">需要安装权限</string>
-    <string name="install_perm_msg">请在系统设置里允许 LisTalk 安装未知应用，然后回来重新检查更新。</string>
+    <string name="install_perm_msg">请在系统设置里允许听说看安装未知应用，然后回来重新检查更新。</string>
     <string name="action_go_settings">去设置</string>
     <string name="installer_failed_toast">无法打开系统安装器：%1$s</string>
     <string name="update_summary_failed">失败：%1$s</string>
@@ -113,12 +113,12 @@
     <string name="update_error_network">连不上更新服务器，请稍后再试</string>
     <string name="manual_ip_hint">电脑 IP，如 192.168.1.20</string>
     <string name="manual_ip_title">手动输入电脑 IP</string>
-    <string name="manual_ip_msg">这是最保底的方式：标准配对请用「配对新电脑」的附近列表。</string>
+    <string name="manual_ip_msg">列表里找不到电脑时用，比如电脑在 VPN 或异地组网的另一头。电脑上的听说看里能看到它的地址。</string>
     <string name="manual_ip_empty_toast">先输入电脑 IP</string>
-    <string name="mic_perm_toast">需要麦克风权限才能开始，请在系统设置里允许 LisTalk 使用麦克风</string>
+    <string name="mic_perm_toast">需要麦克风权限才能开始，请在系统设置里允许听说看使用麦克风</string>
     <string name="scan_need_camera_perm_short">需要相机权限才能扫码——可以用下方「输入配对码」</string>
     <string name="scan_need_camera_perm_long">需要相机权限才能扫码——授权后重试，或用下方「输入配对码」</string>
-    <string name="scan_not_soundrelay_qr">这不是 LisTalk 的配对二维码</string>
+    <string name="scan_not_soundrelay_qr">这不是听说看的配对二维码</string>
     <string name="code_searching">正在查找这台电脑…</string>
     <string name="already_paired_banner">这台电脑已经配对过了</string>
     <string name="code_invalid_error">配对码不存在或已过期，请核对后重试</string>
@@ -134,7 +134,7 @@
     <string name="action_got_it">知道了</string>
     <string name="reconnect_banner">连接中断，正在重连…（第 %1$d 次）· 网络恢复后会自动继续传输</string>
     <string name="hero_live_eyebrow">● 已连接电脑</string>
-    <string name="hero_paused_title">LisTalk 已暂停</string>
+    <string name="hero_paused_title">听说看已暂停</string>
     <string name="hero_paused_sub">点下方「继续连接」或通知里的「继续」恢复</string>
     <string name="state_paused">已暂停</string>
     <string name="status_searching_pc">正在寻找你的电脑…</string>
@@ -215,8 +215,8 @@
     <string name="output_auto_label">自动（跟随系统：有耳机用耳机，否则扬声器）</string>
     <string name="input_auto_label">自动（跟随系统）</string>
     <string name="input_device_mic_suffix">%1$s 麦克风</string>
-    <string name="bg_on_toast">已切换为后台运行：关掉 App，LisTalk 也继续工作</string>
-    <string name="bg_off_toast">已切换为仅前台运行：关闭 App 后 LisTalk 会停止</string>
+    <string name="bg_on_toast">已切换为后台运行：关掉 App，听说看也继续工作</string>
+    <string name="bg_off_toast">已切换为仅前台运行：关闭 App 后听说看会停止</string>
     <string name="mic_mode_effective_toast">麦克风模式将在下次连接时生效</string>
     <string name="nearby_paired_suffix">" · 已配对"</string>
     <string name="engine_status_not_started">未启动</string>
@@ -224,9 +224,9 @@
     <string name="engine_status_network_changed">网络已切换，正在重新连接…</string>
     <string name="engine_status_stopped">已停止</string>
     <string name="engine_status_disconnected_reconnecting">与 %1$s 的连接中断，自动重连中…</string>
-    <string name="engine_status_isolated">能看到“%1$s”，但连不上。多半是电脑的防火墙拦住了 LisTalk，或路由器开了设备隔离（访客网络常见）</string>
+    <string name="engine_status_isolated">能看到“%1$s”，但连不上。多半是电脑的防火墙拦住了听说看，或路由器开了设备隔离（访客网络常见）</string>
     <string name="engine_status_wrong_network">手机没连着 Wi-Fi，也没和电脑在同一个 VPN 里，所以找不到电脑</string>
-    <string name="engine_status_send_no_receive">一直没有收到电脑的回应。请确认电脑上开着 LisTalk，并和手机连着同一个 Wi-Fi（访客网络通常不行）</string>
+    <string name="engine_status_send_no_receive">一直没有收到电脑的回应。请确认电脑上开着听说看，并和手机连着同一个 Wi-Fi（访客网络通常不行）</string>
     <string name="engine_status_auto_paused">连了几次都没成功，已暂停自动连接。点那台电脑可以再试</string>
     <string name="engine_status_reconnecting">正在重新连接…</string>
     <string name="engine_status_connecting">正在连接电脑…</string>
@@ -257,9 +257,9 @@
     <string name="playout_diag_format">输出 %1$s · track %2$s · 已播 %3$d 帧 · 写错误 %4$d · 重建 %5$d · 路由重钉 %6$d · 通话音量 %7$d/%8$d</string>
     <string name="track_state_playing">播放中</string>
     <string name="track_state_unknown">未知</string>
-    <string name="notif_channel_name">听说 LisTalk</string>
-    <string name="notif_title_paused">LisTalk 已暂停</string>
-    <string name="notif_title_running">LisTalk 运行中</string>
+    <string name="notif_channel_name">听说看 LisTalkCam</string>
+    <string name="notif_title_paused">听说看已暂停</string>
+    <string name="notif_title_running">听说看运行中</string>
     <string name="notif_text_paused">已暂停：点「继续」恢复自动连接</string>
     <string name="notif_text_running">手机麦克风 → 电脑 · 电脑声音 → 手机</string>
     <string name="notif_text_call_paused">通话中：麦克风已暂停发送</string>
@@ -297,7 +297,7 @@
     <string name="connection_log_copied">已复制连接日志（含局域网地址）</string>
     <string name="btn_stop_service">停止搜索</string>
     <string name="bridge_start_failed">服务未能启动：%1$s</string>
-    <string name="app_name">听说 LisTalk</string>
+    <string name="app_name">听说看</string>
     <string name="hero_searching_eyebrow">搜索中</string>
     <string name="conn_details">连接详情</string>
     <string name="discover_found">点「配对」，再到那台电脑上确认一次</string>
@@ -324,14 +324,14 @@
     <string name="pc_declined">电脑那边没有同意，已停止连接“%1$s”</string>
     <string name="pc_manual">“%1$s”设成了只能从电脑发起，请在电脑上点「连接」</string>
     <string name="pc_not_confirmed">“%1$s”那边没有人确认，请重试</string>
-    <string name="pc_no_answer">“%1$s”没有回应。请确认电脑上的 LisTalk 开着，并和手机连着同一个 Wi-Fi</string>
+    <string name="pc_no_answer">“%1$s”没有回应。请确认电脑上的听说看开着，并和手机连着同一个 Wi-Fi</string>
     <string name="echo_on">已开启，对方不会听到自己的回声</string>
     <string name="echo_working">正在消除手机自己放出的声音，已压低 %1$d dB</string>
     <string name="echo_on_headset">已开启。戴着耳机，本来就几乎没有回声</string>
     <string name="nearby_no_network">就在附近，但没连着同一个网络</string>
     <!-- in the order of Skin.PRESETS -->
     <string-array name="accent_names">
-        <item>LisTalk 绿</item>
+        <item>听说看绿</item>
         <item>天蓝</item>
         <item>蓝</item>
         <item>紫</item>

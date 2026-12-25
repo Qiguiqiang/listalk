@@ -925,7 +925,7 @@ object AudioEngine {
                 ?.edit()?.putString("recent", connectionLog.snapshot())?.apply()
         }, 500L)
     }
-    fun connectionReport(): String = "LisTalk Android v${UpdateChecker.APP_VERSION} · UDP ${Protocol.PORT} · running=$running\n" +
+    fun connectionReport(): String = "LisTalkCam Android v${UpdateChecker.APP_VERSION} · UDP ${Protocol.PORT} · running=$running\n" +
         "route=${boundRoute?.ipv4} pinned=${pinnedNetworkLabel.ifEmpty { "default" }}\n" +
         "out=$outputRouteText in=${actualInputText()} aec=$fxAecActive " +
         echoStatus.let { "echo active=${it.active} removed=${it.removedDb.toInt()} dB (filter ${it.filterDb.toInt()}) delay=${it.delayMs} ms guard=${it.guardDb.toInt()} dB" } +
@@ -2427,7 +2427,7 @@ object AudioEngine {
             s.wasPresent = true
             // Someone pressed connect on the PC (or pair, if it no longer knows this phone). Join at
             // once if this phone is trying to anyway or is set to always connect; otherwise ask here.
-            if ((o.optBoolean("connect") || o.optBoolean("pair")) && !s.connected && !userPaused) {
+            if ((o.optBoolean("connect") || o.optBoolean("pair")) && !s.connected && !busyElsewhere(s) && !userPaused) {
                 if (s.wantConnect || (reconnectMode == RECONNECT_AUTO && paired.autoConnect)) connectDevice(ip)
                 else { s.returnAskRaised = false; raiseReturnAsk(s, paired, nowMs) }
             }
@@ -2454,7 +2454,7 @@ object AudioEngine {
     private fun onDeviceReappeared(s: Session, paired: PairedDevice, absentForMs: Long, nowMs: Long) {
         if (userPaused) return
         if (!paired.autoConnect || s.autoPaused) return
-        if (s.connected || s.wantConnect) return
+        if (s.connected || s.wantConnect || busyElsewhere(s)) return
         if (s.heldOff && absentForMs <= SHORT_DROPOUT_MS) return
         s.heldOff = false
         when {
@@ -2465,6 +2465,10 @@ object AudioEngine {
             else -> { s.autoInitiated = true; s.wantConnect = true }
         }
     }
+
+    /** The same PC is already on, or being joined, at another of its addresses. */
+    private fun busyElsewhere(s: Session): Boolean =
+        s.deviceId != null && sessions.values.any { it !== s && it.deviceId == s.deviceId && (it.connected || it.wantConnect) }
 
     private fun raiseReturnAsk(s: Session, paired: PairedDevice, nowMs: Long) {
         if (s.returnAskRaised) return
@@ -2542,6 +2546,7 @@ object AudioEngine {
         val deviceId = o.optString("deviceId")
         if (deviceId.isNotEmpty()) {
             s.deviceId = deviceId
+            if (pendingReturnAsk?.deviceId == deviceId) pendingReturnAsk = null // answered by connecting
             // One session per PC: on cable and Wi-Fi at once, it answers from both addresses.
             for (other in sessions.values) if (other !== s && other.deviceId == deviceId) {
                 if (cameraOwner === other) stopCameraRelay()
@@ -3258,7 +3263,8 @@ object AudioEngine {
                 hasPaired = registry.isNotEmpty(),
                 visibleUnreachable = isolatedName != null,
                 anyAutoPaused = sessions.values.any { it.autoPaused },
-                onLanNetwork = defaultNetworkIsLan(),
+                // Whoever hears a PC is evidently in the right network.
+                onLanNetwork = if (anyConnected || presence.values.any { nowMs - it < PeerDirectory.FRESH_MS }) true else defaultNetworkIsLan(),
                 sweepGatedOff = false // the phone sweep has no UI gate (§5.5)
             )
             currentVerdict = verdict
