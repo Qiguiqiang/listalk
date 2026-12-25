@@ -64,15 +64,15 @@
     <string name="settings_output_title">声音输出</string>
     <string name="settings_mic_title">麦克风</string>
     <string name="settings_mic_mode_label">麦克风模式（下次连接时生效）</string>
-    <string name="mic_mode_comm_label">通话（消回声、降噪最强，外放时用）</string>
-    <string name="mic_mode_hd_label">高清（音质最好，戴耳机或安静时用）</string>
+    <string name="mic_mode_comm_label">通话（手机自带加听说看双重消回声，外放时用）</string>
+    <string name="mic_mode_hd_label">高清（声音最完整，只用听说看自己的消回声）</string>
     <string name="mic_mode_auto_label">自动（外放用通话，戴耳机用高清）</string>
     <string name="settings_mic_sens_label">灵敏度</string>
     <string name="mic_sens_std_label">标准</string>
-    <string name="mic_sens_high_label">高灵敏（小声说话更容易被收录）</string>
+    <string name="mic_sens_high_label">高灵敏（把小声和远处的说话声提得更高）</string>
     <string name="settings_ns_label">降噪</string>
-    <string name="ns_std_label">标准（去掉更多背景声）</string>
-    <string name="ns_soft_label">轻柔（小声说话也能保留）</string>
+    <string name="ns_std_label">标准（压低房间里的噪声）</string>
+    <string name="ns_soft_label">轻柔（保留现场原来的声音）</string>
     <string name="settings_input_device_label">输入设备</string>
     <string name="settings_network_title">跨网段查找</string>
     <string name="settings_extra_subnets_desc">一般不用填。只有电脑和手机不在同一个网段时，才在这里填电脑所在的网段，多个用逗号隔开。</string>
@@ -242,7 +242,7 @@
     <string name="device_audio_generic">音频设备</string>
     <string name="route_fallback_selected_gone">所选输出设备已断开，已回退到本机扬声器</string>
     <string name="route_fallback_headset_gone">耳机已断开，已回退到本机扬声器</string>
-    <string name="input_mode_hd">高清拾音（自研回声链）</string>
+    <string name="input_mode_hd">高清拾音</string>
     <string name="input_mode_comm">语音通话处理</string>
     <string name="input_mode_standard">标准处理</string>
     <string name="pairing_info_format">设备 ID：%1$s\n密钥指纹：%2$s\n上次 IP：%3$s</string>
@@ -326,6 +326,7 @@
     <string name="pc_not_confirmed">“%1$s”那边没有人确认，请重试</string>
     <string name="pc_no_answer">“%1$s”没有回应。请确认电脑上的 LisTalk 开着，并和手机连着同一个 Wi-Fi</string>
     <string name="echo_on">已开启，对方不会听到自己的回声</string>
+    <string name="echo_working">正在消除手机自己放出的声音，已压低 %1$d dB</string>
     <string name="echo_on_headset">已开启。戴着耳机，本来就几乎没有回声</string>
     <string name="nearby_no_network">就在附近，但没连着同一个网络</string>
     <!-- in the order of Skin.PRESETS -->

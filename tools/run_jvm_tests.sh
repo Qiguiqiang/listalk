@@ -2,7 +2,7 @@
 # JVM harness: compiles the SHIPPED pure-Kotlin sources (Protocol.kt +
 # EchoCanceller.kt — no Android imports) together with tools/TestMain.kt
 # and runs the header round-trip, the tokenHash/verifyCode derivations and
-# the NLMS echo-cancellation measurement (synthetic speech + delayed /
+# the echo-cancellation measurement (synthetic speech + delayed /
 # attenuated playback echo, ERLE printed in dB).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -25,13 +25,16 @@ KOTLIN_STDLIB="${KOTLIN_STDLIB:-$(cd "$(dirname "$KOTLINC")/../lib" && pwd)/kotl
 export PATH="${JAVA_HOME:+$JAVA_HOME/bin:}$PATH"
 "$KOTLINC" -jvm-target 17 -no-reflect -d tools/jvm-test.jar \
     app/src/main/java/com/qi/phoneaudiobridge/Protocol.kt \
-    app/src/main/java/com/qi/phoneaudiobridge/EchoCanceller.kt \
-    app/src/main/java/com/qi/phoneaudiobridge/EchoProcessor.kt \
     app/src/main/java/com/qi/phoneaudiobridge/LoopGuard.kt \
     app/src/main/java/com/qi/phoneaudiobridge/PlayoutWatchdog.kt \
     app/src/main/java/com/qi/phoneaudiobridge/SessionRecovery.kt \
     tools/TestMain.kt
 "$JAVA" -cp "tools/jvm-test.jar:$KOTLIN_STDLIB" TestMainKt
+# echo removal: how much of the phone's own loudspeaker is left in what it
+# sends, and how a voice comes through meanwhile
+"$KOTLINC" -jvm-target 17 -no-reflect -d tools/echo-test.jar \
+    app/src/main/java/com/qi/phoneaudiobridge/{EchoCanceller,EchoProcessor,MicLevel,RateStep}.kt tools/TestEcho.kt
+"$JAVA" -cp "tools/echo-test.jar:$KOTLIN_STDLIB" TestEchoKt
 # mesh-recovery core tests (v2.2 defect A)
 "$KOTLINC" -jvm-target 17 -no-reflect -d tools/recovery-test.jar \
     app/src/main/java/com/qi/phoneaudiobridge/SessionRecovery.kt \

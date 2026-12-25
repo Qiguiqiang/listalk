@@ -67,15 +67,15 @@
     <string name="settings_output_title">Audio output</string>
     <string name="settings_mic_title">Microphone</string>
     <string name="settings_mic_mode_label">Microphone mode (applies on next connection)</string>
-    <string name="mic_mode_comm_label">Call (strongest echo and noise removal, for speakerphone)</string>
-    <string name="mic_mode_hd_label">HD (best sound, with a headset or in a quiet room)</string>
+    <string name="mic_mode_comm_label">Call (the phone’s own echo removal plus LisTalk’s, for loudspeaker use)</string>
+    <string name="mic_mode_hd_label">HD (fullest sound, LisTalk’s echo removal only)</string>
     <string name="mic_mode_auto_label">Auto (Call on speaker, HD with a headset)</string>
     <string name="settings_mic_sens_label">Sensitivity</string>
     <string name="mic_sens_std_label">Standard</string>
-    <string name="mic_sens_high_label">High (picks up quiet speech more easily)</string>
+    <string name="mic_sens_high_label">High (lifts quiet or distant voices more)</string>
     <string name="settings_ns_label">Noise suppression</string>
-    <string name="ns_std_label">Standard (removes more background noise)</string>
-    <string name="ns_soft_label">Gentle (keeps quiet speech)</string>
+    <string name="ns_std_label">Standard (turns the noise of the room down)</string>
+    <string name="ns_soft_label">Gentle (keeps the room as it sounds)</string>
     <string name="settings_input_device_label">Input device</string>
     <string name="settings_network_title">Other subnets</string>
     <string name="settings_extra_subnets_desc">Usually left empty. Only when the PC is on another subnet than this phone, enter that subnet here; separate several with commas.</string>
@@ -245,7 +245,7 @@
     <string name="device_audio_generic">Audio device</string>
     <string name="route_fallback_selected_gone">The selected output device disconnected — fell back to the phone speaker</string>
     <string name="route_fallback_headset_gone">Headset disconnected — fell back to the phone speaker</string>
-    <string name="input_mode_hd">HD capture (built-in echo chain)</string>
+    <string name="input_mode_hd">HD capture</string>
     <string name="input_mode_comm">Voice-call processing</string>
     <string name="input_mode_standard">Standard processing</string>
     <string name="pairing_info_format">Device ID: %1$s\nKey fingerprint: %2$s\nLast IP: %3$s</string>
@@ -329,6 +329,7 @@
     <string name="pc_not_confirmed">Nobody confirmed on “%1$s”. Try again</string>
     <string name="pc_no_answer">“%1$s” did not answer. Check that LisTalk is open there and that both are on the same Wi-Fi</string>
     <string name="echo_on">On. The other side will not hear itself</string>
+    <string name="echo_working">Removing the phone’s own sound right now, %1$d dB quieter</string>
     <string name="echo_on_headset">On. With a headset there is hardly any echo anyway</string>
     <string name="nearby_no_network">Close by, but not on the same network</string>
     <!-- in the order of Skin.PRESETS -->

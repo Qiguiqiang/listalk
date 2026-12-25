@@ -102,7 +102,7 @@ fun main() {
     }
 
     // ---------- (a2) music-like content through the REAL EchoProcessor ----------
-    // End-to-end: the shipped phone chain (NLMS + suppressor) processes
+    // End-to-end: the shipped phone chain processes
     // an acoustic echo of music-like content (chord + broadband body,
     // TestMain-style dispersed echo path); its processed output is the
     // uplink the PC detector sees. Must never pause.
@@ -131,8 +131,8 @@ fun main() {
                 noiseSm = noiseSm * 0.8 + rng.next() * 0.2
                 (echoAt(p) + noiseSm * 2600.0).coerceIn(-32768.0, 32767.0).toInt().toShort()
             }
-            proc.pushPlayback(spk)
-            proc.processCapture(mic, suppressionEnabled = true, nowMs = f * 10L)
+            proc.pushPlayback(spk, 1000L + f * 10)
+            proc.processCapture(mic, cancel = true, nowMs = 1000L + f * 10)
             det.feedSpeakerFrame(bytesOf(spk))
             det.feedMicFrame(bytesOf(mic))
             if (f % 100 == 99) {
@@ -141,7 +141,7 @@ fun main() {
                 if (det.lastCorrelation > peakCorr) peakCorr = det.lastCorrelation
             }
         }
-        println("JVM pcloop-livechain: everPaused=$everPaused peakCorr=${"%.2f".format(peakCorr)} over 40s (NLMS erle=${"%.1f".format(proc.canceller.erleDb)} dB, bulkDelay=${proc.canceller.bulkDelay})")
+        println("JVM pcloop-livechain: everPaused=$everPaused peakCorr=${"%.2f".format(peakCorr)} over 40s (echo removed=${"%.1f".format(proc.status.removedDb)} dB, delay=${proc.status.delayMs} ms)")
         check(!everPaused) { "PC loop detector paused output on the live AEC chain output (peakCorr=$peakCorr)" }
     }
 

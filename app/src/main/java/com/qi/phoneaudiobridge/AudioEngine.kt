@@ -228,30 +228,16 @@ object AudioEngine {
     @Volatile var micLevel = 0f
     @Volatile var speakerLevel = 0f
 
-    // ---- echo suppression (three layers, see README "回声抑制") ----
-    /** Layer 2/3 master toggle (UI), default ON. Layer 3 howl guard always runs. */
+    // ---- the microphone path: echo and noise removal, level ----
+    /** The switch for the echo removal. */
     @Volatile var echoSuppressionEnabled = true
+    /** The phone's own echo canceller runs in front of ours. */
     @Volatile var fxAecActive = false
-    @Volatile var fxNsActive = false
-    @Volatile var fxAgcActive = false
-    /** True while the fallback ducker is currently pulling the mic down. */
-    @Volatile var echoDuckingActive = false
-    /** Current correlation-based residual-echo estimate, 0..1. */
-    @Volatile var residualEcho = 0.0
-    /** Howling-guard gain currently applied to mic send, dB (0 or negative). */
-    @Volatile var howlGainDb = 0f
-    /** Layer-2 NLMS state (v2.1: wired into the LIVE capture path). */
-    @Volatile var nlmsActive = false
-    @Volatile var nlmsErleDb = 0.0
-    @Volatile var nlmsBulkDelay = -1
-    /**
-     * The live echo chain (NLMS subtraction + residual ducker + howl guard),
-     * pure Kotlin — the same class the JVM harness measures. Playback frames
-     * are pushed from the playout loop; capture frames are processed here
-     * before fan-out.
-     */
-    val echoProcessor = EchoProcessor()
-    private var lastCaptureProcessMs = 0L
+    /** Pure Kotlin: tools/TestEcho.kt measures the very code that runs here. */
+    @Volatile private var micChain = EchoProcessor()
+    private val micLevelling = MicLevel()
+    /** What the echo removal is doing right now, for the screen. */
+    val echoStatus: EchoProcessor.Status get() = micChain.status
     private var lastSilencePollMs = 0L
     private var savedAudioMode = -1
     private var savedSpeakerphone = false
@@ -420,10 +406,8 @@ object AudioEngine {
     /** Effective HD decision, resolved ONCE when the recorder is built. */
     private fun effectiveMicHd(): Boolean =
         micMode == 1 || (micMode == 2 && headsetOutputActive)
-    /** Platform NS mode: 0 标准 (on) / 1 轻柔 (off). */
-    @Volatile var nsMode = 1
-    /** Double-talk detector state from the live echo chain (UI honesty). */
-    @Volatile var doubleTalkActive = false
+    /** Room noise: 0 lowered (on) / 1 left alone. */
+    @Volatile var nsMode = 0
     /** Loop-guard (defect 5c): own-voice return detector on the speaker path. */
     val loopGuard = LoopGuard()
     @Volatile var loopNoteUntilMs = 0L
@@ -499,7 +483,7 @@ object AudioEngine {
         inputDeviceSel = sp.getString(AppSettings.KEY_INPUT_DEVICE, "auto") ?: "auto"
         micSensitivity = sp.getInt(AppSettings.KEY_MIC_SENSITIVITY, 0)
         micMode = sp.getInt(AppSettings.KEY_MIC_MODE, 0)
-        nsMode = sp.getInt(AppSettings.KEY_NS_MODE, 1)
+        nsMode = sp.getInt(AppSettings.KEY_NS_MODE, 0)
         extraSubnetsRaw = sp.getString(AppSettings.KEY_EXTRA_SUBNETS, "") ?: ""
         if (running) {
             applyOutputRoute()
@@ -703,9 +687,6 @@ object AudioEngine {
                     if (match != null) t.setPreferredDevice(match)
                 }
             } catch (_: Exception) {}
-            // AEC interplay: headset output -> echo risk minimal, relax the
-            // suppressor (NLMS keeps running on the same final-render reference).
-            echoProcessor.headsetMode = target?.headset == true
         } catch (e: Exception) {
             Log.w(TAG, "applyOutputRoute failed: ${e.message}")
         }
@@ -944,7 +925,8 @@ object AudioEngine {
     }
     fun connectionReport(): String = "LisTalk Android v${UpdateChecker.APP_VERSION} · UDP ${Protocol.PORT} · running=$running\n" +
         "route=${boundRoute?.ipv4} pinned=${pinnedNetworkLabel.ifEmpty { "default" }}\n" +
-        "out=$outputRouteText in=${actualInputText()} aec=$fxAecActive nlms=$nlmsActive ${nlmsErleDb.toInt()} dB howl=${howlGainDb.toInt()} dB" +
+        "out=$outputRouteText in=${actualInputText()} aec=$fxAecActive " +
+        echoStatus.let { "echo active=${it.active} removed=${it.removedDb.toInt()} dB (filter ${it.filterDb.toInt()}) delay=${it.delayMs} ms guard=${it.guardDb.toInt()} dB" } +
         " loop=${loopGuard.detectionCount}/${loopGuard.cappedReleaseCount} pinFailed=$routePinFailed\n$playoutDiagText\n" +
         "$mdnsStatusText · $bleStatusText\n" + discoveryDiagText() + "\n" + connectionLog.snapshot()
 
@@ -1068,10 +1050,8 @@ object AudioEngine {
             am.registerAudioDeviceCallback(cb, null)
             commDevices().forEach { knownDeviceKeys.add(deviceKey(it.type, it.name)) }
             if (Build.VERSION.SDK_INT >= 31) {
-                // Confirmed-route tracking: the listener reports the device
-                // audio ACTUALLY landed on; keep the AEC mode in sync.
                 val listener = android.media.AudioManager.OnCommunicationDeviceChangedListener { dev ->
-                    echoProcessor.headsetMode = dev != null && isHeadsetType(dev.type)
+                    Log.i(TAG, "audio now goes to ${dev?.let { friendlyName(it) }}")
                 }
                 commDeviceListener = listener
                 am.addOnCommunicationDeviceChangedListener({ it.run() }, listener)
@@ -1489,11 +1469,8 @@ object AudioEngine {
         socket = null
         releaseDevices()
         playoutWatchdog.reset()
-        echoProcessor.reset()
-        howlGainDb = 0f
-        nlmsActive = false
-        nlmsBulkDelay = -1
-        nlmsErleDb = 0.0
+        micChain.reset()
+        micLevelling.reset()
         try {
             val am = appContext?.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
             if (am != null) {
@@ -3186,8 +3163,6 @@ object AudioEngine {
         if (rateCode == currentRateCode) return
         currentRateCode = rateCode
         lastRateApplyMs = System.currentTimeMillis()
-        echoProcessor.reset() // NLMS delays/taps are in samples: re-lock at the new rate
-        echoProcessor.sampleRateHz = Protocol.rateHz(rateCode) // HPF coefficient follows the frame rate
         loopGuard.reset()     // guard history is in samples at the old rate
         for (s in sessions.values) {
             s.lastRxSeq = -1
@@ -3203,7 +3178,7 @@ object AudioEngine {
         val wanted = sampleRateHz
         // Mic mode is resolved ONCE here (session boundary — defect 2
         // fixed-config rule): 语音通话 = VOICE_COMMUNICATION + platform fx;
-        // 高清拾音 = VOICE_RECOGNITION (UNPROCESSED fallback) + our NLMS
+        // 高清拾音 = VOICE_RECOGNITION (UNPROCESSED fallback) + our echo
         // chain only; 自动 picks by the current output device.
         val hd = effectiveMicHd()
         val sources = if (hd) intArrayOf(
@@ -3238,7 +3213,7 @@ object AudioEngine {
                     rec.startRecording()
                     recorder = rec
                     recorderRateHz = rate
-                    echoProcessor.sampleRateHz = sampleRateHz
+                    if (micChain.block != rate / 100) micChain = EchoProcessor(rate)
                     // Point the mic array at the user where supported (API 29+).
                     if (Build.VERSION.SDK_INT >= 29) {
                         try { rec.setPreferredMicrophoneDirection(AudioRecord.MIC_DIRECTION_TOWARDS_USER) } catch (_: Exception) {}
@@ -3256,46 +3231,27 @@ object AudioEngine {
 
     private fun attachEffects(sessionId: Int) {
         releaseEffects()
-        if (builtMicHd) {
-            // 高清拾音 mode: NO platform AEC/NS/AGC — the chain is our NLMS
-            // only, for best fidelity (headset / quiet environments).
-            fxAecActive = false; fxNsActive = false; fxAgcActive = false
-            Log.i(TAG, "audiofx: skipped (HD mic mode, self chain only)")
-            return
-        }
-        // Layer 1: platform AEC/NS/AGC on the VOICE_COMMUNICATION session.
-        // isAvailable() differs per device — record what actually engaged so
-        // the UI can honestly show 系统AEC已启用 vs 降级模式.
-        fxAecActive = false; fxNsActive = false; fxAgcActive = false
+        fxAecActive = false
+        if (builtMicHd) return // HD: the plain microphone and only our own processing
+        // The phone's own echo canceller may help and does no harm in front of ours. Its noise
+        // suppressor and gain control would: they change the sound from moment to moment, which
+        // hides the echo from the filter. Both are done after the echo removal instead.
         try {
-            if (AcousticEchoCanceler.isAvailable()) {
-                AcousticEchoCanceler.create(sessionId)?.let { it.enabled = true; fx.add(it); fxAecActive = it.enabled }
-            }
+            if (AcousticEchoCanceler.isAvailable())
+                AcousticEchoCanceler.create(sessionId)?.let { it.enabled = echoSuppressionEnabled; fx.add(it); fxAecActive = it.enabled }
         } catch (_: Exception) {}
-        try {
-            // NS is selectable (defect 3): 轻柔 mode leaves it OFF — platform
-            // NS is a prime suspect for eating quiet speech on several OEMs.
-            if (nsMode == 0 && NoiseSuppressor.isAvailable()) {
-                NoiseSuppressor.create(sessionId)?.let { it.enabled = true; fx.add(it); fxNsActive = it.enabled }
-            }
-        } catch (_: Exception) {}
-        try {
-            // 高灵敏 mode turns platform AGC OFF: an OEM AGC with a noise
-            // gate crushes soft speech, and it would fight the post-chain
-            // digital gain in captureLoop (gain must sit AFTER the whole
-            // echo chain anyway — research note §5.3 order).
-            if (micSensitivity == 0 && AutomaticGainControl.isAvailable()) {
-                AutomaticGainControl.create(sessionId)?.let { it.enabled = true; fx.add(it); fxAgcActive = it.enabled }
-            }
-        } catch (_: Exception) {}
-        Log.i(TAG, "audiofx: AEC=$fxAecActive NS=$fxNsActive AGC=$fxAgcActive")
+        try { if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(sessionId)?.let { it.enabled = false; fx.add(it) } } catch (_: Exception) {}
+        try { if (AutomaticGainControl.isAvailable()) AutomaticGainControl.create(sessionId)?.let { it.enabled = false; fx.add(it) } } catch (_: Exception) {}
+        Log.i(TAG, "audiofx: AEC=$fxAecActive")
     }
 
     private fun releaseEffects() { for (e in fx) try { e.release() } catch (_: Exception) {}; fx.clear() }
     private fun releaseRecorder() { try { recorder?.stop() } catch (_: Exception) {}; try { recorder?.release() } catch (_: Exception) {}; recorder = null; releaseEffects() }
 
     private fun captureLoop() {
-        val readBuf = ShortArray(480 * 3)
+        realtime()
+        var block = ShortArray(480)
+        var step = RateStep(1); var stepBy = 1
         while (running) {
             val targets = sessions.values.filter { it.connected && effectiveMicSend(it) }
             if (targets.isEmpty()) { Thread.sleep(15); continue }
@@ -3316,13 +3272,13 @@ object AudioEngine {
                 lastSilencePollMs = silencePollNowMs
                 refreshCaptureSilenced(rec)
             }
-            val frameSamples = Protocol.frameSamples(currentRateCode)
-            val factor = if (recorderRateHz > 0) recorderRateHz / sampleRateHz else 1
-            val need = frameSamples * maxOf(1, factor)
+            val rateCode = currentRateCode
+            val need = recorderRateHz / 100 // 10 ms as the hardware delivers them
+            if (block.size != need) block = ShortArray(need)
             var filled = 0
             var readFailed = false
             while (filled < need && running) {
-                val n = try { rec.read(readBuf, filled, need - filled) } catch (_: Exception) { -1 }
+                val n = try { rec.read(block, filled, need - filled) } catch (_: Exception) { -1 }
                 if (n <= 0) { readFailed = true; break }
                 filled += n
             }
@@ -3350,42 +3306,16 @@ object AudioEngine {
                 continue
             }
             captureWatchdog.onReadSuccess()
-            val frame = ShortArray(frameSamples)
-            if (factor <= 1) {
-                System.arraycopy(readBuf, 0, frame, 0, frameSamples)
-            } else {
-                for (i in 0 until frameSamples) {
-                    var sum = 0
-                    for (k in 0 until factor) sum += readBuf[i * factor + k]
-                    frame[i] = (sum / factor).toShort()
-                }
-            }
-            // Echo chain (v2.1, all on the phone): platform AEC (layer 1,
-            // attachEffects) -> NLMS subtraction on the playback reference
-            // (layer 2) -> residual ducker (2b) -> howl guard (layer 3).
-            // Runs on the raw frame before encoding; the mic meter below
-            // therefore shows the level actually sent to the PCs. A capture
-            // gap >400 ms invalidates the NLMS alignment — reset so it
-            // re-locks instead of subtracting against a stale timeline.
+            // Echo, noise and level at the hardware's rate; only then down to what the network carries.
+            // A change of that rate therefore costs the echo filter nothing.
             val procNowMs = System.currentTimeMillis()
-            if (lastCaptureProcessMs > 0L && procNowMs - lastCaptureProcessMs > 400) echoProcessor.reset()
-            lastCaptureProcessMs = procNowMs
-            val er = echoProcessor.processCapture(frame, echoSuppressionEnabled, procNowMs)
-            residualEcho = er.residualEcho
-            echoDuckingActive = er.duckingActive
-            howlGainDb = er.howlGainDb
-            nlmsActive = er.nlmsActive
-            nlmsErleDb = er.nlmsErleDb
-            nlmsBulkDelay = er.nlmsBulkDelay
-            doubleTalkActive = er.doubleTalk
-            // Mic sensitivity （高灵敏）: digital gain AFTER the whole echo
-            // chain (research note: no gain before AEC — it would break the
-            // reference/capture linearity), paired with platform AGC off.
-            if (micSensitivity == 1) {
-                for (i in frame.indices) {
-                    frame[i] = (frame[i] * 2.5).toInt().coerceIn(-32768, 32767).toShort()
-                }
-            }
+            val chain = micChain
+            chain.processCapture(block, echoSuppressionEnabled, quieter = nsMode == 0)
+            if (!builtMicHd || micSensitivity == 1) micLevelling.apply(block, chain.voice, strong = micSensitivity == 1)
+            val factor = maxOf(1, recorderRateHz / Protocol.rateHz(rateCode))
+            if (factor != stepBy) { step = RateStep(factor); stepBy = factor }
+            val frame = step.down(block)
+            val frameSamples = frame.size
             val payload = ByteArray(frameSamples * 2)
             var sumSq = 0.0
             var peak = 0
@@ -3425,7 +3355,7 @@ object AudioEngine {
                     val addr = s.addr ?: continue
                     s.txSeq++
                     txPackets++
-                    sendTo(Protocol.TYPE_AUDIO, payload, addr, seq = s.txSeq)
+                    sendTo(Protocol.TYPE_AUDIO, payload, addr, seq = s.txSeq, flags = Protocol.flags(Protocol.CODEC_PCM16, rateCode))
                 }
             }
         }
@@ -3454,7 +3384,7 @@ object AudioEngine {
                         // the keys never reached it. NOTE (design §5): the
                         // platform AEC's reference coupling may weaken on
                         // some OEMs now that playback left the voice stream;
-                        // our NLMS reference tap is post-render and stream-
+                        // our echo reference tap is post-render and stream-
                         // independent, but layer-1 ERLE must be re-verified
                         // per device (real-device gate, not assumed).
                         .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -3482,8 +3412,16 @@ object AudioEngine {
 
     private fun releaseTrack() { try { track?.stop() } catch (_: Exception) {}; try { track?.release() } catch (_: Exception) {}; track = null }
 
+    /** The two audio threads miss their moment if the system lets others go first. */
+    private fun realtime() {
+        try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO) } catch (_: Exception) {}
+    }
+
     private fun playoutLoop() {
+        realtime()
         var lastHeadSampleMs = 0L
+        var step = RateStep(1); var stepBy = 1
+        var volume = -1
         while (running) {
             val sources = sessions.values.filter { it.connected && effectiveSpeakerRecv(it) }
             if (sources.isEmpty()) { Thread.sleep(15); continue }
@@ -3493,7 +3431,8 @@ object AudioEngine {
                 applyOutputRoute() // stream creation can reset OEM routing: re-pin
             }
             val t = track ?: continue
-            val frameSamples = Protocol.frameSamples(currentRateCode)
+            val rateCode = currentRateCode
+            val frameSamples = Protocol.frameSamples(rateCode)
             // MIX INPUTS (defect 5a audit): the ONLY inputs to this mix are
             // network speaker frames popped from each session's jitter
             // buffer. Locally captured mic frames are NEVER an input — not
@@ -3515,7 +3454,7 @@ object AudioEngine {
                 // still popped — the jitter buffer keeps draining so
                 // nothing stale piles up while another app holds audio
                 // focus — but it is NOT mixed; the write path below
-                // renders silence, keeping the track fed and the NLMS
+                // renders silence, keeping the track fed and the echo
                 // reference timeline sample-continuous.
                 if (focusPolicy.downlinkPaused) continue
                 // Loop-guard (defect 5c): if this frame is our OWN mic
@@ -3535,26 +3474,21 @@ object AudioEngine {
             }
             // v2.1: a frame is written EVERY tick (silence when no source
             // had one) — the speaker pipeline never underruns, and the echo
-            // reference timeline stays sample-continuous, which the NLMS
+            // reference timeline stays sample-continuous, which the echo
             // alignment depends on.
-            // FINAL RENDER FRAME at track rate: mix + per-device volume +
-            // clamp + upsample all applied. The echo reference below is
-            // derived from THIS signal — the exact samples handed to
-            // AudioTrack.write (research note §5.2.6: reference tap at the
-            // final mixed render point, post everything).
-            val factor = if (trackRateHz > 0) trackRateHz / sampleRateHz else 1
-            val f = maxOf(1, factor)
-            val finalShorts = ShortArray(frameSamples * f)
+            // The echo removal is given exactly what the player is given: after the mix, the volumes,
+            // the limit and the step up to the hardware's rate.
+            val mixed = ShortArray(frameSamples)
             var sumSq = 0.0
             for (i in 0 until frameSamples) {
-                val clamped = mix[i].coerceIn(-32768, 32767).toShort()
-                sumSq += clamped.toDouble() * clamped.toDouble()
-                if (f <= 1) finalShorts[i] = clamped
-                else for (k in 0 until f) finalShorts[i * f + k] = clamped
+                mixed[i] = mix[i].coerceIn(-32768, 32767).toShort()
+                sumSq += mixed[i].toDouble() * mixed[i].toDouble()
             }
-            val refFrame = if (f <= 1) finalShorts
-                else ShortArray(frameSamples) { finalShorts[it * f] } // ZOH decimation = exact mix
-            echoProcessor.pushPlayback(refFrame)
+            val factor = maxOf(1, trackRateHz / Protocol.rateHz(rateCode))
+            if (factor != stepBy) { step = RateStep(factor); stepBy = factor }
+            val finalShorts = step.up(mixed)
+            val chain = micChain
+            if (finalShorts.size == chain.block) chain.pushPlayback(finalShorts)
             val rms = kotlin.math.sqrt(sumSq / frameSamples) / 32768.0
             val lvl = (rms * 3.0).toFloat().coerceIn(0f, 1f)
             speakerLevel = maxOf(lvl, speakerLevel * 0.72f)
@@ -3595,6 +3529,13 @@ object AudioEngine {
                 val am = appContext?.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
                 val vol = am?.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) ?: -1
                 val volMax = am?.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC) ?: -1
+                // Someone turned the phone up or down: tell the echo filter by how much, so it need not find out.
+                if (am != null && Build.VERSION.SDK_INT >= 28 && volume > 0 && vol > 0 && vol != volume) try {
+                    val out = actualOutputDevice()?.type ?: android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                    fun db(index: Int) = am.getStreamVolumeDb(android.media.AudioManager.STREAM_MUSIC, index, out)
+                    chain.volumeChanged((db(vol) - db(volume)).coerceIn(-60f, 60f))
+                } catch (_: Exception) {}
+                volume = vol
                 val stateName = when (try { t.playState } catch (_: Exception) { -1 }) {
                     AudioTrack.PLAYSTATE_PLAYING -> str(R.string.track_state_playing)
                     AudioTrack.PLAYSTATE_PAUSED -> str(R.string.state_paused)

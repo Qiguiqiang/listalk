@@ -258,9 +258,9 @@ def main(artifact_dir=None, require_release_artifacts=False):
         else:
             ok(f"verifyCode identical Kotlin(JVM) == PC Python ({vc})")
         if "JVM ALL OK" not in out:
-            fail("JVM harness did not report ALL OK (NLMS/header checks)")
+            fail("JVM harness did not report ALL OK (header checks)")
         else:
-            ok("JVM harness ALL OK (header round-trip + NLMS ERLE thresholds passed)")
+            ok("JVM harness ALL OK (header round-trip passed)")
     else:
         warn("tools/jvm-test.jar or JDK missing; JVM comparison skipped (run tools/run_jvm_tests.sh)")
 
@@ -318,10 +318,10 @@ def main(artifact_dir=None, require_release_artifacts=False):
         ok("AndroidManifest declares BLUETOOTH_SCAN + BLUETOOTH_CONNECT (BLE discovery)")
     else:
         fail("AndroidManifest missing BLE permissions")
-    wiring = ["echoProcessor.processCapture" in engine_kt, "echoProcessor.pushPlayback" in engine_kt,
+    wiring = ["chain.processCapture" in engine_kt, "chain.pushPlayback" in engine_kt,
               "loopGuard.checkIncoming" in engine_kt, "loopGuard.pushSentMic" in engine_kt]
     if all(wiring):
-        ok("AudioEngine live path wired: echoProcessor.processCapture/pushPlayback + loopGuard.checkIncoming/pushSentMic")
+        ok("AudioEngine live path wired: chain.processCapture/pushPlayback + loopGuard.checkIncoming/pushSentMic")
     else:
         fail(f"AudioEngine live-path wiring incomplete: {wiring}")
     for side in ("android", "windows"):

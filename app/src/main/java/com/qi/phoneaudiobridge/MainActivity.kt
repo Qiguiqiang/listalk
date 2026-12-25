@@ -1370,11 +1370,15 @@ class MainActivity : Activity() {
     }
 
     /** Shared by the channel card and Settings. How it is done stands in the connection log. */
-    private fun echoStatusText(): String = getString(when {
-        !AudioEngine.echoSuppressionEnabled -> R.string.echo_off
-        AudioEngine.headsetOutputActive -> R.string.echo_on_headset
-        else -> R.string.echo_on
-    })
+    private fun echoStatusText(): String {
+        val now = AudioEngine.echoStatus
+        return when {
+            !AudioEngine.echoSuppressionEnabled -> getString(R.string.echo_off)
+            AudioEngine.headsetOutputActive -> getString(R.string.echo_on_headset)
+            now.active && now.removedDb >= 6f -> getString(R.string.echo_working, now.removedDb.toInt())
+            else -> getString(R.string.echo_on)
+        }
+    }
 
     /** Why no PC turns up or answers, once there is a likely reason. */
     private fun troubleText(): String? = when (AudioEngine.currentVerdict) {
