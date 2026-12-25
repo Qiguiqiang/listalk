@@ -100,7 +100,9 @@ object AudioEngine {
         var lastSeenMs: Long = 0L,
         /** Compact-group pin (wave 3, plan A.2.5): pinned devices sort
          *  first among the not-connected chips; expanded cards ignore it. */
-        var pinned: Boolean = false
+        var pinned: Boolean = false,
+        /** Every address the PC says it has: at home, in the VPN, in the mesh. */
+        var ips: List<String> = emptyList()
     ) {
         val displayName: String get() = alias.ifEmpty { name }
     }
@@ -1063,6 +1065,7 @@ object AudioEngine {
         thread(name = "ab-capture") { captureLoop() }
         thread(name = "ab-playout") { playoutLoop() }
         thread(name = "ab-adapt") { adaptLoop() }
+        refreshTunnel()
         startDiscovery()
         registerNetworkCallback()
         // paired fast reconnect (v2.2.3 FB-6): aim at stored IPs right
@@ -1123,6 +1126,7 @@ object AudioEngine {
 
     @Synchronized private fun maybeNetworkChanged() {
         if (!running) return
+        refreshTunnel()
         val network = lanNetwork()
         val route = routeOf(network)
         if (RecoveryPolicy.waitForLan(boundRoute, route)) {
@@ -1170,6 +1174,115 @@ object AudioEngine {
         sawLanLoss = false
         try { old?.close() } catch (_: Exception) {}
         trace("BOUND local=${route.ipv4}:${Protocol.PORT} route=${pinnedNetworkLabel.ifEmpty { "default" }}")
+    }
+
+    // ---------------- the way through a VPN, a mesh or a tunnel ----------------
+    // The main socket stays on the Wi-Fi, so a VPN cannot swallow the home network. A PC at the
+    // other end of the VPN is reached through a second socket that belongs to the VPN. It is bound
+    // to this phone's address in there: that is what sorts the answers.
+
+    private class Tunnel(val network: Network, val ip: String, val socket: DatagramSocket,
+                         val lan: List<RoutePick.Prefix>, val routes: List<RoutePick.Prefix>)
+    @Volatile private var tunnel: Tunnel? = null
+    /** Address -> it answered through the tunnel (true) or over the Wi-Fi (false). */
+    private val answeredVia = ConcurrentHashMap<String, Boolean>()
+    private var tunnelTrouble = ""
+
+    private fun prefixesOf(lp: LinkProperties?): List<RoutePick.Prefix> {
+        val out = LinkedHashSet<RoutePick.Prefix>()
+        fun add(a: InetAddress?, bits: Int) {
+            if (a is java.net.Inet4Address) SubnetSweep.parseIpv4(a.hostAddress ?: "")?.let { out.add(RoutePick.Prefix(it, bits)) }
+        }
+        lp?.linkAddresses?.forEach { add(it.address, it.prefixLength) }
+        lp?.routes?.forEach {
+            if (Build.VERSION.SDK_INT < 33 || it.type == android.net.RouteInfo.RTN_UNICAST) add(it.destination.address, it.destination.prefixLength)
+        }
+        return out.toList()
+    }
+
+    @Synchronized private fun refreshTunnel() {
+        if (!running) return
+        val cm = appContext?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        var network: Network? = null; var ip = ""; var routes = emptyList<RoutePick.Prefix>(); var lan = emptyList<RoutePick.Prefix>()
+        try {
+            for (n in cm.allNetworks) {
+                if (cm.getNetworkCapabilities(n)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true) continue
+                val lp = cm.getLinkProperties(n) ?: continue
+                ip = lp.linkAddresses.map { it.address }.filterIsInstance<java.net.Inet4Address>()
+                    .firstOrNull { !it.isLoopbackAddress }?.hostAddress ?: continue
+                network = n; routes = prefixesOf(lp); break
+            }
+            lan = lanNetwork()?.let { prefixesOf(cm.getLinkProperties(it)) } ?: emptyList()
+        } catch (_: Exception) {}
+        val old = tunnel
+        if (old != null && network == old.network && ip == old.ip && routes == old.routes && lan == old.lan) return
+        if (old != null) {
+            tunnel = null; answeredVia.clear()
+            try { old.socket.close() } catch (_: Exception) {}
+            if (network == null) trace("TUNNEL_DOWN")
+        }
+        val way = network ?: run { tunnelTrouble = ""; return }
+        val sock = DatagramSocket(null)
+        try {
+            sock.reuseAddress = true
+            way.bindSocket(sock)
+            sock.bind(java.net.InetSocketAddress(InetAddress.getByName(ip), Protocol.PORT))
+            sock.soTimeout = 500
+        } catch (e: Exception) {
+            sock.close()
+            // The VPN may leave this app out; that is no reason to write a line every few seconds.
+            val trouble = "$ip ${e.javaClass.simpleName}"
+            if (trouble != tunnelTrouble) { tunnelTrouble = trouble; trace("TUNNEL_FAILED local=$trouble") }
+            return
+        }
+        tunnelTrouble = ""
+        val opened = Tunnel(way, ip, sock, lan, routes)
+        tunnel = opened
+        trace("TUNNEL_UP local=$ip routes=${routes.size}")
+        thread(name = "ab-recv-vpn") { receiveFrom(true) { opened.socket.takeIf { tunnel === opened } } }
+        lastAddressProbeMs = 0L
+    }
+
+    /** One datagram on its way, over the Wi-Fi or through the tunnel, whichever leads there. */
+    private fun transmit(bytes: ByteArray, addr: InetAddress) {
+        val packet = DatagramPacket(bytes, bytes.size, addr, Protocol.PORT)
+        val main = socket; val t = tunnel
+        if (t == null) { (main ?: throw java.net.SocketException("closed")).send(packet); return }
+        val host = addr.hostAddress ?: ""
+        val way = when (answeredVia[host]) {
+            true -> RoutePick.Way.TUNNEL
+            false -> RoutePick.Way.LAN
+            null -> SubnetSweep.parseIpv4(host)?.let { RoutePick.pick(it, t.lan, t.routes) } ?: RoutePick.Way.LAN
+        }
+        var sent = false; var error: Exception? = null
+        if (way != RoutePick.Way.LAN) try { t.socket.send(packet); sent = true } catch (e: Exception) { error = e }
+        if (way != RoutePick.Way.TUNNEL && main != null) try { main.send(packet); sent = true } catch (e: Exception) { error = e }
+        if (!sent) throw error ?: java.net.SocketException("closed")
+    }
+
+    /** The addresses a PC lists for itself. */
+    private fun addressesIn(o: JSONObject): List<String> {
+        val a = o.optJSONArray("ips") ?: return emptyList()
+        return (0 until minOf(a.length(), 8)).map { a.optString(it) }.filter { SubnetSweep.parseIpv4(it) != null }.distinct()
+    }
+
+    @Volatile private var lastAddressProbeMs = 0L
+    private class Scanned(val ips: List<String>, val untilMs: Long)
+    private val scannedCodes = ConcurrentHashMap<String, Scanned>()
+
+    /** A PC that is not heard is asked at every address it is known to have; the one that answers is used. */
+    private fun probeKnownAddresses(nowMs: Long) {
+        if (nowMs - lastAddressProbeMs < 3000) return
+        lastAddressProbeMs = nowMs
+        val targets = LinkedHashSet<String>()
+        fun quiet(id: String) = !peerDirectory.isFresh(id, nowMs) && sessions.values.none { it.deviceId == id && it.connected }
+        for (d in registry.values) if (quiet(d.deviceId)) targets.addAll(d.ips)
+        for ((id, code) in scannedCodes) if (nowMs > code.untilMs) scannedCodes.remove(id) else if (quiet(id)) targets.addAll(code.ips)
+        if (targets.isEmpty()) return
+        val bytes = discoverPacket()
+        for (ip in targets) try {
+            transmit(bytes, InetAddress.getByName(ip)); diag.inc(DiscoveryDiag.Channel.DIRECT, DiscoveryDiag.Dir.SENT)
+        } catch (_: Exception) {}
     }
 
     // ---------------- WiFi locks + LAN socket pinning (F4 / F3) ----------------
@@ -1230,6 +1343,7 @@ object AudioEngine {
      *  positively know it is not (VPN-only or cellular-only default) —
      *  that is the F3 hijack the WRONG_NETWORK verdict reports. */
     private fun defaultNetworkIsLan(): Boolean? {
+        if (tunnel != null || lanNetwork() != null) return true
         val ctx = appContext ?: return null
         val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return null
         return try {
@@ -1467,6 +1581,8 @@ object AudioEngine {
         statusText = str(R.string.engine_status_stopped)
         try { socket?.close() } catch (_: Exception) {}
         socket = null
+        tunnel?.let { try { it.socket.close() } catch (_: Exception) {} }
+        tunnel = null; answeredVia.clear(); scannedCodes.clear()
         releaseDevices()
         playoutWatchdog.reset()
         micChain.reset()
@@ -1522,7 +1638,8 @@ object AudioEngine {
                     muted = o.optBoolean("muted", false),
                     alias = o.optString("alias"),
                     lastSeenMs = o.optLong("lastSeenMs", 0L),
-                    pinned = o.optBoolean("pinned", false)
+                    pinned = o.optBoolean("pinned", false),
+                    ips = addressesIn(o)
                 )
                 registry[d.deviceId] = d
             }
@@ -1542,7 +1659,7 @@ object AudioEngine {
                 .put("autoConnect", d.autoConnect).put("micSend", d.micSend)
                 .put("speakerRecv", d.speakerRecv).put("speakerVolume", d.speakerVolume.toDouble())
                 .put("muted", d.muted).put("alias", d.alias)
-                .put("lastSeenMs", d.lastSeenMs).put("pinned", d.pinned))
+                .put("lastSeenMs", d.lastSeenMs).put("pinned", d.pinned).put("ips", JSONArray(d.ips)))
         }
         p.edit().putString("devices", arr.toString()).apply()
         lastRegistrySaveMs = System.currentTimeMillis()
@@ -1639,8 +1756,11 @@ object AudioEngine {
             .maxByOrNull { (if (it.connected) 2 else 0) + (if (it.wantConnect) 1 else 0) }
 
     /** QR pairing: we already hold the PC's token from the code; HELLO proves it via tokenHash. */
-    fun pairWithToken(ip: String, deviceId: String, name: String, os: String, token: String) {
+    fun pairWithToken(ip: String, deviceId: String, name: String, os: String, token: String, more: JSONObject? = null) {
         val s = ensureSession(ip)
+        more?.let { addressesIn(it) }?.takeIf { it.isNotEmpty() }?.let {
+            scannedCodes[deviceId] = Scanned(it, System.currentTimeMillis() + RecoveryPolicy.PAIR_WINDOW_MS); lastAddressProbeMs = 0L
+        }
         s.deviceId = deviceId
         if (name.isNotEmpty()) s.name = name
         if (os.isNotEmpty()) s.os = os
@@ -1837,18 +1957,17 @@ object AudioEngine {
     // ---------------- sending ----------------
 
     private fun sendTo(type: Int, payload: ByteArray, addr: InetAddress, seq: Int = 0, tsUs: Long = Protocol.nowUs(), flags: Int = Protocol.flags(Protocol.CODEC_PCM16, currentRateCode)): Boolean {
-        val sock = socket ?: return false
+        if (socket == null) return false
         val bytes = Protocol.pack(type, flags, seq, tsUs, payload)
-        val packet = DatagramPacket(bytes, bytes.size, addr, Protocol.PORT)
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
             // Taps arrive on the main thread, where Android refuses network use: a goodbye never left.
             // The caller may close the socket next, so wait for the packet to be on its way.
-            val t = Thread({ try { sock.send(packet) } catch (_: Exception) {} }, "tap-send")
+            val t = Thread({ try { transmit(bytes, addr) } catch (_: Exception) {} }, "tap-send")
             t.start()
             try { t.join(200) } catch (_: InterruptedException) {}
             return true
         }
-        return try { sock.send(packet); true } catch (e: Exception) {
+        return try { transmit(bytes, addr); true } catch (e: Exception) {
             if (type == Protocol.TYPE_HELLO) trace("HELLO_SEND_FAILED target=${addr.hostAddress}:${Protocol.PORT} error=${e.javaClass.simpleName}")
             false
         }
@@ -1856,6 +1975,7 @@ object AudioEngine {
 
     private fun sendHello(s: Session) {
         val addr = s.addr ?: run { trace("HELLO_NOT_SENT invalid_address"); return }
+        if (s.helloAttempts >= 2) answeredVia.remove(s.ip) // the way it last answered may be gone
         val paired = pairedFor(s)
         val json = JSONObject()
             .put("app", "PhoneAudioBridge")
@@ -1927,16 +2047,15 @@ object AudioEngine {
      * Windows "public network" firewall profiles).
      */
     private fun sendCodeSearchUnicast(code: String) {
-        val sock = socket ?: return
+        if (socket == null) return
         val bytes = codeSearchPacket(code)
         val targets = LinkedHashSet<String>()
         targets.addAll(sessions.keys)
         targets.addAll(presenceIp.values)
-        for (d in registry.values) if (d.lastIp.isNotEmpty()) targets.add(d.lastIp)
+        for (d in registry.values) { if (d.lastIp.isNotEmpty()) targets.add(d.lastIp); targets.addAll(d.ips) }
         for (ip in targets) {
             try {
-                val addr = InetAddress.getByName(ip) ?: continue
-                sock.send(DatagramPacket(bytes, bytes.size, addr, Protocol.PORT))
+                transmit(bytes, InetAddress.getByName(ip) ?: continue)
                 diag.inc(DiscoveryDiag.Channel.DIRECT, DiscoveryDiag.Dir.SENT)
             } catch (_: Exception) {}
         }
@@ -2012,6 +2131,7 @@ object AudioEngine {
             // nearby list learns THIS phone across the subnet boundary too.
             val prio = LinkedHashSet<Int>()
             prio.addAll(pairedIps)
+            prio.addAll(SubnetSweep.hostSpecs(extras))
             for (v in presenceIp.values) SubnetSweep.parseIpv4(v)?.let { prio.add(it) }
             sweepPlan.reset(
                 SubnetSweep.candidateSubnets(localPhysical, localVirtual, pairedIps, extras),
@@ -2029,13 +2149,11 @@ object AudioEngine {
             } else return
         }
         val batch = sweepPlan.nextBatch(SWEEP_BATCH_PER_TICK)
-        if (batch.isEmpty()) return
-        val sock = socket ?: return
+        if (batch.isEmpty() || socket == null) return
         val bytes = discoverPacket()
         for (target in batch) {
             try {
-                val addr = InetAddress.getByName(SubnetSweep.formatIpv4(target)) ?: continue
-                sock.send(DatagramPacket(bytes, bytes.size, addr, Protocol.PORT))
+                transmit(bytes, InetAddress.getByName(SubnetSweep.formatIpv4(target)) ?: continue)
                 diag.inc(DiscoveryDiag.Channel.SWEEP, DiscoveryDiag.Dir.SENT)
             } catch (_: Exception) {}
         }
@@ -2126,116 +2244,125 @@ object AudioEngine {
 
     // ---------------- receive ----------------
 
-    private fun recvLoop() {
+    private fun recvLoop() = receiveFrom(false) { socket }
+
+    private val receiveLock = Any()
+    private fun receiveFrom(tunnelled: Boolean, source: () -> DatagramSocket?) {
         val buf = ByteArray(4096)
         while (running) {
-            val sock = socket ?: break
+            val sock = source() ?: break
             val pkt = DatagramPacket(buf, buf.size)
             try { sock.receive(pkt) } catch (_: Exception) { continue }
-            val h = Protocol.unpack(buf, pkt.length) ?: continue
-            val ip = pkt.address.hostAddress ?: continue
-            val nowMs = System.currentTimeMillis()
-            when (h.type) {
-                Protocol.TYPE_BEACON, Protocol.TYPE_DISCOVER_RESP -> {
-                    val json = String(buf, Protocol.HEADER_SIZE, pkt.length - Protocol.HEADER_SIZE, Charsets.UTF_8)
-                    onPresence(json, ip, nowMs)
-                }
-                Protocol.TYPE_HELLO_ACK -> {
-                    diag.inc(DiscoveryDiag.Channel.DIRECT, DiscoveryDiag.Dir.RECEIVED)
-                    SubnetSweep.parseIpv4(ip)?.let { sweepPlan.noteResponse(it) }
-                    val s = ensureSession(ip)
-                    val wasConnected = s.connected
-                    if (!wasConnected) trace("HELLO_ACK source=$ip:${pkt.port} attempts=${s.helloAttempts}")
-                    s.manualUntilMs = 0L
-                    s.askedMs = 0L; s.notice = 0; s.heldOff = false
-                    s.addr = pkt.address
-                    s.connected = true
-                    if (!wasConnected) s.connectedSinceMs = nowMs
-                    s.lastRxMs = nowMs
-                    s.lastConnectedMs = nowMs
-                    s.autoFailEpisodes = 0
-                    s.episodeStartMs = 0L
-                    s.helloAttempts = 0
-                    s.firstHelloAttemptMs = 0L
-                    s.reResolving = false
-                    s.resolvingSinceMs = 0L
-                    val json = String(buf, Protocol.HEADER_SIZE, pkt.length - Protocol.HEADER_SIZE, Charsets.UTF_8)
-                    onHelloAck(s, json)
-                    if (h.rateCode != currentRateCode) applyRate(h.rateCode)
-                    statusText = pcsConnected(connectedCount)
-                    if (!wasConnected && s.autoInitiated && s.pendingPairToken == null) {
-                        // §5: auto-connect happened — banner in UI, silent notification in background
-                        s.justAutoConnectedMs = nowMs
-                        onAutoConnected(s)
-                    }
-                }
-                Protocol.TYPE_AUDIO -> {
-                    val s = ensureSession(ip)
-                    s.addr = pkt.address
-                    // Media can overtake a dropped/delayed ACK. It is not
-                    // a completed handshake: keeping it pending allows retries.
-                    if (!s.connected) continue
-                    s.lastRxMs = nowMs
-                    s.reResolving = false
-                    onAudioReceived(s, h, buf, pkt.length)
-                }
-                Protocol.TYPE_PING -> {
-                    // No session, no answer: if our goodbye got lost, the PC notices within seconds.
-                    val s = sessions[ip]
-                    if (s == null || !s.connected) continue
-                    sendTo(Protocol.TYPE_PONG, ByteArray(0), pkt.address, seq = h.seq, tsUs = h.timestampUs)
-                    s.lastRxMs = nowMs
-                }
-                Protocol.TYPE_PONG -> {
-                    val s = sessions[ip] ?: continue
-                    val rtt = (Protocol.nowUs() - h.timestampUs) / 1000.0
-                    if (rtt in 0.0..5000.0) s.rttMs = if (s.rttMs < 0) rtt else s.rttMs * 0.7 + rtt * 0.3
-                    s.lastRxMs = nowMs
-                    s.reResolving = false
-                }
-                Protocol.TYPE_RATE_REQ -> {
-                    if (h.rateCode != currentRateCode) applyRate(h.rateCode)
-                    val f = Protocol.flags(Protocol.CODEC_PCM16, currentRateCode)
-                    sendTo(Protocol.TYPE_RATE_ACK, ByteArray(0), pkt.address, flags = f)
-                }
-                Protocol.TYPE_RATE_ACK -> {
-                    if (pendingRateCode >= 0 && h.rateCode == pendingRateCode) {
-                        applyRate(pendingRateCode)
-                        pendingRateCode = -1
-                    }
-                }
-                Protocol.TYPE_BYE -> {
-                    sessions[ip]?.let {
-                        if (cameraOwner === it) stopCameraRelay()
-                        val json = String(buf, Protocol.HEADER_SIZE, pkt.length - Protocol.HEADER_SIZE, Charsets.UTF_8)
-                        val reason = try { JSONObject(json).optString("reason") } catch (_: Exception) { "" }
-                        onGoodbye(it, reason, nowMs)
-                    }
-                }
-                Protocol.TYPE_SET_VOLUME -> {
-                    // PC-side 手机音量 slider (remote control): apply at
-                    // the SAME registry point the device-card slider uses
-                    // (setSpeakerVolume) — one value, two handles (§3.4).
-                    val s = sessions[ip]
-                    if (s != null) {
-                        val json = String(buf, Protocol.HEADER_SIZE, pkt.length - Protocol.HEADER_SIZE, Charsets.UTF_8)
-                        val v = try { JSONObject(json).optDouble("speakerVolume", Double.NaN) } catch (_: Exception) { Double.NaN }
-                        val deviceId = s.deviceId ?: pairedFor(s)?.deviceId
-                        if (!v.isNaN() && deviceId != null) setSpeakerVolume(deviceId, v.toFloat())
-                    }
-                }
-                Protocol.TYPE_VIDEO_CTRL -> {
-                    // camera-relay control (wave 4): start/stop for THIS
-                    // session only; the relay itself is shared and stops
-                    // when no session wants it any more.
-                    val s = sessions[ip]
-                    if (s != null && s.connected && pkt.port == Protocol.PORT && pkt.address == s.addr) {
-                        val json = String(buf, Protocol.HEADER_SIZE, pkt.length - Protocol.HEADER_SIZE, Charsets.UTF_8)
-                        handleVideoCtrl(s, json)
-                    }
-                }
+            // Wi-Fi and tunnel take turns: everything below belongs to one packet at a time.
+            synchronized(receiveLock) { onPacket(buf, pkt, tunnelled) }
+        }
+    }
 
+    private fun onPacket(buf: ByteArray, pkt: DatagramPacket, tunnelled: Boolean) {
+        val h = Protocol.unpack(buf, pkt.length) ?: return
+        val ip = pkt.address.hostAddress ?: return
+        if (tunnel != null && answeredVia[ip] != tunnelled) answeredVia[ip] = tunnelled
+        val nowMs = System.currentTimeMillis()
+        when (h.type) {
+            Protocol.TYPE_BEACON, Protocol.TYPE_DISCOVER_RESP -> {
+                val json = String(buf, Protocol.HEADER_SIZE, pkt.length - Protocol.HEADER_SIZE, Charsets.UTF_8)
+                onPresence(json, ip, nowMs)
             }
+            Protocol.TYPE_HELLO_ACK -> {
+                diag.inc(DiscoveryDiag.Channel.DIRECT, DiscoveryDiag.Dir.RECEIVED)
+                SubnetSweep.parseIpv4(ip)?.let { sweepPlan.noteResponse(it) }
+                val s = ensureSession(ip)
+                val wasConnected = s.connected
+                if (!wasConnected) trace("HELLO_ACK source=$ip:${pkt.port} attempts=${s.helloAttempts}")
+                s.manualUntilMs = 0L
+                s.askedMs = 0L; s.notice = 0; s.heldOff = false
+                s.addr = pkt.address
+                s.connected = true
+                if (!wasConnected) s.connectedSinceMs = nowMs
+                s.lastRxMs = nowMs
+                s.lastConnectedMs = nowMs
+                s.autoFailEpisodes = 0
+                s.episodeStartMs = 0L
+                s.helloAttempts = 0
+                s.firstHelloAttemptMs = 0L
+                s.reResolving = false
+                s.resolvingSinceMs = 0L
+                val json = String(buf, Protocol.HEADER_SIZE, pkt.length - Protocol.HEADER_SIZE, Charsets.UTF_8)
+                onHelloAck(s, json)
+                if (h.rateCode != currentRateCode) applyRate(h.rateCode)
+                statusText = pcsConnected(connectedCount)
+                if (!wasConnected && s.autoInitiated && s.pendingPairToken == null) {
+                    // §5: auto-connect happened — banner in UI, silent notification in background
+                    s.justAutoConnectedMs = nowMs
+                    onAutoConnected(s)
+                }
+            }
+            Protocol.TYPE_AUDIO -> {
+                val s = ensureSession(ip)
+                s.addr = pkt.address
+                // Media can overtake a dropped/delayed ACK. It is not
+                // a completed handshake: keeping it pending allows retries.
+                if (!s.connected) return
+                s.lastRxMs = nowMs
+                s.reResolving = false
+                onAudioReceived(s, h, buf, pkt.length)
+            }
+            Protocol.TYPE_PING -> {
+                // No session, no answer: if our goodbye got lost, the PC notices within seconds.
+                val s = sessions[ip]
+                if (s == null || !s.connected) return
+                sendTo(Protocol.TYPE_PONG, ByteArray(0), pkt.address, seq = h.seq, tsUs = h.timestampUs)
+                s.lastRxMs = nowMs
+            }
+            Protocol.TYPE_PONG -> {
+                val s = sessions[ip] ?: return
+                val rtt = (Protocol.nowUs() - h.timestampUs) / 1000.0
+                if (rtt in 0.0..5000.0) s.rttMs = if (s.rttMs < 0) rtt else s.rttMs * 0.7 + rtt * 0.3
+                s.lastRxMs = nowMs
+                s.reResolving = false
+            }
+            Protocol.TYPE_RATE_REQ -> {
+                if (h.rateCode != currentRateCode) applyRate(h.rateCode)
+                val f = Protocol.flags(Protocol.CODEC_PCM16, currentRateCode)
+                sendTo(Protocol.TYPE_RATE_ACK, ByteArray(0), pkt.address, flags = f)
+            }
+            Protocol.TYPE_RATE_ACK -> {
+                if (pendingRateCode >= 0 && h.rateCode == pendingRateCode) {
+                    applyRate(pendingRateCode)
+                    pendingRateCode = -1
+                }
+            }
+            Protocol.TYPE_BYE -> {
+                sessions[ip]?.let {
+                    if (cameraOwner === it) stopCameraRelay()
+                    val json = String(buf, Protocol.HEADER_SIZE, pkt.length - Protocol.HEADER_SIZE, Charsets.UTF_8)
+                    val reason = try { JSONObject(json).optString("reason") } catch (_: Exception) { "" }
+                    onGoodbye(it, reason, nowMs)
+                }
+            }
+            Protocol.TYPE_SET_VOLUME -> {
+                // PC-side 手机音量 slider (remote control): apply at
+                // the SAME registry point the device-card slider uses
+                // (setSpeakerVolume) — one value, two handles (§3.4).
+                val s = sessions[ip]
+                if (s != null) {
+                    val json = String(buf, Protocol.HEADER_SIZE, pkt.length - Protocol.HEADER_SIZE, Charsets.UTF_8)
+                    val v = try { JSONObject(json).optDouble("speakerVolume", Double.NaN) } catch (_: Exception) { Double.NaN }
+                    val deviceId = s.deviceId ?: pairedFor(s)?.deviceId
+                    if (!v.isNaN() && deviceId != null) setSpeakerVolume(deviceId, v.toFloat())
+                }
+            }
+            Protocol.TYPE_VIDEO_CTRL -> {
+                // camera-relay control (wave 4): start/stop for THIS
+                // session only; the relay itself is shared and stops
+                // when no session wants it any more.
+                val s = sessions[ip]
+                if (s != null && s.connected && pkt.address == s.addr) {
+                    val json = String(buf, Protocol.HEADER_SIZE, pkt.length - Protocol.HEADER_SIZE, Charsets.UTF_8)
+                    handleVideoCtrl(s, json)
+                }
+            }
+
         }
     }
 
@@ -2289,6 +2416,7 @@ object AudioEngine {
             paired.name = name
             if (os.isNotEmpty()) paired.os = os
             paired.lastSeenMs = nowMs
+            addressesIn(o).let { if (it.isNotEmpty()) paired.ips = it }
             if (changed || nowMs - lastRegistrySaveMs > 15000) saveRegistry()
             // presence edge: (re)appearance after an absence
             if (!s.wasPresent) {
@@ -2912,6 +3040,7 @@ object AudioEngine {
             // cross-subnet unicast sweep (v2.2.3 FB-6): the only
             // discovery channel that crosses routers between subnets
             driveSweep(nowMs)
+            probeKnownAddresses(nowMs)
 
             // periodic paired probing (hardening §5.1): stored-IP
             // attempts are no longer only event-driven — a paired PC

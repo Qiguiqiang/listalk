@@ -78,8 +78,8 @@
     <string name="ns_soft_label">Gentle (keeps the room as it sounds)</string>
     <string name="settings_input_device_label">Input device</string>
     <string name="settings_network_title">Other subnets</string>
-    <string name="settings_extra_subnets_desc">Usually left empty. Only when the PC is on another subnet than this phone, enter that subnet here; separate several with commas.</string>
-    <string name="extra_subnets_hint">e.g. 192.168.88.0/24</string>
+    <string name="settings_extra_subnets_desc">Usually left empty. If the PC is on another subnet or reached through a VPN or mesh (OpenVPN, WireGuard, Tailscale), enter its subnet or its address there; separate several with commas.</string>
+    <string name="extra_subnets_hint">e.g. 192.168.88.0/24, 100.101.2.3</string>
     <string name="extra_subnets_saved_toast">Saved. LisTalk will look there too</string>
     <string name="settings_notifications_title">Event notifications</string>
     <string name="settings_notifications_desc">When a PC connects by itself, or comes back and asks. The permanent “running” notification is required by Android and not affected.</string>
@@ -228,7 +228,7 @@
     <string name="engine_status_stopped">Stopped</string>
     <string name="engine_status_disconnected_reconnecting">Connection to %1$s lost. Reconnecting…</string>
     <string name="engine_status_isolated">“%1$s” is visible but does not answer. Most likely its firewall blocks LisTalk, or the router isolates devices, as guest networks do</string>
-    <string name="engine_status_wrong_network">This phone is not on Wi-Fi, or a VPN is on, so it cannot find the PC</string>
+    <string name="engine_status_wrong_network">This phone is neither on Wi-Fi nor in a VPN with the PC, so it cannot find it</string>
     <string name="engine_status_send_no_receive">No PC has answered so far. Check that LisTalk is open on the PC and that both are on the same Wi-Fi, not a guest network</string>
     <string name="engine_status_auto_paused">Several attempts failed, so auto-connect is paused. Tap the PC to try again</string>
     <string name="engine_status_reconnecting">Reconnecting…</string>

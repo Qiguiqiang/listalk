@@ -57,6 +57,27 @@ fun main() {
         "paired subnet survives a flood of virtual adapters: ${evict.map { fmt(it) }}")
     expect(evict.size == SubnetSweep.MAX_SUBNETS, "cap still holds under virtual flood (${evict.size})")
     expect(evict[1] == ip("10.0.0.0"), "physical local ranks above virtual locals: ${evict.map { fmt(it) }}")
+    val typed = SubnetSweep.candidateSubnets(listOf(ip("10.0.0.5")), virt, emptyList(), listOf("100.101.2.3"))
+    expect(typed[1] == ip("100.101.2.0"), "what the user typed ranks above virtual adapters")
+    expect(SubnetSweep.hostSpecs(listOf("100.101.2.3", "192.168.88.0/24", "192.168.88", "10.0.0.0")) == listOf(ip("100.101.2.3")), "a single address is asked first")
+
+    // ---- the way out while a VPN is up beside the Wi-Fi ----
+    fun net(s: String) = s.split('/').let { RoutePick.Prefix(ip(it[0]), it[1].toInt()) }
+    val home = listOf(net("192.168.23.55/24"), net("0.0.0.0/0"))
+    val split = listOf(net("10.8.0.6/32"), net("10.8.0.0/24"), net("192.168.99.0/24"))
+    val full = listOf(net("10.8.0.6/24"), net("0.0.0.0/1"), net("128.0.0.0/1"))
+    val mesh = listOf(net("100.64.0.9/32"), net("100.64.0.0/10"))
+    fun way(to: String, lan: List<RoutePick.Prefix>, vpn: List<RoutePick.Prefix>) = RoutePick.pick(ip(to), lan, vpn)
+    expect(way("192.168.23.7", home, split) == RoutePick.Way.LAN, "a PC at home stays on the Wi-Fi")
+    expect(way("10.8.0.1", home, split) == RoutePick.Way.TUNNEL, "a PC in the VPN goes through the VPN")
+    expect(way("192.168.99.4", home, split) == RoutePick.Way.TUNNEL, "a network behind the VPN goes through the VPN")
+    expect(way("192.168.88.4", home, split) == RoutePick.Way.LAN, "a routed subnet at home stays on the Wi-Fi")
+    expect(way("192.168.23.7", home, full) == RoutePick.Way.LAN, "a VPN for everything does not swallow the home network")
+    expect(way("192.168.88.4", home, full) == RoutePick.Way.BOTH, "unknown whereabouts: both ways are tried")
+    expect(way("100.101.2.3", home, mesh) == RoutePick.Way.TUNNEL, "mesh address")
+    expect(way("10.8.0.1", emptyList(), full) == RoutePick.Way.TUNNEL, "VPN over mobile data, no Wi-Fi")
+    expect(way("192.168.23.7", home, listOf(net("192.168.23.0/24"))) == RoutePick.Way.LAN, "same subnet on both sides: Wi-Fi first")
+
     val many = (1..10).map { "10.0.$it.0/24" }
     expect(SubnetSweep.candidateSubnets(emptyList(), emptyList(), emptyList(), many).size == SubnetSweep.MAX_SUBNETS,
         "candidates capped at MAX_SUBNETS=${SubnetSweep.MAX_SUBNETS}")

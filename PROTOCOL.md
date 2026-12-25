@@ -34,7 +34,7 @@ Sample-rate codes: `0 = 48000`, `1 = 24000`, `2 = 16000`.
 |---|---|---|
 | 0 | AUDIO | PCM16 LE mono, 10 ms frame: 960 B @48k, 480 B @24k, 320 B @16k |
 | 1 | DISCOVER | JSON `{app, kind:"discover", name, deviceId}` broadcast (phone → all) |
-| 2 | DISCOVER_RESP | JSON `{app, kind, name, os, deviceId, tokenHash, appVersion, protoVersion}` |
+| 2 | DISCOVER_RESP | JSON `{app, kind, name, os, deviceId, tokenHash, appVersion, protoVersion, ips?}` |
 | 3 | HELLO | JSON `{name, deviceId, rate, codec, appVersion, protoVersion, tokenHash?, pairCode?, pairQr?, pairTap?, speakerVolume?, caps?}` — `speakerVolume` (0.0..1.0) is this PC's per-device speaker gain as currently held on the phone; the PC initializes its 手机音量 slider from it; `caps` lists optional capabilities (see "Camera relay") |
 | 4 | HELLO_ACK | JSON `{deviceId, name, os, rate, codec, appVersion, protoVersion, token?, verifyCode?, caps?}` |
 | 5 | PING | empty; header timestamp echoed back |
@@ -43,7 +43,7 @@ Sample-rate codes: `0 = 48000`, `1 = 24000`, `2 = 16000`.
 | 8 | RATE_ACK | flags carry the accepted rate code |
 | 9 | BYE | empty, courtesy close |
 | 10 | SET_VOLUME | JSON `{"speakerVolume":0.0..1.0}` (PC → phone): set the sending PC's per-device speaker gain on the phone — the same registry value the phone's device-card slider edits, applied at the same mix point |
-| 11 | BEACON | JSON `{app, kind:"beacon", name, os, deviceId, tokenHash, appVersion, protoVersion}` — PC broadcasts every 1 s |
+| 11 | BEACON | JSON `{app, kind:"beacon", name, os, deviceId, tokenHash, appVersion, protoVersion, ips?}` — PC broadcasts every 1 s |
 | 12 | VIDEO_CONFIG | JSON `{codec:"h264", width, height, fps, rotation, mirrored, lensFacing, csd}` (phone → PC): camera stream parameters; `csd` is base64 of the Annex-B SPS+PPS byte stream from the encoder. Sent 3× on every (re)start and on parameter change |
 | 13 | VIDEO_DATA | Binary (phone → PC): 10-byte fragmentation subheader + H.264 access-unit chunk (see "Camera relay" below) |
 | 14 | VIDEO_CTRL | JSON, both ways: PC → phone `{action:"start"/"stop", quality:"720p"/"1080p"}`; phone → PC `{action:"state", streaming:true/false, reason?}` |
@@ -70,7 +70,12 @@ Sample-rate codes: `0 = 48000`, `1 = 24000`, `2 = 16000`.
   and the user only confirms when both screens agree. The phone stores the
   pairing in its registry **only after** that confirm.
 - QR code content (PC → phone, out of band):
-  `{"app":"AirBridge","v":1,"deviceId","name","os","ip","port","token"}`.
+  `{"app":"AirBridge","v":1,"deviceId","name","os","ip","port","token","ips"?}`.
+- `ips` (beacon, DISCOVER_RESP, QR; optional): every IPv4 address the PC may be
+  reached at, likeliest first, at most 6 — LAN, VPN, mesh. The phone remembers
+  them and, while the PC is not heard, asks each with a unicast DISCOVER; the
+  address that answers is used. While a VPN is up the phone keeps its Wi-Fi
+  socket and opens a second one inside the VPN; the more precise route wins.
 - Pairing-code lookup transport (v2.1, fixes C3): when the user enters a
   pairing code, the phone sends its DISCOVER probe not only to the LAN
   broadcast address but also by **unicast fan-out** to every IP it already

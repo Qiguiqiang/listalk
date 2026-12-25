@@ -2047,7 +2047,7 @@ class MainActivity : Activity() {
         }
         closeScan()
         withReadyBridge {
-            AudioEngine.pairWithToken(ip, deviceId, o.optString("name"), o.optString("os"), token)
+            AudioEngine.pairWithToken(ip, deviceId, o.optString("name"), o.optString("os"), token, o)
             awaitPairing(deviceId, R.string.chip_connecting)
         }
     }

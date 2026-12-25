@@ -76,14 +76,18 @@ object SubnetSweep {
     fun splitSpecs(raw: String): List<String> =
         raw.split(',', ';', '\n', '\r', ' ', '\t').map { it.trim() }.filter { it.isNotEmpty() }
 
+    /** Entries that name one machine ("100.101.2.3"): asked before the rest of its subnet. */
+    fun hostSpecs(specs: List<String>): List<Int> =
+        specs.filter { '/' !in it }.mapNotNull { parseIpv4(it) }.filter { (it and 0xFF) in FIRST_HOST..LAST_HOST }
+
     /**
      * Ordered, deduped candidate /24 networks, capped at [MAX_SUBNETS],
      * ordered by VALUE (discovery hardening, F9): paired devices' subnets
      * FIRST — they are added before anything else, so no pile of local
      * virtual/VPN adapters (Hyper-V/WSL/VMware/TAP…) can ever evict the
      * subnet a paired device actually lives on — then local PHYSICAL
-     * (Ethernet/WiFi) subnets, then local VIRTUAL subnets, then the
-     * user's extra subnets. Callers classify their interface addresses
+     * (Ethernet/WiFi) subnets, then the user's extra subnets, then
+     * local VIRTUAL subnets. Callers classify their interface addresses
      * into the two local lists.
      */
     fun candidateSubnets(
@@ -98,8 +102,8 @@ object SubnetSweep {
         }
         for (ip in pairedIps) add(subnet24(ip))
         for (ip in localPhysicalIps) add(subnet24(ip))
-        for (ip in localVirtualIps) add(subnet24(ip))
         for (spec in extraSpecs) parseSubnetSpec(spec)?.let { add(it) }
+        for (ip in localVirtualIps) add(subnet24(ip))
         return out
     }
 
@@ -122,6 +126,30 @@ object SubnetSweep {
         add(subnet or 254) // alternate gateway convention
         for (host in FIRST_HOST..LAST_HOST) add(subnet or host)
         return out
+    }
+}
+
+/** Which way leads to an address while a VPN or mesh tunnel is up beside the Wi-Fi. */
+object RoutePick {
+    data class Prefix(val net: Int, val bits: Int) {
+        fun covers(ip: Int): Boolean = bits <= 0 || ((ip xor net) ushr (32 - bits)) == 0
+    }
+    enum class Way { LAN, TUNNEL, BOTH }
+
+    /**
+     * The more precise route wins, the Wi-Fi on a tie. A tunnel that takes
+     * "everything" says nothing about where a private address lives (it may be a
+     * routed subnet at home), so both ways are tried until one answers.
+     */
+    fun pick(ip: Int, lan: List<Prefix>, tunnel: List<Prefix>): Way {
+        fun best(of: List<Prefix>) = of.filter { it.bits > 1 && it.covers(ip) }.maxOfOrNull { it.bits } ?: 0
+        val l = best(lan); val t = best(tunnel)
+        return when {
+            t > l -> Way.TUNNEL
+            l > 0 -> Way.LAN
+            tunnel.any { it.bits <= 1 && it.covers(ip) } -> Way.BOTH
+            else -> Way.LAN
+        }
     }
 }
 

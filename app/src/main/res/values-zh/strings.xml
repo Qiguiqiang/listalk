@@ -75,8 +75,8 @@
     <string name="ns_soft_label">轻柔（保留现场原来的声音）</string>
     <string name="settings_input_device_label">输入设备</string>
     <string name="settings_network_title">跨网段查找</string>
-    <string name="settings_extra_subnets_desc">一般不用填。只有电脑和手机不在同一个网段时，才在这里填电脑所在的网段，多个用逗号隔开。</string>
-    <string name="extra_subnets_hint">如 192.168.88.0/24</string>
+    <string name="settings_extra_subnets_desc">一般不用填。电脑在别的网段，或者要经过 VPN、异地组网（OpenVPN、WireGuard、Tailscale 等）才能到时，在这里填电脑所在的网段或它的地址，多个用逗号隔开。</string>
+    <string name="extra_subnets_hint">如 192.168.88.0/24, 100.101.2.3</string>
     <string name="extra_subnets_saved_toast">已保存，找电脑时也会查这些网段</string>
     <string name="settings_notifications_title">事件通知</string>
     <string name="settings_notifications_desc">自动连上、电脑回来时询问等通知。常驻的“运行中”通知是系统要求的，不受此开关影响。</string>
@@ -225,7 +225,7 @@
     <string name="engine_status_stopped">已停止</string>
     <string name="engine_status_disconnected_reconnecting">与 %1$s 的连接中断，自动重连中…</string>
     <string name="engine_status_isolated">能看到“%1$s”，但连不上。多半是电脑的防火墙拦住了 LisTalk，或路由器开了设备隔离（访客网络常见）</string>
-    <string name="engine_status_wrong_network">手机没连着 Wi-Fi，或正开着 VPN，所以找不到电脑</string>
+    <string name="engine_status_wrong_network">手机没连着 Wi-Fi，也没和电脑在同一个 VPN 里，所以找不到电脑</string>
     <string name="engine_status_send_no_receive">一直没有收到电脑的回应。请确认电脑上开着 LisTalk，并和手机连着同一个 Wi-Fi（访客网络通常不行）</string>
     <string name="engine_status_auto_paused">连了几次都没成功，已暂停自动连接。点那台电脑可以再试</string>
     <string name="engine_status_reconnecting">正在重新连接…</string>

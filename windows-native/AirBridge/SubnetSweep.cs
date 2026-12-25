@@ -70,7 +70,7 @@ public static class SubnetSweep
     /// paired devices' subnets FIRST (added before anything else, so a pile
     /// of local virtual/VPN adapters can never evict the subnet a paired
     /// phone actually lives on), then local PHYSICAL (Ethernet/WiFi)
-    /// subnets, then local VIRTUAL subnets, then the user's extra subnets.
+    /// subnets, then the user's extra subnets, then local VIRTUAL subnets.
     /// Callers classify their interface addresses into the two local lists.</summary>
     public static List<int> CandidateSubnets(List<int> localPhysicalIps, List<int> localVirtualIps, List<int> pairedIps, List<string> extraSpecs)
     {
@@ -78,11 +78,16 @@ public static class SubnetSweep
         void Add(int n) { if (!outp.Contains(n) && outp.Count < MaxSubnets) outp.Add(n); }
         foreach (var ip in pairedIps) Add(Subnet24(ip));
         foreach (var ip in localPhysicalIps) Add(Subnet24(ip));
-        foreach (var ip in localVirtualIps) Add(Subnet24(ip));
         foreach (var spec in extraSpecs)
             if (TryParseSubnetSpec(spec, out int n)) Add(n);
+        foreach (var ip in localVirtualIps) Add(Subnet24(ip));
         return outp;
     }
+
+    /// <summary>Entries that name one machine ("100.101.2.3"): asked before the rest of its subnet.</summary>
+    public static List<int> HostSpecs(IEnumerable<string> specs) =>
+        specs.Where(s => !s.Contains('/')).Select(s => TryParseIpv4(s, out int v) ? v : 0)
+             .Where(v => (v & 0xFF) is >= FirstHost and <= LastHost).ToList();
 
     /// <summary>Interface classification for the candidate ordering: is this
     /// adapter a virtual/VPN one (Hyper-V, WSL, VMware, VirtualBox, TAP/TUN,

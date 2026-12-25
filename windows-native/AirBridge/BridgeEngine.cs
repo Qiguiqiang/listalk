@@ -536,6 +536,7 @@ public sealed partial class BridgeEngine
             ["appVersion"] = Protocol.AppVersion,
             ["protoVersion"] = Protocol.ProtoVersion,
         };
+        resp["ips"] = LocalIps();
         if (pressed is not null) resp[pressed] = true;
         Send(Protocol.TypeDiscoverResp, JsonBytes(resp), 0, 0, RateCode, addr);
     }
@@ -548,6 +549,7 @@ public sealed partial class BridgeEngine
         ["tokenHash"] = string.IsNullOrEmpty(Config.Token) ? "" : Protocol.TokenHash(Config.Token),
         ["appVersion"] = Protocol.AppVersion,
         ["protoVersion"] = Protocol.ProtoVersion,
+        ["ips"] = LocalIps(),
     });
 
     private void BeaconLoop(CancellationToken ct)
@@ -657,7 +659,8 @@ public sealed partial class BridgeEngine
         if (sig != _sweepSig)
         {
             _sweepSig = sig;
-            _sweep.Reset(SubnetSweep.CandidateSubnets(localPhysical, localVirtual, pairedIps, extras), pairedIps, ownIps);
+            _sweep.Reset(SubnetSweep.CandidateSubnets(localPhysical, localVirtual, pairedIps, extras),
+                pairedIps.Concat(SubnetSweep.HostSpecs(extras)).ToList(), ownIps);
             _sweepCycleDoneUtc = DateTime.MinValue;
         }
         // Sweep modes (hardening §5.5, F10): the tray is this product's
@@ -1066,16 +1069,25 @@ public sealed partial class BridgeEngine
         d.TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
 
     private static string _localIp = "127.0.0.1";
+    private static string[] _localIps = [];
     private static long _localIpUntilMs;
     /// <summary>Where a phone on the same network reaches this PC. The default route cannot tell:
     /// with a VPN or proxy adapter it leads to an address that exists only inside this PC, and
     /// the pairing QR code would send the phone there.</summary>
-    public static string LocalIp()
+    public static string LocalIp() { ReadLocalIps(); return _localIp; }
+
+    /// <summary>Every address a phone may reach this PC at, the likeliest first: at home, in a VPN,
+    /// in a mesh. Networks that exist only inside this PC are left out.</summary>
+    public static string[] LocalIps() { ReadLocalIps(); return _localIps; }
+
+    private static readonly string[] InsideOnly = ["hyper-v", "vethernet", "vmware", "virtualbox", "vbox", "wsl", "docker", "loopback", "bluetooth"];
+
+    private static void ReadLocalIps()
     {
-        if (NowMs() < _localIpUntilMs) return _localIp; // the UI asks twice a second
+        if (NowMs() < _localIpUntilMs) return; // the UI asks twice a second
         try
         {
-            _localIp = (from ni in NetworkInterface.GetAllNetworkInterfaces()
+            var all = (from ni in NetworkInterface.GetAllNetworkInterfaces()
                         where ni.OperationalStatus == OperationalStatus.Up && ni.NetworkInterfaceType != NetworkInterfaceType.Loopback
                         let ip = ni.GetIPProperties()
                         from own in ip.UnicastAddresses
@@ -1083,11 +1095,14 @@ public sealed partial class BridgeEngine
                         let real = !SubnetSweep.IsVirtualInterface(ni.Name, ni.Description, ni.NetworkInterfaceType)
                         let routed = ip.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork)
                         orderby real && routed descending, real descending, routed descending
-                        select own.Address.ToString()).FirstOrDefault() ?? "127.0.0.1";
+                        select (Ip: own.Address.ToString(), Name: (ni.Name + " " + ni.Description).ToLowerInvariant())).ToList();
+            _localIp = all.Count > 0 ? all[0].Ip : "127.0.0.1";
+            // 169.254: no network at all. 198.18: made up by proxy programs.
+            _localIps = all.Where(a => !InsideOnly.Any(a.Name.Contains) && !a.Ip.StartsWith("169.254.") && !a.Ip.StartsWith("198.18."))
+                           .Select(a => a.Ip).Distinct().Take(6).ToArray();
         }
         catch { /* keep the last known one */ }
         _localIpUntilMs = NowMs() + 5000;
-        return _localIp;
     }
 
     /// <summary>Exact QR payload string per PROTOCOL.md.</summary>
@@ -1095,6 +1110,6 @@ public sealed partial class BridgeEngine
     {
         ["app"] = "AirBridge", ["v"] = 1, ["deviceId"] = Config.DeviceId,
         ["name"] = Environment.MachineName, ["os"] = "Windows",
-        ["ip"] = LocalIp(), ["port"] = Config.Port, ["token"] = Config.Token,
+        ["ip"] = LocalIp(), ["port"] = Config.Port, ["token"] = Config.Token, ["ips"] = LocalIps(),
     });
 }
