@@ -439,6 +439,11 @@ public sealed partial class BridgeEngine
         // — it must be a logged, UI-visible state, not a silent void.
         _ = Task.Run(async () =>
         {
+            if (Protocol.IsPortablePreview)
+            {
+                EmitLog(Loc.T("[防火墙] 预览版不会添加或修改规则；请仅使用受信任的专用局域网。", "[Firewall] Preview never adds or changes rules; use a trusted private LAN."));
+                return;
+            }
             var st = await Firewall.CheckAsync();
             EmitLog(st == FirewallGuard.State.Ok
                 ? "[防火墙] 入站规则已就绪（UDP 47731）"

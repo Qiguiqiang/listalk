@@ -211,6 +211,7 @@ public static class AutoStart
     public static void Apply(bool enabled)
     {
         if (!OperatingSystem.IsWindows() || AppConfig.IsTestProfile) return;
+        if (Protocol.IsPortablePreview) return; // In particular do not delete the installed app's startup value.
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);

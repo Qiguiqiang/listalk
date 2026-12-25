@@ -5,4 +5,8 @@
     <PackageReference Include="Avalonia.Desktop" Version="11.2.0" />
     <PackageReference Include="QRCoder" Version="1.6.0" />
   </ItemGroup>
+  <PropertyGroup Condition="'$(LisTalkPortablePreview)' == 'true'">
+    <TargetFramework>net10.0</TargetFramework>
+    <DefineConstants>$(DefineConstants);LISTALK_PORTABLE_PREVIEW</DefineConstants>
+  </PropertyGroup>
 </Project>
