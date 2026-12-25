@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="@style/BaseTheme">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:colorBackgroundFloating">@color/menu</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:windowLightStatusBar">@bool/light</item>
+        <item name="android:windowLightNavigationBar">@bool/light</item>
+        <!-- Cursors, underlines and the like stay neutral; Skin colours the rest. -->
+        <item name="android:colorAccent">@color/text2</item>
+        <item name="android:buttonStyle">@style/AppButton</item>
+        <item name="android:switchStyle">@style/AppSwitch</item>
+        <item name="android:alertDialogTheme">@style/AppDialog</item>
+    </style>
+
+    <!-- Buttons say what the hints call them: no automatic capitals. -->
+    <style name="AppButton" parent="@android:style/Widget.Material.Button">
+        <item name="android:textAllCaps">false</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+
+    <style name="AppSwitch" parent="@android:style/Widget.Material.CompoundButton.Switch">
+        <item name="android:track">@drawable/switch_track</item>
+        <item name="android:thumb">@drawable/switch_thumb</item>
+        <item name="android:switchMinWidth">46dp</item>
+        <item name="android:background">@null</item>
+    </style>
+
+    <style name="AppDialog" parent="@style/BaseDialog">
+        <item name="android:windowBackground">@drawable/bg_dialog</item>
+        <item name="android:colorBackgroundFloating">@color/menu</item>
+        <item name="android:colorAccent">@color/text1</item>
+        <item name="android:buttonBarButtonStyle">@style/AppDialogButton</item>
+    </style>
+
+    <style name="AppDialogButton" parent="@android:style/Widget.Material.Button.Borderless.Colored">
+        <item name="android:textAllCaps">false</item>
+    </style>
+</resources>

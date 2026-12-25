@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The clear edge keeps the knob inside the track. White: the view gives it its colour. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <size android:width="26dp" android:height="26dp" />
+    <solid android:color="#FFFFFF" />
+    <stroke android:width="3dp" android:color="#00000000" />
+</shape>

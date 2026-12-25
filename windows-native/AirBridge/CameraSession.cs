@@ -12,26 +12,53 @@ public sealed partial class BridgeEngine
     private volatile string _cameraRequest="", _cameraPhoneId="", _confirmedCameraPhoneId="";
     private volatile string _cameraConfigIdentity="";
     private readonly ConcurrentQueue<(string Request,byte[] Payload)> _cameraQueue=new();
-    public string CameraStatus {get;private set;}="";
-    public bool CameraRequested=>_cameraRequest.Length!=0;
+    private long _cameraAskedMs, _cameraRenewedMs, _cameraFpsMark;
+    private volatile bool _cameraFromPhone;
+    private volatile Func<string>? _cameraNote; // a recipe, not a text: it follows a language switch
 
-    public bool StartVideo(string quality="preview")
+    public bool CameraRequested=>_cameraRequest.Length!=0;
+    /// <summary>Pictures are arriving.</summary>
+    public bool CameraLive { get { lock(_frameLock) return VideoStreaming && _latestFrame!=null; } }
+    /// <summary>Pictures in the last second.</summary>
+    public int CameraFps {get;private set;}
+    /// <summary>What is going on, or why the camera last went off. Empty when there is nothing to say.</summary>
+    public string CameraStatus =>
+        !CameraRequested ? _cameraNote?.Invoke() ?? "" :
+        CameraLive ? "" :
+        VideoStreaming || _cameraFromPhone ? Loc.T("手机正在打开摄像头…","The phone is opening its camera…") :
+        Loc.T("请在手机上点「允许」。没看到提示的话，先在手机上打开 LisTalk","Tap Allow on the phone. If nothing shows up there, open LisTalk on it first");
+    /// <summary>The camera was switched on at the phone.</summary>
+    public event Action? CameraOffered;
+
+    public bool StartVideo()
     {
         var ep=_confirmedCameraPeer;
         if(!Connected || ep==null || !ep.Equals(Peer) || !PhoneVideoCapable) {
-            CameraStatus=Loc.T("请连接支持摄像头共享的新版手机端。","Connect an updated phone that supports camera sharing."); return false;
+            _cameraNote=()=>Loc.T("请先连接手机，并把手机上的 LisTalk 更新到最新版","Connect a phone with the latest LisTalk first"); return false;
         }
         StopVideo();
-        _cameraPhoneId=_confirmedCameraPhoneId; _cameraEndpoint=ep;
+        _cameraPhoneId=_confirmedCameraPhoneId; _cameraEndpoint=ep; _cameraAskedMs=NowMs();
         _cameraRequest=Guid.NewGuid().ToString("N");
-        CameraStatus=Loc.T("请在手机点「摄像头」并确认这台电脑。","Tap Camera on the phone and confirm this computer.");
         return RenewVideoRequest();
     }
+
+    /// <summary>Once a second: keep the request alive, and give up when nobody answers it.</summary>
+    private void TickCamera()
+    {
+        CameraFps=(int)(VideoFramesDecoded-_cameraFpsMark); _cameraFpsMark=VideoFramesDecoded;
+        if(!CameraRequested) return;
+        if(!VideoStreaming && NowMs()-_cameraAskedMs>60_000)
+            EndCamera(()=>Loc.T("手机一直没有回应，已取消","The phone did not answer, so the request was cancelled"));
+        else if(NowMs()-_cameraRenewedMs>=2000) RenewVideoRequest();
+    }
+    private void EndCamera(Func<string> why){ StopVideo(); _cameraNote=why; StateChanged?.Invoke(); }
+
     private bool CameraPeerMatches(IPEndPoint ep)=>Connected && CameraRequested && ep.Equals(Peer) && ep.Equals(_cameraEndpoint) && ep.Equals(_confirmedCameraPeer) && _cameraPhoneId==_confirmedCameraPhoneId;
     public bool RenewVideoRequest()
     {
         var ep=_cameraEndpoint;
         if(ep==null || !CameraPeerMatches(ep)){ StopVideo(); return false; }
+        _cameraRenewedMs=NowMs();
         return Send(Protocol.TypeVideoCtrl,JsonBytes(new {action="request",request=_cameraRequest}),0,0,RateCode,ep);
     }
     public void StopVideo()
@@ -41,19 +68,42 @@ public sealed partial class BridgeEngine
             _cameraRequest=""; _cameraEndpoint=null; _cameraConfigIdentity="";
             CurrentVideoConfig=null; VideoStreaming=false; _latestFrame=null;
         }
+        _cameraFromPhone=false; _cameraNote=null;
         if(ep!=null && id.Length!=0)
             Send(Protocol.TypeVideoCtrl,JsonBytes(new {action="stop",request=id}),0,0,RateCode,ep);
-        VirtualCamera?.Stop();
+        DesktopCamera?.Stop();
         while(_cameraQueue.TryDequeue(out _)){}
     }
-    private void AcceptCameraState(byte[] payload){
-        var o=ParseJson(payload); if(Str(o,"request")!=_cameraRequest || Str(o,"action")!="state") return;
+    private void HandleCameraControl(byte[] payload,IPEndPoint addr){
+        var o=ParseJson(payload); var action=Str(o,"action");
+        if(action=="offer"){ AcceptCameraOffer(addr); return; }
+        if(action!="state" || !CameraPeerMatches(addr) || Str(o,"request")!=_cameraRequest) return;
         if(o.TryGetValue("streaming",out var el) && el.ValueKind==JsonValueKind.True) return;
         var reason=Str(o,"reason");
-        if(reason=="awaiting_phone_approval")return;
-        StopVideo();
-        CameraStatus=reason.Length>0?reason:Loc.T("手机已停止共享。","The phone stopped sharing.");
+        if(reason!="awaiting_phone_approval") EndCamera(()=>CameraEndText(reason));
     }
+    /// <summary>The camera was switched on at the phone. Our request is the answer to
+    /// that tap; the phone opens its camera for it without asking a second time.</summary>
+    private void AcceptCameraOffer(IPEndPoint addr){
+        if(!Connected || !PhoneVideoCapable || !addr.Equals(Peer) || !addr.Equals(_confirmedCameraPeer)) return;
+        if(CameraRequested){ RenewVideoRequest(); return; } // the offer repeats until the phone sees a request
+        if(!StartVideo()) return;
+        _cameraFromPhone=true;
+        EmitLog($"[摄像头] {PeerName} 在手机上打开了摄像头");
+        CameraOffered?.Invoke(); StateChanged?.Invoke();
+    }
+    private static string CameraEndText(string reason)=>reason switch {
+        "" => Loc.T("手机上关闭了摄像头","The camera was switched off on the phone"),
+        "declined" => Loc.T("手机上选择了拒绝","Not allowed on the phone"),
+        "no_permission" => Loc.T("手机没有给 LisTalk 相机权限","LisTalk has no camera permission on the phone"),
+        "left_app" => Loc.T("手机离开了 LisTalk，摄像头已自动关闭","The phone left LisTalk, so its camera went off"),
+        "moved" => Loc.T("手机改为共享给另一台电脑","The phone is now sharing with another PC"),
+        "camera_in_use" => Loc.T("手机的摄像头正被其他应用占用","Another app is using the phone camera"),
+        "no_camera" => Loc.T("这台手机没有可用的摄像头","This phone has no usable camera"),
+        "camera_error" => Loc.T("手机的摄像头打开失败，请再试一次","The phone could not open its camera. Try again"),
+        // The phone adds the cause after a colon.
+        _ => Loc.F("手机的摄像头打开失败，请再试一次（{0}）","The phone could not open its camera. Try again ({0})",reason.Replace("camera_error: ","")),
+    };
     private void AcceptCameraConfig(byte[] payload){
         var o=ParseJson(payload); var id=Str(o,"request"); var generation=Str(o,"streamId");
         int N(string k)=>o.TryGetValue(k,out var el) && el.ValueKind==JsonValueKind.Number && el.TryGetInt32(out int v)?v:0;
@@ -64,7 +114,6 @@ public sealed partial class BridgeEngine
             CurrentVideoConfig=new VideoStreamConfig(w,h,fps,rot,o.TryGetValue("mirrored",out var m)&&m.ValueKind==JsonValueKind.True,Str(o,"lensFacing"),null);
             _cameraConfigIdentity=generation; VideoStreaming=true;
         }
-        CameraStatus=Loc.T("已收到手机配置，正在等画面。","Phone ready; waiting for the first frame.");
         StateChanged?.Invoke();
     }
     private void AcceptCameraPacket(byte[] pkt){
@@ -98,7 +147,9 @@ public sealed partial class BridgeEngine
             if(!VideoStreaming||id!=_cameraRequest||CurrentVideoConfig!=c)return;
             _latestFrame=pixels; _latestFrameW=c.Width; _latestFrameH=c.Height; _latestFrameIndex=++_videoFrameSeq;
         }
-        VideoFramesDecoded++; VideoFrameArrived?.Invoke();
+        VideoFramesDecoded++;
+        DesktopCamera?.Publish(pixels,c.Width,c.Height,c);
+        VideoFrameArrived?.Invoke();
     }
     internal static byte[]? DecodeCameraJpeg(byte[] bytes,int w,int h){
         if(w is <160 or >1280 || h is <120 or >960 || bytes.Length is <4 or >250000)return null;

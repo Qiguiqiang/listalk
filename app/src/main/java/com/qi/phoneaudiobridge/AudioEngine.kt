@@ -62,10 +62,25 @@ object AudioEngine {
         // persisted language (pre-33; a pass-through on 33+, where the
         // framework per-app locale governs). Re-wrapping on every attach
         // lets a fresh activity/service pick up a language change.
-        appContext = AppLocale.wrap(context.applicationContext)
+        val ctx = AppLocale.wrap(context.applicationContext)
+        appContext = ctx
+        val language = ctx.resources.configuration.locales[0].toLanguageTag()
+        val switched = attachedLanguage.isNotEmpty() && attachedLanguage != language
+        attachedLanguage = language
+        ownerDeviceName(ctx)?.let { phoneName = it }
+        if (switched) refreshServiceForeground() // the ongoing notification follows the switch
         if (statusText.isEmpty()) statusText = str(R.string.engine_status_not_started)
         if (playoutDiagText.isEmpty()) playoutDiagText = str(R.string.playout_diag_not_started)
     }
+    @Volatile private var attachedLanguage = ""
+
+    /** The name this phone's owner gave it. The model is often only a code such as 2211133C. */
+    private fun ownerDeviceName(ctx: Context): String? = try {
+        android.provider.Settings.Global.getString(ctx.contentResolver, android.provider.Settings.Global.DEVICE_NAME)
+            ?.trim()?.takeIf { it.isNotEmpty() }
+    } catch (_: Exception) { null }
+
+    fun pcsConnected(n: Int): String = appContext?.resources?.getQuantityString(R.plurals.pcs_connected, n, n) ?: ""
     private const val TAG = "AirBridge"
 
     // ---------------- persistent registry ----------------
@@ -118,6 +133,7 @@ object AudioEngine {
         @Volatile var autoPaused = false
         @Volatile var episodeStartMs = 0L
         @Volatile var lastConnectedMs = 0L
+        @Volatile var connectedSinceMs = 0L
         @Volatile var justAutoConnectedMs = 0L
         // leave / re-entry tracking (v2.1 settings system): presence edges
         @Volatile var wasPresent = false
@@ -132,6 +148,14 @@ object AudioEngine {
         @Volatile var firstHelloAttemptMs = 0L
         @Volatile var reResolving = false
         @Volatile var resolvingSinceMs = 0L
+        /** When the PC last said that it is asking its user about this phone; it answers so to every HELLO. */
+        @Volatile var askedMs = 0L
+        /** The question is on the PC's screen right now. */
+        val asking: Boolean get() = wantConnect && !connected && System.currentTimeMillis() - askedMs < 20_000
+        /** Ended on purpose, here or on the PC: a short dropout must not bring it back by itself. */
+        @Volatile var heldOff = false
+        /** How an attempt ended, for the screen to say once: a string resource, 0 when there is nothing. */
+        @Volatile var notice = 0
         // camera relay (wave 4): caps this PC advertised in HELLO_ACK,
         // whether it asked for the camera stream (VIDEO_CTRL start), and
         // the >=500 ms keyframe-request rate limit for this peer.
@@ -139,6 +163,8 @@ object AudioEngine {
         @Volatile var videoWanted = false
         @Volatile var cameraRequestId = ""
         @Volatile var cameraRequestMs = 0L
+        @Volatile var cameraEndedId = ""
+        @Volatile var cameraEndedReason: String? = null
         @Volatile var lastKeyframeReqMs = 0L
         var txSeq = 0
         var pingSeq = 0
@@ -179,11 +205,14 @@ object AudioEngine {
         val lastSeenMs: Long,
         val autoPaused: Boolean,
         val justAutoConnected: Boolean,
+        val connectedSinceMs: Long = 0L,
         val pcAppVersion: String = "",
         val versionMismatch: Boolean = false,
         /** FB-12 density (wave 3, plan A.2.4): a connect attempt is in
          *  flight (HELLO sent, not yet confirmed) — renders expanded. */
         val connecting: Boolean = false,
+        /** The PC is asking its user, so someone has to go there. */
+        val asking: Boolean = false,
         /** Compact-group pin (plan A.2.5); paired devices only. */
         val pinned: Boolean = false
     )
@@ -915,7 +944,9 @@ object AudioEngine {
     }
     fun connectionReport(): String = "LisTalk Android v${UpdateChecker.APP_VERSION} · UDP ${Protocol.PORT} · running=$running\n" +
         "route=${boundRoute?.ipv4} pinned=${pinnedNetworkLabel.ifEmpty { "default" }}\n" +
-        discoveryDiagText() + "\n" + connectionLog.snapshot()
+        "out=$outputRouteText in=${actualInputText()} aec=$fxAecActive nlms=$nlmsActive ${nlmsErleDb.toInt()} dB howl=${howlGainDb.toInt()} dB" +
+        " loop=${loopGuard.detectionCount}/${loopGuard.cappedReleaseCount} pinFailed=$routePinFailed\n$playoutDiagText\n" +
+        "$mdnsStatusText · $bleStatusText\n" + discoveryDiagText() + "\n" + connectionLog.snapshot()
 
     // ---------------- discovery hardening (locks / pinning / diag) ----------------
     // F4: without a MulticastLock most WiFi chipsets drop broadcast/
@@ -1260,7 +1291,7 @@ object AudioEngine {
      *  its connect intent and pairing state; the old address is abandoned. */
     private fun retargetSession(old: Session, newIp: String) {
         if (newIp == old.ip) return
-        if(cameraOwner===old) stopCameraRelay()
+        if (cameraOwner === old) { stopCameraRelay(); cameraNote = R.string.camera_note_lost }
         val ns = ensureSession(newIp)
         if (old.deviceId != null) ns.deviceId = old.deviceId
         ns.name = old.name
@@ -1268,6 +1299,7 @@ object AudioEngine {
         ns.wantConnect = old.wantConnect
         ns.autoInitiated = old.autoInitiated
         ns.manualUntilMs = old.manualUntilMs
+        ns.askedMs = old.askedMs; ns.heldOff = old.heldOff
         if (ns.manualUntilMs > System.currentTimeMillis()) ns.autoPaused = false
         ns.pendingPairCode = old.pendingPairCode
         ns.pendingPairToken = old.pendingPairToken
@@ -1563,10 +1595,12 @@ object AudioEngine {
                 speakerRecv = d.speakerRecv, speakerVolume = d.speakerVolume,
                 muted = d.muted, lastSeenMs = maxOf(d.lastSeenMs, sess?.lastConnectedMs ?: 0L),
                 autoPaused = sess?.autoPaused == true,
+                connectedSinceMs = sess?.connectedSinceMs ?: 0L,
                 justAutoConnected = sess?.justAutoConnectedMs?.let { now - it < 60000 } == true,
                 pcAppVersion = sess?.pcAppVersion ?: "",
                 versionMismatch = sess?.versionMismatch == true,
                 connecting = sess?.let { isConnecting(it, now) } == true,
+                asking = sess?.asking == true,
                 pinned = d.pinned
             ))
             seenIps.add(ip)
@@ -1585,7 +1619,9 @@ object AudioEngine {
                 muted = false, lastSeenMs = s.lastConnectedMs,
                 autoPaused = false, justAutoConnected = false,
                 pcAppVersion = s.pcAppVersion, versionMismatch = s.versionMismatch,
-                connecting = isConnecting(s, now)
+                connecting = isConnecting(s, now),
+                asking = s.asking,
+                connectedSinceMs = s.connectedSinceMs
             ))
         }
         // spec order: streaming > online > offline; recent first within a tier
@@ -1598,6 +1634,7 @@ object AudioEngine {
 
     private fun beginExplicitHello(s: Session) {
         s.manualUntilMs = System.currentTimeMillis() + RecoveryPolicy.MANUAL_WINDOW_MS
+        s.askedMs = 0L; s.notice = 0; s.heldOff = false
         s.helloAttempts = 0
         s.firstHelloAttemptMs = 0L
         s.autoPaused = false
@@ -1616,7 +1653,13 @@ object AudioEngine {
         s.autoInitiated = false
         s.pendingPairCode = pairCode?.trim()?.takeIf { it.isNotEmpty() }
         beginExplicitHello(s)
+        s.manualUntilMs = System.currentTimeMillis() + RecoveryPolicy.PAIR_WINDOW_MS
     }
+
+    /** The session with this PC, whichever of its addresses it runs on. */
+    fun sessionOf(deviceId: String): Session? =
+        sessions.values.filter { it.deviceId == deviceId }
+            .maxByOrNull { (if (it.connected) 2 else 0) + (if (it.wantConnect) 1 else 0) }
 
     /** QR pairing: we already hold the PC's token from the code; HELLO proves it via tokenHash. */
     fun pairWithToken(ip: String, deviceId: String, name: String, os: String, token: String) {
@@ -1639,11 +1682,15 @@ object AudioEngine {
 
     fun startCodePairing(code: String) {
         trace("CODE_SEARCH_STARTED port=${Protocol.PORT}")
+        codeSearchFound = false
         codeSearch = code
         codeSearchDeadlineMs = System.currentTimeMillis() + 20000
     }
 
     fun cancelCodePairing() { codeSearch = null }
+    /** The last search reached the PC showing that code. */
+    @Volatile var codeSearchFound = false
+        private set
 
     /** The session (if any) whose pairing is waiting for the §4.3 verification confirm. */
     fun pendingPairSession(): Session? =
@@ -1686,7 +1733,7 @@ object AudioEngine {
         s.pendingPairToken = null
         s.pendingVerifyCode = null
         s.pendingPairCode = null
-        disconnectDevice(ip)
+        disconnectDevice(ip, "cancelled") // the PC forgets this phone again
     }
 
     /** Manual IP connect (unpaired until the PC answers with its identity). */
@@ -1715,12 +1762,14 @@ object AudioEngine {
         beginExplicitHello(s)
     }
 
-    fun disconnectDevice(ip: String) {
+    fun disconnectDevice(ip: String, reason: String? = null) {
         val s = sessions[ip] ?: return
         if(cameraOwner===s) stopCameraRelay()
         s.cameraRequestId=""
-        s.addr?.let { sendTo(Protocol.TYPE_BYE, ByteArray(0), it) }
+        val payload = if (reason == null) ByteArray(0) else JSONObject().put("reason", reason).toString().toByteArray(Charsets.UTF_8)
+        s.addr?.let { sendTo(Protocol.TYPE_BYE, payload, it) }
         s.wantConnect = false
+        s.heldOff = true
         s.connected = false
         s.reResolving = false
         s.helloAttempts = 0
@@ -1764,7 +1813,7 @@ object AudioEngine {
     private fun isConnecting(s: Session, now: Long): Boolean =
         !s.connected && !s.autoPaused &&
             (s.reResolving || (s.wantConnect &&
-                (s.lastHelloMs == 0L || now - s.lastHelloMs < 12000)))
+                (s.asking || s.lastHelloMs == 0L || now - s.lastHelloMs < 12000)))
 
     /** Compact-group pin (wave 3, plan A.2.5): sort order only, no
      *  effect on connection behaviour. */
@@ -1798,7 +1847,8 @@ object AudioEngine {
     }
 
     private fun effectiveMicSend(s: Session): Boolean {
-        if (!micEnabled) return false
+        // Until the codes on both screens have been compared, this could be anyone's PC.
+        if (!micEnabled || s.pendingPairToken != null) return false
         return pairedFor(s)?.micSend ?: true
     }
 
@@ -1812,7 +1862,16 @@ object AudioEngine {
     private fun sendTo(type: Int, payload: ByteArray, addr: InetAddress, seq: Int = 0, tsUs: Long = Protocol.nowUs(), flags: Int = Protocol.flags(Protocol.CODEC_PCM16, currentRateCode)): Boolean {
         val sock = socket ?: return false
         val bytes = Protocol.pack(type, flags, seq, tsUs, payload)
-        return try { sock.send(DatagramPacket(bytes, bytes.size, addr, Protocol.PORT)); true } catch (e: Exception) {
+        val packet = DatagramPacket(bytes, bytes.size, addr, Protocol.PORT)
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            // Taps arrive on the main thread, where Android refuses network use: a goodbye never left.
+            // The caller may close the socket next, so wait for the packet to be on its way.
+            val t = Thread({ try { sock.send(packet) } catch (_: Exception) {} }, "tap-send")
+            t.start()
+            try { t.join(200) } catch (_: InterruptedException) {}
+            return true
+        }
+        return try { sock.send(packet); true } catch (e: Exception) {
             if (type == Protocol.TYPE_HELLO) trace("HELLO_SEND_FAILED target=${addr.hostAddress}:${Protocol.PORT} error=${e.javaClass.simpleName}")
             false
         }
@@ -1832,7 +1891,7 @@ object AudioEngine {
             .put("protoVersion", Protocol.PROTO_VERSION)
             // camera-relay capability (wave 4): negotiated here, never by
             // raising PROTO_VERSION — old PCs simply never see the field.
-            .put("caps", org.json.JSONArray().put("camera-consent-jpeg1"))
+            .put("caps", org.json.JSONArray().put(Protocol.CAP_CAMERA))
         // The PC initializes its 手机音量 slider from OUR registry value
         // (single source of truth, §3.4) instead of a locally persisted
         // guess — report this PC's per-device gain with every HELLO.
@@ -1867,6 +1926,7 @@ object AudioEngine {
             .put("codec", "pcm16")
             .put("appVersion", UpdateChecker.APP_VERSION)
             .put("protoVersion", Protocol.PROTO_VERSION)
+            .put("caps", org.json.JSONArray().put(Protocol.CAP_CAMERA))
             .put("pairCode", code)
             .toString().toByteArray(Charsets.UTF_8)
         return Protocol.pack(Protocol.TYPE_HELLO, Protocol.flags(Protocol.CODEC_PCM16, currentRateCode), 0, Protocol.nowUs(), json)
@@ -2110,8 +2170,10 @@ object AudioEngine {
                     val wasConnected = s.connected
                     if (!wasConnected) trace("HELLO_ACK source=$ip:${pkt.port} attempts=${s.helloAttempts}")
                     s.manualUntilMs = 0L
+                    s.askedMs = 0L; s.notice = 0; s.heldOff = false
                     s.addr = pkt.address
                     s.connected = true
+                    if (!wasConnected) s.connectedSinceMs = nowMs
                     s.lastRxMs = nowMs
                     s.lastConnectedMs = nowMs
                     s.autoFailEpisodes = 0
@@ -2123,14 +2185,11 @@ object AudioEngine {
                     val json = String(buf, Protocol.HEADER_SIZE, pkt.length - Protocol.HEADER_SIZE, Charsets.UTF_8)
                     onHelloAck(s, json)
                     if (h.rateCode != currentRateCode) applyRate(h.rateCode)
-                    statusText = str(R.string.hero_connected_title, connectedCount)
+                    statusText = pcsConnected(connectedCount)
                     if (!wasConnected && s.autoInitiated && s.pendingPairToken == null) {
                         // §5: auto-connect happened — banner in UI, silent notification in background
                         s.justAutoConnectedMs = nowMs
                         onAutoConnected(s)
-                    }
-                    if (codeSearch != null && s.pendingPairToken != null) {
-                        codeSearch = null // code search found its PC
                     }
                 }
                 Protocol.TYPE_AUDIO -> {
@@ -2144,8 +2203,11 @@ object AudioEngine {
                     onAudioReceived(s, h, buf, pkt.length)
                 }
                 Protocol.TYPE_PING -> {
+                    // No session, no answer: if our goodbye got lost, the PC notices within seconds.
+                    val s = sessions[ip]
+                    if (s == null || !s.connected) continue
                     sendTo(Protocol.TYPE_PONG, ByteArray(0), pkt.address, seq = h.seq, tsUs = h.timestampUs)
-                    sessions[ip]?.lastRxMs = nowMs
+                    s.lastRxMs = nowMs
                 }
                 Protocol.TYPE_PONG -> {
                     val s = sessions[ip] ?: continue
@@ -2166,7 +2228,12 @@ object AudioEngine {
                     }
                 }
                 Protocol.TYPE_BYE -> {
-                    sessions[ip]?.let { if(cameraOwner===it) stopCameraRelay(); it.cameraRequestId=""; it.connected = false; it.resetJitterBuffer() }
+                    sessions[ip]?.let {
+                        if (cameraOwner === it) stopCameraRelay()
+                        val json = String(buf, Protocol.HEADER_SIZE, pkt.length - Protocol.HEADER_SIZE, Charsets.UTF_8)
+                        val reason = try { JSONObject(json).optString("reason") } catch (_: Exception) { "" }
+                        onGoodbye(it, reason, nowMs)
+                    }
                 }
                 Protocol.TYPE_SET_VOLUME -> {
                     // PC-side 手机音量 slider (remote control): apply at
@@ -2193,6 +2260,28 @@ object AudioEngine {
 
             }
         }
+    }
+
+    /** A PC that is only shutting down gives no reason, and is rejoined when it is back. */
+    private fun onGoodbye(s: Session, reason: String, nowMs: Long) {
+        val wasConnected = s.connected
+        val tapped = s.manualUntilMs > 0L // someone here is waiting for an answer
+        s.cameraRequestId = ""; s.connected = false; s.resetJitterBuffer()
+        if (reason == "asking") {
+            // Go on asking: the question stays on the PC's screen that long. Give someone time to walk there.
+            if (tapped && s.askedMs == 0L) s.manualUntilMs = nowMs + RecoveryPolicy.ASKED_WINDOW_MS
+            s.askedMs = nowMs
+            return
+        }
+        val notice = when (reason) {
+            "user" -> R.string.pc_ended
+            "declined" -> R.string.pc_declined
+            "manual" -> R.string.pc_manual // it only connects when someone presses connect there
+            else -> return
+        }
+        s.wantConnect = false; s.reResolving = false; s.manualUntilMs = 0L; s.heldOff = true
+        s.pendingPairCode = null; s.pendingPairToken = null; s.pairQr = false
+        if (wasConnected || tapped) s.notice = notice
     }
 
     private fun onPresence(json: String, ip: String, nowMs: Long) {
@@ -2231,8 +2320,21 @@ object AudioEngine {
                 onDeviceReappeared(s, paired, absentFor, nowMs)
             }
             s.wasPresent = true
+            // Someone pressed connect on the PC (or pair, if it no longer knows this phone). Join at
+            // once if this phone is trying to anyway or is set to always connect; otherwise ask here.
+            if ((o.optBoolean("connect") || o.optBoolean("pair")) && !s.connected && !userPaused) {
+                if (s.wantConnect || (reconnectMode == RECONNECT_AUTO && paired.autoConnect)) connectDevice(ip)
+                else { s.returnAskRaised = false; raiseReturnAsk(s, paired, nowMs) }
+            }
+        } else if (o.optBoolean("pair") && !s.connected) {
+            // Someone pressed pair on the PC. Nothing goes there until this phone's user agrees.
+            if (s.wantConnect) pairAndConnect(ip, null) else pairAsk = PairAsk(ip, name, nowMs)
         }
     }
+
+    /** A PC where someone just pressed "pair" for this phone; the screen asks and clears it. */
+    class PairAsk(val ip: String, val name: String, val atMs: Long)
+    @Volatile var pairAsk: PairAsk? = null
 
     /**
      * A paired PC (re)appeared. Behaviour by settings (v2.1):
@@ -2248,6 +2350,8 @@ object AudioEngine {
         if (userPaused) return
         if (!paired.autoConnect || s.autoPaused) return
         if (s.connected || s.wantConnect) return
+        if (s.heldOff && absentForMs <= SHORT_DROPOUT_MS) return
+        s.heldOff = false
         when {
             absentForMs <= SHORT_DROPOUT_MS -> { s.autoInitiated = true; s.wantConnect = true }
             reconnectMode == RECONNECT_AUTO -> { s.autoInitiated = true; s.wantConnect = true }
@@ -2287,7 +2391,7 @@ object AudioEngine {
                     android.app.PendingIntent.getService(ctx, req, i, android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
             }
             val n = android.app.Notification.Builder(ctx, "airbridge_ask")
-                .setContentTitle("听说 LisTalk")
+                .setContentTitle(str(R.string.app_name))
                 .setContentText(str(R.string.return_ask_text, name))
                 .setSmallIcon(android.R.drawable.stat_sys_speakerphone)
                 .setContentIntent(openPi)
@@ -2331,7 +2435,16 @@ object AudioEngine {
     private fun onHelloAck(s: Session, json: String) {
         val o = try { JSONObject(json) } catch (_: Exception) { return }
         val deviceId = o.optString("deviceId")
-        if (deviceId.isNotEmpty()) s.deviceId = deviceId
+        if (deviceId.isNotEmpty()) {
+            s.deviceId = deviceId
+            // One session per PC: on cable and Wi-Fi at once, it answers from both addresses.
+            for (other in sessions.values) if (other !== s && other.deviceId == deviceId) {
+                if (cameraOwner === other) stopCameraRelay()
+                other.connected = false; other.wantConnect = false; other.reResolving = false
+                other.pendingPairToken = null; other.pendingVerifyCode = null; other.pendingPairCode = null
+                other.resetJitterBuffer()
+            }
+        }
         val name = o.optString("name")
         if (name.isNotEmpty()) s.name = name
         val os = o.optString("os")
@@ -2368,25 +2481,38 @@ object AudioEngine {
                 s.pendingPairToken = token
                 Log.i(TAG, "pairing pending confirm with ${s.name} ($deviceId)")
             }
+            if (codeSearch != null) { codeSearchFound = true; codeSearch = null }
         }
         s.pairQr = false
     }
 
-    // ---------------- camera relay (wave 4) ----------------
-    // Capture/encode lives in CameraRelay; this section owns the wire.
-    // Encoded AUs land in a bounded queue and a dedicated sender thread
-    // packetizes + fans them out, so video can never block the audio
-    // send path (plan §B.2 hard rule). Under pressure the queue drops
-    // VIDEO frames — audio is never dropped or delayed for video.
+    // ---------------- camera sharing ----------------
+    // One rule: the camera opens only after a tap on this phone. Either a PC
+    // asks ("request") and the user allows it, or the user picks the PC here
+    // ("offer") and that PC answers with its request.
+    // ConsentCamera captures; this section owns the wire. Frames wait in a
+    // bounded queue for their own sender thread, so video can never block
+    // the audio path. Under pressure video frames are dropped, never audio.
 
+    /** The camera is on, or being opened. */
     @Volatile var cameraRelayActive = false
+        private set
+    /** Pictures are leaving the phone. */
+    @Volatile var cameraStreaming = false
+        private set
+    @Volatile var cameraPcName = ""
+        private set
+    /** Why sharing last ended or did not start: a string resource, so it follows the language. */
+    @Volatile var cameraNote: Int? = null
+        private set
+    /** The newest frame as sent, for the picture on the camera card. */
+    class CameraPreview(val jpeg: ByteArray, val turn: Int, val front: Boolean)
+    @Volatile var cameraPreview: CameraPreview? = null
         private set
     @Volatile private var cameraRelay: ConsentCamera? = null
     @Volatile private var cameraOwner: Session? = null
     @Volatile private var approvedRequest: String = ""
     @Volatile private var videoConfigJson: String? = null
-    @Volatile var lastCameraError: String? = null
-        private set
 
     private class VideoFrame(val au: ByteArray, val keyframe: Boolean, val captureUs: Long, val request:String)
 
@@ -2411,53 +2537,162 @@ object AudioEngine {
         get() = "encoded=$videoFramesEncoded packetized=$videoFramesPacketized sentPkts=$videoPacketsSent " +
             "droppedQueue=$videoDroppedQueue droppedNoTarget=$videoDroppedNoTarget active=$cameraRelayActive"
 
-    data class CameraTarget(val ip: String,val id:String,val request:String,val label:String)
-    private fun eligible(s:Session, request:String=s.cameraRequestId):Boolean =
-        running && s.connected && !s.reResolving && !userPaused && request.isNotEmpty() &&
-        request == s.cameraRequestId && registry.containsKey(s.deviceId ?: "") &&
-        "camera-consent-jpeg1" in s.pcCaps && s.addr?.hostAddress == s.ip &&
-        android.os.SystemClock.elapsedRealtime()-s.cameraRequestMs in 0..8000
-    fun cameraTargets():List<CameraTarget> = sessions.values.filter { eligible(it) }.mapNotNull {
-        CameraTarget(it.ip,it.deviceId ?: return@mapNotNull null,it.cameraRequestId,"${pairedFor(it)?.displayName ?: it.name} (${it.ip})")
+    data class CameraTarget(val ip: String, val id: String, val request: String, val name: String)
+
+    private fun cameraTarget(s: Session): CameraTarget? = s.deviceId?.let {
+        CameraTarget(s.ip, it, s.cameraRequestId, pairedFor(s)?.displayName ?: s.name)
     }
+
+    // Not affected by a dropout of up to 5 s, after which the session itself ends. A PC that
+    // turns up at another address meanwhile gets a new session, which has no camera.
+    private fun cameraCapable(s: Session): Boolean =
+        running && s.connected && !userPaused && registry.containsKey(s.deviceId ?: "") &&
+        Protocol.CAP_CAMERA in s.pcCaps && s.addr?.hostAddress == s.ip
+
+    private fun eligible(s: Session, request: String = s.cameraRequestId): Boolean =
+        cameraCapable(s) && request.isNotEmpty() && request == s.cameraRequestId &&
+        android.os.SystemClock.elapsedRealtime() - s.cameraRequestMs in 0..8000
+
+    /** PCs asking for the camera and not answered yet. */
+    fun cameraRequests(): List<CameraTarget> =
+        sessions.values.filter { it !== cameraOwner && eligible(it) }.mapNotNull { cameraTarget(it) }
+
+    /** Connected PCs that can use this phone's camera. */
+    fun cameraPcs(): List<CameraTarget> = sessions.values.filter { cameraCapable(it) }.mapNotNull { cameraTarget(it) }
+
+    /** False for an older PC, where sharing has to be started on the PC. */
+    fun canOfferCamera(target: CameraTarget): Boolean =
+        sessions[target.ip]?.let { Protocol.CAP_CAMERA_OFFER in it.pcCaps || eligible(it) } == true
+
+    private class CameraOffer(val ip: String, val id: String, val untilMs: Long)
+    @Volatile private var cameraOffer: CameraOffer? = null
+    /** The user picked a PC and it has not answered yet. */
+    val cameraOffering: Boolean get() = cameraOffer != null
+
+    /** The user chose this PC here. Its next request is the answer to that
+     * tap, so it needs no second one (see handleVideoCtrl). */
     @Synchronized
-    fun approveCamera(target:CameraTarget): Boolean {
-        val s=sessions[target.ip] ?: return false
-        val ctx=appContext ?: return false
-        if (!uiInForeground || !eligible(s,target.request) || target.id != s.deviceId ||
-            ctx.checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) return false
-        stopCameraRelay()
-        cameraOwner=s; approvedRequest=target.request; s.videoWanted=true; cameraRelayActive=true
-        lastCameraError=null; videoConfigJson=null; videoTxQueue.clear(); videoFrameId=0
-        val request=target.request
-        val relay=ConsentCamera(ctx,object:CameraRelay.Listener{
-            override fun onConfig(configJson:JSONObject,csdAnnexB:ByteArray){
-                synchronized(this@AudioEngine){
-                    if(cameraOwner!==s || approvedRequest!=request || !eligible(s,request)) return
-                    videoConfigJson=configJson.put("request",request).toString()
-                    sendVideoConfigTo(s); sendVideoState(s,true)
-                }
+    fun offerCamera(target: CameraTarget): Boolean {
+        val s = sessions[target.ip] ?: return false
+        if (!uiInForeground || !cameraCapable(s) || target.id != s.deviceId) return false
+        cameraNote = null
+        if (eligible(s)) return approveCamera(target.copy(request = s.cameraRequestId)) // it was already asking
+        val offer = CameraOffer(s.ip, target.id, android.os.SystemClock.elapsedRealtime() + 6000)
+        cameraOffer = offer
+        val payload = JSONObject().put("action", "offer").toString().toByteArray(Charsets.UTF_8)
+        val t = Thread({
+            while (cameraOffer === offer && android.os.SystemClock.elapsedRealtime() < offer.untilMs) {
+                s.addr?.let { sendTo(Protocol.TYPE_VIDEO_CTRL, payload, it) }
+                try { Thread.sleep(500) } catch (_: InterruptedException) { break }
             }
-            override fun onEncodedFrame(au:ByteArray,keyframe:Boolean,captureUs:Long){
-                if(cameraOwner!==s || approvedRequest!=request || !eligible(s,request)) return
-                videoFramesEncoded++
-                if(!videoTxQueue.offer(VideoFrame(au,keyframe,captureUs,request))) videoDroppedQueue++
+            synchronized(this@AudioEngine) {
+                if (cameraOffer === offer) { cameraOffer = null; cameraNote = R.string.camera_note_no_answer }
             }
-            override fun onError(reason:String){ synchronized(this@AudioEngine){
-                if(cameraOwner===s && approvedRequest==request){ lastCameraError=reason; stopCameraRelay() }
-            }}
-        })
-        cameraRelay=relay; refreshServiceForeground(); ensureVideoTxThread(); relay.start()
+        }, "camera-offer")
+        t.isDaemon = true
+        t.start()
         return true
     }
+
+    /** Only the foreground screen may call this, from a tap. */
     @Synchronized
-    fun stopCameraRelay() {
-        val s=cameraOwner
-        val relay=cameraRelay
-        cameraOwner=null; cameraRelay=null; cameraRelayActive=false; approvedRequest=""
-        if(s!=null) { s.videoWanted=false; sendVideoState(s,false,lastCameraError); s.cameraRequestId="" }
-        videoConfigJson=null; videoTxQueue.clear()
-        if(relay!=null){ relay.stop(); refreshServiceForeground() }
+    fun approveCamera(target: CameraTarget): Boolean {
+        val s = sessions[target.ip] ?: return false
+        val ctx = appContext ?: return false
+        if (cameraOwner === s && approvedRequest == target.request) return true
+        if (!uiInForeground || !eligible(s, target.request) || target.id != s.deviceId ||
+            ctx.checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) return false
+        stopCameraRelay("moved")
+        cameraOwner = s; approvedRequest = target.request; s.videoWanted = true; cameraRelayActive = true
+        cameraPcName = target.name; cameraNote = null; videoFrameId = 0
+        val relay = newCamera(ctx, s, target.request)
+        cameraRelay = relay; refreshServiceForeground(); ensureVideoTxThread(); relay.start()
+        return true
+    }
+
+    /** "No" to a PC's request. */
+    @Synchronized
+    fun declineCamera(target: CameraTarget, reason: String = "declined") {
+        val s = sessions[target.ip] ?: return
+        if (cameraOwner !== s && s.cameraRequestId == target.request) endCameraRequest(s, reason)
+    }
+
+    /** The user switched it off, or left the app: also gives up an unanswered offer. */
+    @Synchronized
+    fun endCameraShare(reason: String? = null) {
+        if (cameraRelayActive || cameraOffer != null) cameraNote = if (reason == "left_app") R.string.camera_note_left else null
+        cameraOffer = null
+        stopCameraRelay(reason)
+    }
+
+    /** Lens or quality changed. Same PC, same consent, another camera. */
+    @Synchronized
+    fun restartCamera() {
+        val s = cameraOwner ?: return
+        val old = cameraRelay ?: return
+        val next = newCamera(appContext ?: return, s, approvedRequest)
+        cameraRelay = next
+        cameraStreaming = false; cameraPreview = null; videoConfigJson = null; videoTxQueue.clear()
+        old.stop { next.start() } // most phones cannot hold both cameras at once
+    }
+
+    private fun newCamera(ctx: Context, s: Session, request: String): ConsentCamera {
+        val prefs = AppSettings.prefs(ctx)
+        var self: ConsentCamera? = null
+        var turn = 0
+        val front = prefs.getBoolean(AppSettings.KEY_CAMERA_FRONT, false)
+        fun current() = cameraRelay === self && cameraOwner === s && approvedRequest == request
+        val camera = ConsentCamera(ctx, front, prefs.getBoolean(AppSettings.KEY_CAMERA_HD, true), object : CameraRelay.Listener {
+            override fun onConfig(configJson: JSONObject, csdAnnexB: ByteArray) {
+                synchronized(this@AudioEngine) {
+                    if (!current() || !eligible(s, request)) return
+                    turn = configJson.optInt("rotation")
+                    videoConfigJson = configJson.put("request", request).toString()
+                    sendVideoConfigTo(s); sendVideoState(s, true, request)
+                }
+            }
+            override fun onEncodedFrame(au: ByteArray, keyframe: Boolean, captureUs: Long) {
+                if (!current() || !eligible(s, request)) return
+                videoFramesEncoded++
+                cameraPreview = CameraPreview(au, turn, front)
+                cameraStreaming = true
+                if (!videoTxQueue.offer(VideoFrame(au, keyframe, captureUs, request))) videoDroppedQueue++
+            }
+            override fun onError(reason: String) {
+                synchronized(this@AudioEngine) {
+                    if (!current()) return
+                    stopCameraRelay(reason)
+                    cameraNote = when (reason) {
+                        ConsentCamera.IN_USE -> R.string.camera_note_in_use
+                        ConsentCamera.NONE -> R.string.camera_note_none
+                        else -> R.string.camera_note_error
+                    }
+                }
+            }
+        })
+        self = camera
+        return camera
+    }
+
+    @Synchronized
+    fun stopCameraRelay(reason: String? = null) {
+        val s = cameraOwner
+        val relay = cameraRelay
+        cameraOwner = null; cameraRelay = null; cameraRelayActive = false; approvedRequest = ""
+        cameraStreaming = false; cameraPreview = null
+        if (s != null) { s.videoWanted = false; endCameraRequest(s, reason) }
+        videoConfigJson = null; videoTxQueue.clear()
+        if (relay != null) { relay.stop(); refreshServiceForeground() }
+    }
+
+    /** Close a request for good. The PC repeats it until our answer arrives,
+     * and a repeat must neither prompt again nor reopen the camera. */
+    private fun endCameraRequest(s: Session, reason: String?) {
+        if (s.cameraRequestId.isEmpty()) return
+        s.cameraEndedId = s.cameraRequestId; s.cameraEndedReason = reason
+        s.cameraRequestId = ""
+        sendVideoState(s, false, s.cameraEndedId, reason)
+        clearCameraAskNotification()
     }
 
     private fun ensureVideoTxThread() {
@@ -2472,7 +2707,11 @@ object AudioEngine {
                 }
                 if (frame == null) {
                     if (!running) break
-                    cameraOwner?.let { if (!eligible(it,approvedRequest)) stopCameraRelay() }
+                    synchronized(this@AudioEngine) {
+                        if (cameraOwner?.let { !eligible(it, approvedRequest) } == true) {
+                            stopCameraRelay(); cameraNote = R.string.camera_note_lost
+                        }
+                    }
                     continue
                 }
                 val payloads = try {
@@ -2487,6 +2726,8 @@ object AudioEngine {
                 if (now - lastLogMs >= 2000) {
                     lastLogMs = now
                     Log.i(TAG, "VideoRelay $videoStatsText targets=${targets.size}")
+                    val loss = worstLossPct
+                    cameraRelay?.frameBudget = ConsentCamera.FRAME_BUDGET / (if (loss > 5) 4 else if (loss > 1.5) 2 else 1)
                 }
                 if (targets.isEmpty()) {
                     videoDroppedNoTarget++
@@ -2503,6 +2744,8 @@ object AudioEngine {
                         videoPacketsSent++
                     }
                     seq++
+                    // A whole frame at once overruns Wi-Fi queues, and one lost packet costs the frame.
+                    if (seq % 12 == 0) try { Thread.sleep(1) } catch (_: InterruptedException) {}
                 }
                 videoTxSeq = seq
             }
@@ -2520,34 +2763,70 @@ object AudioEngine {
         repeat(3) { sendTo(Protocol.TYPE_VIDEO_CONFIG, json.toByteArray(Charsets.UTF_8), addr) }
     }
 
-    private fun sendVideoState(s: Session, streaming: Boolean, reason: String? = null) {
+    private fun sendVideoState(s: Session, streaming: Boolean, request: String, reason: String? = null) {
         val addr = s.addr ?: return
-        val json = JSONObject().put("action", "state").put("streaming", streaming).put("request",s.cameraRequestId)
+        val json = JSONObject().put("action", "state").put("streaming", streaming).put("request", request)
         if (reason != null) json.put("reason", reason)
-        val payload=json.toString().toByteArray(Charsets.UTF_8)
-        if(android.os.Looper.myLooper()==android.os.Looper.getMainLooper())
-            Thread({ sendTo(Protocol.TYPE_VIDEO_CTRL,payload,addr) }, "camera-state").start()
-        else sendTo(Protocol.TYPE_VIDEO_CTRL,payload,addr)
+        sendTo(Protocol.TYPE_VIDEO_CTRL, json.toString().toByteArray(Charsets.UTF_8), addr)
     }
 
     @Synchronized private fun handleVideoCtrl(s: Session, json: String) {
-        if (!s.connected || !registry.containsKey(s.deviceId ?: "") || "camera-consent-jpeg1" !in s.pcCaps) return
+        if (!s.connected || !registry.containsKey(s.deviceId ?: "") || Protocol.CAP_CAMERA !in s.pcCaps) return
         val o=try { JSONObject(json) } catch (_:Exception){ return }
         val req=o.optString("request"); if (!req.matches(Regex("[a-fA-F0-9]{32}"))) return
         when(o.optString("action")){
             "request" -> {
+                if (req == s.cameraEndedId) { sendVideoState(s, false, req, s.cameraEndedReason); return }
                 if(cameraOwner===s && approvedRequest!=req) stopCameraRelay()
                 val first=s.cameraRequestId!=req
                 s.cameraRequestId=req; s.cameraRequestMs=android.os.SystemClock.elapsedRealtime()
-                // This only creates an invitation. Only a foreground tap can call approveCamera.
-                if(cameraOwner===s && videoConfigJson!=null) sendVideoConfigTo(s)
-                else if(first) sendVideoState(s,false,"awaiting_phone_approval")
+                if (cameraOwner === s) { if (videoConfigJson != null) sendVideoConfigTo(s); return }
+                // A request alone is only an invitation: it takes a tap to open the camera.
+                // The one exception is the answer to a tap made here a moment ago.
+                val offer = cameraOffer
+                if (offer != null && offer.ip == s.ip && offer.id == s.deviceId) {
+                    cameraOffer = null
+                    if (cameraTarget(s)?.let { approveCamera(it) } == true) return
+                }
+                if (first) sendVideoState(s, false, req, "awaiting_phone_approval")
+                if (!uiInForeground && notificationsEnabled) postCameraAskNotification(pairedFor(s)?.displayName ?: s.name)
             }
             "stop" -> if(req==s.cameraRequestId){
-                if(cameraOwner===s) stopCameraRelay()
+                if (cameraOwner === s) { stopCameraRelay(); cameraNote = R.string.camera_note_pc_closed }
                 s.cameraRequestId=""
+                clearCameraAskNotification()
             }
         }
+    }
+
+    /** A PC is asking while LisTalk is in the background. Reposted with every
+     * repeat of the request, so it disappears by itself once the PC gives up. */
+    private fun postCameraAskNotification(name: String) {
+        try {
+            val ctx = appContext ?: return
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            nm.createNotificationChannel(android.app.NotificationChannel(
+                "listalk_camera", str(R.string.notif_channel_camera), android.app.NotificationManager.IMPORTANCE_HIGH))
+            val open = android.app.PendingIntent.getActivity(
+                ctx, 4, android.content.Intent(ctx, MainActivity::class.java),
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+            nm.notify(4, android.app.Notification.Builder(ctx, "listalk_camera")
+                .setContentTitle(str(R.string.app_name))
+                .setContentText(str(R.string.camera_ask_notif, name))
+                .setSmallIcon(android.R.drawable.ic_menu_camera)
+                .setContentIntent(open)
+                .setOnlyAlertOnce(true)
+                .setTimeoutAfter(8000)
+                .setAutoCancel(true)
+                .build())
+        } catch (e: Exception) {
+            Log.w(TAG, "camera notification failed: ${e.message}")
+        }
+    }
+    fun clearCameraAskNotification() {
+        try {
+            (appContext?.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager)?.cancel(4)
+        } catch (_: Exception) {}
     }
 
     /** Ask BridgeService to re-post its foreground notification.
@@ -2601,7 +2880,7 @@ object AudioEngine {
                 android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
             )
             val n = android.app.Notification.Builder(ctx, "airbridge_auto")
-                .setContentTitle("听说 LisTalk")
+                .setContentTitle(str(R.string.app_name))
                 .setContentText(str(R.string.auto_connected_notif_text, text))
                 .setSmallIcon(android.R.drawable.stat_sys_speakerphone)
                 .setContentIntent(pi)
@@ -2736,7 +3015,7 @@ object AudioEngine {
                     }
                     if (s.lastRxMs > 0 && nowMs - s.lastRxMs > 5000) {
                         trace("LINK_TIMEOUT target=${s.addr?.hostAddress} idleMs=${nowMs - s.lastRxMs}")
-                        if(cameraOwner===s) stopCameraRelay()
+                        if (cameraOwner === s) { stopCameraRelay(); cameraNote = R.string.camera_note_lost }
                         s.cameraRequestId=""
                         s.connected = false
                         reconnectCount++
@@ -2753,6 +3032,7 @@ object AudioEngine {
                         s.pendingPairCode = null
                         s.pendingPairToken = null
                         s.pairQr = false
+                        s.notice = if (nowMs - s.askedMs < 20_000) R.string.pc_not_confirmed else R.string.pc_no_answer
                         trace("HELLO_TIMEOUT target=${s.addr?.hostAddress}:${Protocol.PORT} attempts=${s.helloAttempts}; no ACK received")
                         continue
                     }
@@ -2766,7 +3046,8 @@ object AudioEngine {
                             s.autoFailEpisodes = 0
                             s.episodeStartMs = 0L
                         }
-                        if (present) {
+                        if (s.asking) s.episodeStartMs = 0L // it answers, only not with yes or no yet
+                        else if (present) {
                             if (s.episodeStartMs == 0L) s.episodeStartMs = nowMs
                             if (nowMs - s.episodeStartMs > 10000) {
                                 s.autoFailEpisodes++
@@ -2812,7 +3093,7 @@ object AudioEngine {
             // on us).
             var isolatedName: String? = null
             for (s in sessions.values) {
-                if (s.connected || s.pendingPairToken != null || codeSearch != null) continue
+                if (s.connected || s.asking || s.pendingPairToken != null || codeSearch != null) continue
                 val id = s.deviceId ?: continue
                 if (s.helloAttempts == 0) continue
                 val resolvingFor = if (s.firstHelloAttemptMs > 0) nowMs - s.firstHelloAttemptMs else 0L
@@ -2883,7 +3164,7 @@ object AudioEngine {
                 verdict == DiscoveryDiag.Verdict.SEND_NO_RECEIVE ->
                     str(R.string.engine_status_send_no_receive)
                 sessions.values.any { it.reResolving } -> str(R.string.engine_status_reconnecting)
-                connectedCount > 0 -> str(R.string.hero_connected_title, connectedCount)
+                connectedCount > 0 -> pcsConnected(connectedCount)
                 verdict == DiscoveryDiag.Verdict.AUTO_PAUSED ->
                     str(R.string.engine_status_auto_paused)
                 sessions.values.any { it.wantConnect } -> str(R.string.engine_status_connecting)

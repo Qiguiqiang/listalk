@@ -22,8 +22,9 @@ class MdnsDiscovery(
     private val context: Context,
     private val onSighting: (name: String, ip: String) -> Unit
 ) {
-    @Volatile var statusText: String = context.getString(R.string.mdns_status_not_started)
-        private set
+    // A resource, not a finished string: the text follows a language switch.
+    @Volatile private var status: Pair<Int, Int?> = R.string.mdns_status_not_started to null
+    val statusText: String get() = status.let { (id, arg) -> AppLocale.text(context, id, arg) }
     @Volatile var browsing: Boolean = false
         private set
 
@@ -35,12 +36,12 @@ class MdnsDiscovery(
     fun start() {
         if (browsing) return
         val mgr = try { context.getSystemService(Context.NSD_SERVICE) as? NsdManager } catch (_: Exception) { null }
-        if (mgr == null) { statusText = context.getString(R.string.mdns_unsupported); return }
+        if (mgr == null) { status = R.string.mdns_unsupported to null; return }
         nsd = mgr
         val l = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(serviceType: String) {
                 browsing = true
-                statusText = context.getString(R.string.mdns_on)
+                status = R.string.mdns_on to null
             }
             override fun onServiceFound(service: NsdServiceInfo) {
                 resolveQueue.add(service)
@@ -50,7 +51,7 @@ class MdnsDiscovery(
             override fun onDiscoveryStopped(serviceType: String) { browsing = false }
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
                 browsing = false
-                statusText = context.getString(R.string.mdns_start_failed_code, errorCode)
+                status = R.string.mdns_start_failed_code to errorCode
                 Log.w("MdnsDiscovery", "start failed: $errorCode")
             }
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) { browsing = false }
@@ -59,7 +60,7 @@ class MdnsDiscovery(
         try {
             mgr.discoverServices(Protocol.MDNS_SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, l)
         } catch (e: Exception) {
-            statusText = context.getString(R.string.mdns_start_failed)
+            status = R.string.mdns_start_failed to null
             Log.w("MdnsDiscovery", "discoverServices failed: ${e.message}")
         }
     }
@@ -95,6 +96,6 @@ class MdnsDiscovery(
         browsing = false
         listener = null
         resolveQueue.clear()
-        statusText = context.getString(R.string.mdns_stopped)
+        status = R.string.mdns_stopped to null
     }
 }

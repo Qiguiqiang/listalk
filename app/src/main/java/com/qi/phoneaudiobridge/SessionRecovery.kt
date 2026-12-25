@@ -73,6 +73,10 @@ object RecoveryPolicy {
         !waitForLan(bound, current) && (sawLoss || bound != current)
 
     const val MANUAL_WINDOW_MS = 30_000L
+    /** Pairing waits for someone to walk over to the PC and agree there. */
+    const val PAIR_WINDOW_MS = 60_000L
+    /** The PC shows the question: how long to keep it there. */
+    const val ASKED_WINDOW_MS = 120_000L
     /** A user's explicit target does not need to advertise to be reachable. */
     fun retryEligible(now: Long, beaconMs: Long, manualUntil: Long): Boolean =
         (manualUntil > 0 && now < manualUntil) || beaconMs == 0L || now - beaconMs < 10_000L

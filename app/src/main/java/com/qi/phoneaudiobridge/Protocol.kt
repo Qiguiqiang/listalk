@@ -45,6 +45,10 @@ object Protocol {
 
     /** Capability token for the camera relay, carried in HELLO / HELLO_ACK "caps". */
     const val CAP_VIDEO1 = "video1"
+    /** Camera sharing as shipped: JPEG frames, opened only by a tap on the phone. */
+    const val CAP_CAMERA = "camera-consent-jpeg1"
+    /** PC only: it answers VIDEO_CTRL {action:"offer"}, so sharing can start on the phone. */
+    const val CAP_CAMERA_OFFER = "camera-offer1"
 
     /** Wire-protocol version exchanged in HELLO/HELLO_ACK (unified release versioning, v2). */
     const val PROTO_VERSION = 2

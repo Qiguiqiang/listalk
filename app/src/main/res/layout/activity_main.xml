@@ -2,13 +2,13 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0B0E13">
+    android:background="@color/bg">
 
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/homeScroll"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0B0E13"
+    android:background="@color/bg"
     android:fillViewport="true">
 
     <LinearLayout
@@ -34,8 +34,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
                 android:layout_weight="1"
-                android:text="听说 LisTalk"
-                android:textColor="#F2F5F9"
+                android:text="@string/app_name"
+                android:textColor="@color/text1"
                 android:textSize="20sp"
                 android:textStyle="bold" />
 
@@ -51,7 +51,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
                 android:text="@string/status_not_connected"
-                android:textColor="#9AA7B8"
+                android:textColor="@color/text2"
                 android:textSize="13sp" />
             <TextView
                 android:id="@+id/btnOpenSettings"
@@ -63,7 +63,7 @@
                 android:layout_marginStart="10dp"
                 android:padding="6dp"
                 android:text="@string/action_settings"
-                android:textColor="#9AA7B8"
+                android:textColor="@color/text2"
                 android:textSize="13sp" />
         </LinearLayout>
 
@@ -72,7 +72,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:text="@string/app_tagline"
-            android:textColor="#9AA7B8"
+            android:textColor="@color/text2"
             android:textSize="13sp" />
 
         <!-- Reconnect banner -->
@@ -82,7 +82,8 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:background="@drawable/bg_banner"
-            android:textColor="#FFB224"
+            android:backgroundTint="@color/warn_dim"
+            android:textColor="@color/warn"
             android:textSize="13sp"
             android:visibility="gone" />
 
@@ -90,9 +91,11 @@
         <LinearLayout
             android:id="@+id/bannerAuto"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="wrap_content"
+            android:minHeight="44dp"
             android:layout_marginTop="12dp"
-            android:background="@drawable/bg_banner_auto"
+            android:background="@drawable/bg_banner"
+            android:tag="dim"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:visibility="gone">
@@ -102,7 +105,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:textColor="#2CE8A5"
+                android:tag="accent"
                 android:textSize="13sp" />
 
             <TextView
@@ -111,7 +114,7 @@
                 android:layout_height="wrap_content"
                 android:padding="8dp"
                 android:text="@string/action_undo"
-                android:textColor="#F2F5F9"
+                android:textColor="@color/text1"
                 android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -122,6 +125,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:background="@drawable/bg_banner"
+            android:tag="dim"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:padding="10dp"
@@ -132,7 +136,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:textColor="#FFB224"
+                android:textColor="@color/text1"
                 android:textSize="13sp" />
 
             <TextView
@@ -141,7 +145,7 @@
                 android:layout_height="wrap_content"
                 android:padding="8dp"
                 android:text="@string/action_connect"
-                android:textColor="#2CE8A5"
+                android:tag="accent"
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
@@ -151,7 +155,7 @@
                 android:layout_height="wrap_content"
                 android:padding="8dp"
                 android:text="@string/action_ignore"
-                android:textColor="#F2F5F9"
+                android:textColor="@color/text1"
                 android:textSize="13sp" />
         </LinearLayout>
 
@@ -161,6 +165,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:background="@drawable/bg_banner"
+            android:tag="dim"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:padding="10dp"
@@ -171,7 +176,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:textColor="#45C7F2"
+                android:textColor="@color/text1"
                 android:textSize="13sp" />
 
             <TextView
@@ -180,7 +185,7 @@
                 android:layout_height="wrap_content"
                 android:padding="8dp"
                 android:text="@string/action_switch_to_headset"
-                android:textColor="#2CE8A5"
+                android:tag="accent"
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
@@ -190,7 +195,7 @@
                 android:layout_height="wrap_content"
                 android:padding="8dp"
                 android:text="@string/action_dismiss"
-                android:textColor="#F2F5F9"
+                android:textColor="@color/text1"
                 android:textSize="13sp" />
         </LinearLayout>
 
@@ -215,8 +220,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="LISTALK"
-                    android:textColor="#5F6D80"
+                    android:textColor="@color/text3"
                     android:textSize="11sp"
                     android:textStyle="bold" />
 
@@ -224,10 +228,10 @@
                     android:id="@+id/tvLatencyBadge"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/bg_badge_idle"
+                    android:background="@drawable/bg_badge"
                     android:fontFamily="monospace"
                     android:text="-- ms"
-                    android:textColor="#9AA7B8"
+                    android:textColor="@color/text2"
                     android:textSize="12sp"
                     android:textStyle="bold" />
             </LinearLayout>
@@ -238,7 +242,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:text="@string/hero_not_started"
-                android:textColor="#F2F5F9"
+                android:textColor="@color/text1"
                 android:textSize="20sp"
                 android:textStyle="bold" />
 
@@ -248,7 +252,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:text="@string/hero_hint_first_run"
-                android:textColor="#9AA7B8"
+                android:textColor="@color/text2"
                 android:textSize="13sp" />
 
             <!-- Live meters (connected only) -->
@@ -270,16 +274,8 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="@string/label_mic_to_pc"
-                        android:textColor="#F2F5F9"
+                        android:textColor="@color/text1"
                         android:textSize="13sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="MIC"
-                        android:textColor="#5F6D80"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/tvMicDb"
@@ -288,7 +284,7 @@
                         android:layout_marginStart="8dp"
                         android:fontFamily="monospace"
                         android:text="-∞ dB"
-                        android:textColor="#9AA7B8"
+                        android:textColor="@color/text2"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -310,16 +306,8 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="@string/label_pc_to_speaker"
-                        android:textColor="#F2F5F9"
+                        android:textColor="@color/text1"
                         android:textSize="13sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="SPEAKER"
-                        android:textColor="#5F6D80"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/tvSpkDb"
@@ -328,7 +316,7 @@
                         android:layout_marginStart="8dp"
                         android:fontFamily="monospace"
                         android:text="-∞ dB"
-                        android:textColor="#9AA7B8"
+                        android:textColor="@color/text2"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -356,7 +344,7 @@
                     android:background="@drawable/bg_chip"
                     android:fontFamily="monospace"
                     android:text="48 kHz"
-                    android:textColor="#F2F5F9"
+                    android:textColor="@color/text1"
                     android:textSize="12sp" />
 
                 <TextView
@@ -366,7 +354,7 @@
                     android:layout_marginStart="8dp"
                     android:background="@drawable/bg_chip"
                     android:text="UDP · 10ms"
-                    android:textColor="#9AA7B8"
+                    android:textColor="@color/text2"
                     android:textSize="12sp" />
             </LinearLayout>
 
@@ -379,9 +367,142 @@
                 android:background="@drawable/bg_statsbar"
                 android:fontFamily="monospace"
                 android:text="@string/stats_placeholder"
-                android:textColor="#9AA7B8"
+                android:textColor="@color/text2"
                 android:textSize="12sp"
                 android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/btnStats"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:minHeight="40dp"
+                android:gravity="center_vertical"
+                android:textColor="@color/text3"
+                android:textSize="12sp"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- Primary button: start or resume -->
+        <Button
+            android:id="@+id/btnStart"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/btn_primary"
+            android:text="@string/action_start_search"
+            android:tag="fill"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <!-- Camera (connected only): same shape as the sound channels below -->
+        <LinearLayout
+            android:id="@+id/cardCamera"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/label_camera_to_pc"
+                    android:textColor="@color/text1"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <Switch
+                    android:id="@+id/swCamera"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="@string/label_camera_to_pc" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/camera_card_desc"
+                android:textColor="@color/text2"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/tvCameraState"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="@string/camera_state_off"
+                android:textColor="@color/text3"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:id="@+id/cameraLive"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/ivCamera"
+                    android:layout_width="match_parent"
+                    android:layout_height="190dp"
+                    android:layout_marginTop="12dp"
+                    android:background="@color/surface_in"
+                    android:contentDescription="@string/camera_preview_desc"
+                    android:scaleType="fitCenter" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btnCameraLens"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/btn_secondary"
+                        android:text="@string/camera_use_front"
+                                    android:textColor="@color/text1"
+                        android:textSize="14sp" />
+
+                    <Button
+                        android:id="@+id/btnCameraQuality"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_marginStart="10dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/btn_secondary"
+                        android:text="@string/camera_quality_hd"
+                                    android:textColor="@color/text1"
+                        android:textSize="14sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="@string/camera_use_on_pc"
+                    android:textColor="@color/text1"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="@string/camera_keep_open"
+                    android:textColor="@color/text2"
+                    android:textSize="12sp" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- Channel cards (connected only) -->
@@ -410,7 +531,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="@string/label_mic_to_pc"
-                        android:textColor="#F2F5F9"
+                        android:textColor="@color/text1"
                         android:textSize="16sp"
                         android:textStyle="bold" />
 
@@ -425,7 +546,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/mic_card_desc"
-                    android:textColor="#9AA7B8"
+                    android:textColor="@color/text2"
                     android:textSize="13sp" />
 
                 <TextView
@@ -434,7 +555,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:text="@string/mic_state_sending"
-                    android:textColor="#2CE8A5"
+                    android:textColor="@color/text2"
                     android:textSize="12sp" />
 
                 <LinearLayout
@@ -449,7 +570,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="@string/label_echo_suppression"
-                        android:textColor="#F2F5F9"
+                        android:textColor="@color/text1"
                         android:textSize="14sp" />
 
                     <Switch
@@ -463,8 +584,8 @@
                     android:id="@+id/tvEchoStatus"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/echo_aec_on"
-                    android:textColor="#9AA7B8"
+                    android:text="@string/echo_on"
+                    android:textColor="@color/text2"
                     android:textSize="12sp" />
             </LinearLayout>
 
@@ -486,7 +607,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="@string/label_pc_to_speaker"
-                        android:textColor="#F2F5F9"
+                        android:textColor="@color/text1"
                         android:textSize="16sp"
                         android:textStyle="bold" />
 
@@ -494,14 +615,15 @@
                         android:id="@+id/cbSpeaker"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:checked="true" />
+                        android:checked="true"
+                        android:tag="sky" />
                 </LinearLayout>
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/speaker_card_desc"
-                    android:textColor="#9AA7B8"
+                    android:textColor="@color/text2"
                     android:textSize="13sp" />
 
                 <TextView
@@ -510,7 +632,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:text="@string/speaker_state_playing"
-                    android:textColor="#45C7F2"
+                    android:textColor="@color/text2"
                     android:textSize="12sp" />
 
                 <TextView
@@ -519,7 +641,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:text="@string/loop_guard_note"
-                    android:textColor="#FFB224"
+                    android:textColor="@color/warn"
                     android:textSize="12sp"
                     android:visibility="gone" />
 
@@ -534,7 +656,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/label_playback_volume"
-                        android:textColor="#9AA7B8"
+                        android:textColor="@color/text2"
                         android:textSize="13sp" />
 
                     <SeekBar
@@ -543,23 +665,10 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="10dp"
                         android:layout_weight="1"
-                        android:progressTint="#45C7F2"
-                        android:thumbTint="#45C7F2" />
+                        android:tag="sky" />
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
-
-        <!-- Primary button: one button, three states -->
-        <Button
-            android:id="@+id/btnStart"
-            android:layout_width="match_parent"
-            android:layout_height="56dp"
-            android:layout_marginTop="16dp"
-            android:background="@drawable/btn_primary"
-            android:text="@string/action_start_search"
-            android:textColor="#052417"
-            android:textSize="16sp"
-            android:textStyle="bold" />
 
         <!-- Device section: the home centrepiece (one card per PC, built in code) -->
         <LinearLayout
@@ -573,7 +682,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/section_pc_devices"
-                android:textColor="#F2F5F9"
+                android:textColor="@color/text1"
                 android:textSize="16sp"
                 android:textStyle="bold" />
 
@@ -581,7 +690,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/section_pc_devices_hint"
-                android:textColor="#5F6D80"
+                android:textColor="@color/text3"
                 android:textSize="12sp" />
 
             <LinearLayout
@@ -595,7 +704,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:textColor="#9AA7B8"
+                android:textColor="@color/text2"
                 android:textSize="13sp"
                 android:visibility="gone" />
 
@@ -609,40 +718,30 @@
             android:layout_height="wrap_content"
             android:minHeight="48dp"
             android:layout_marginTop="8dp"
-            android:background="@drawable/bg_btn_outline_sky"
+            android:background="@drawable/btn_outline"
             android:text="@string/action_pair_new_pc"
-            android:textAllCaps="false"
-            android:textColor="#BFE3F5"
+            android:tag="outline"
             android:textSize="15sp" />
 
-        <!-- Camera relay toggle (wave 4 stage 1: minimal hook only;
-             the full camera UI is wave 3) -->
-        <Button
-            android:id="@+id/btnCameraRelay"
+        <TextView
+            android:id="@+id/tvCameraIdle"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginTop="10dp"
-            android:background="@drawable/bg_btn_outline_sky"
-            android:text="@string/action_camera_relay_start"
-            android:textColor="#BFE3F5"
-            android:textSize="14sp" />
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="center"
+            android:text="@string/camera_idle_hint"
+            android:textColor="@color/text3"
+            android:textSize="12sp" />
 
         <Button
             android:id="@+id/btnStop"
             android:layout_width="match_parent"
-            android:layout_height="1dp"
+            android:layout_height="48dp"
+            android:layout_marginTop="20dp"
+            android:background="@drawable/btn_secondary"
+            android:textColor="@color/error"
+            android:textSize="14sp"
             android:visibility="gone" />
-
-        <TextView
-            android:id="@+id/tvElapsed"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:gravity="center"
-            android:text="@string/usb_hint"
-            android:textColor="#5F6D80"
-            android:textSize="12sp" />
-
 
     </LinearLayout>
 </ScrollView>
@@ -657,13 +756,14 @@
         android:layout_gravity="top|center_horizontal"
         android:layout_marginTop="12dp"
         android:background="@drawable/bg_banner"
+        android:backgroundTint="@color/button"
         android:clickable="false"
         android:focusable="false"
         android:paddingStart="14dp"
         android:paddingTop="7dp"
         android:paddingEnd="14dp"
         android:paddingBottom="7dp"
-        android:textColor="#9AA7B8"
+        android:textColor="@color/text2"
         android:textSize="12sp"
         android:visibility="gone" />
 
@@ -672,11 +772,15 @@
         android:id="@+id/overlayScan"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#0B0E13"
+        android:background="@color/scan_bg"
         android:visibility="gone">
 
         <TextureView
             android:id="@+id/textureScan"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <com.qi.phoneaudiobridge.ScanMask
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
@@ -701,7 +805,7 @@
                     android:gravity="center"
                     android:padding="8dp"
                     android:text="←"
-                    android:textColor="#F2F5F9"
+                    android:textColor="@color/scan_text"
                     android:textSize="20sp" />
 
                 <TextView
@@ -709,7 +813,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="@string/action_pair_by_scan"
-                    android:textColor="#F2F5F9"
+                    android:textColor="@color/scan_text"
                     android:textSize="20sp"
                     android:textStyle="bold" />
 
@@ -721,7 +825,7 @@
                     android:gravity="center_vertical"
                     android:padding="8dp"
                     android:text="@string/action_torch"
-                    android:textColor="#9AA7B8"
+                    android:textColor="@color/scan_text2"
                     android:textSize="14sp" />
             </LinearLayout>
 
@@ -736,7 +840,7 @@
                 android:layout_height="wrap_content"
                 android:gravity="center"
                 android:text="@string/scan_hint_aim"
-                android:textColor="#F2F5F9"
+                android:textColor="@color/scan_text"
                 android:textSize="16sp" />
 
             <TextView
@@ -744,7 +848,7 @@
                 android:layout_height="wrap_content"
                 android:gravity="center"
                 android:text="@string/scan_hint_pc"
-                android:textColor="#9AA7B8"
+                android:textColor="@color/scan_text2"
                 android:textSize="13sp" />
 
             <TextView
@@ -755,7 +859,7 @@
                 android:gravity="center"
                 android:padding="12dp"
                 android:text="@string/scan_to_code_link"
-                android:textColor="#45C7F2"
+                android:textColor="@color/scan_text"
                 android:textSize="15sp" />
         </LinearLayout>
 
@@ -772,7 +876,7 @@
         android:id="@+id/overlayCode"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#0B0E13"
+        android:background="@color/bg"
         android:orientation="vertical"
         android:padding="20dp"
         android:visibility="gone">
@@ -785,7 +889,7 @@
             android:gravity="center_vertical"
             android:padding="4dp"
             android:text="@string/code_title"
-            android:textColor="#F2F5F9"
+            android:textColor="@color/text1"
             android:textSize="20sp"
             android:textStyle="bold" />
 
@@ -794,7 +898,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:text="@string/code_hint"
-            android:textColor="#9AA7B8"
+            android:textColor="@color/text2"
             android:textSize="13sp" />
 
         <EditText
@@ -809,7 +913,7 @@
             android:letterSpacing="0.5"
             android:maxLength="6"
             android:singleLine="true"
-            android:textColor="#F2F5F9"
+            android:textColor="@color/text1"
             android:textSize="28sp" />
 
         <TextView
@@ -818,7 +922,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:text="@string/code_auto_hint"
-            android:textColor="#5F6D80"
+            android:textColor="@color/text3"
             android:textSize="12sp" />
 
         <TextView
@@ -826,7 +930,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:textColor="#FF5C5C"
+            android:textColor="@color/error"
             android:textSize="13sp"
             android:visibility="gone" />
 
@@ -838,7 +942,7 @@
             android:background="@drawable/btn_primary"
             android:enabled="false"
             android:text="@string/action_find_and_pair"
-            android:textColor="#052417"
+            android:tag="fill"
             android:textSize="16sp"
             android:textStyle="bold" />
 
@@ -850,7 +954,7 @@
             android:gravity="center"
             android:padding="10dp"
             android:text="@string/code_to_scan_link"
-            android:textColor="#45C7F2"
+            android:tag="accent"
             android:textSize="15sp" />
     </LinearLayout>
 
@@ -859,7 +963,7 @@
         android:id="@+id/overlayConfirm"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#0B0E13"
+        android:background="@color/bg"
         android:orientation="vertical"
         android:padding="20dp"
         android:visibility="gone">
@@ -868,7 +972,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/confirm_found_title"
-            android:textColor="#F2F5F9"
+            android:textColor="@color/text1"
             android:textSize="20sp"
             android:textStyle="bold" />
 
@@ -883,7 +987,7 @@
                 android:id="@+id/tvConfirmName"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:textColor="#F2F5F9"
+                android:textColor="@color/text1"
                 android:textSize="20sp"
                 android:textStyle="bold" />
 
@@ -891,7 +995,7 @@
                 android:id="@+id/tvConfirmSub"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:textColor="#9AA7B8"
+                android:textColor="@color/text2"
                 android:textSize="13sp" />
 
             <TextView
@@ -899,7 +1003,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
                 android:text="@string/confirm_verify_label"
-                android:textColor="#9AA7B8"
+                android:textColor="@color/text2"
                 android:textSize="12sp" />
 
             <TextView
@@ -908,7 +1012,7 @@
                 android:layout_height="wrap_content"
                 android:fontFamily="monospace"
                 android:letterSpacing="0.3"
-                android:textColor="#2CE8A5"
+                android:tag="accent"
                 android:textSize="28sp"
                 android:textStyle="bold" />
 
@@ -916,7 +1020,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/confirm_verify_hint"
-                android:textColor="#9AA7B8"
+                android:textColor="@color/text2"
                 android:textSize="13sp" />
         </LinearLayout>
 
@@ -926,8 +1030,9 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:background="@drawable/bg_banner"
+            android:backgroundTint="@color/error_dim"
             android:text="@string/confirm_error_failed"
-            android:textColor="#FF5C5C"
+            android:textColor="@color/error"
             android:textSize="13sp"
             android:visibility="gone" />
 
@@ -943,7 +1048,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="@string/label_auto_connect"
-                android:textColor="#F2F5F9"
+                android:textColor="@color/text1"
                 android:textSize="14sp" />
 
             <Switch
@@ -957,7 +1062,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/confirm_auto_hint"
-            android:textColor="#9AA7B8"
+            android:textColor="@color/text2"
             android:textSize="13sp" />
 
         <Button
@@ -967,7 +1072,7 @@
             android:layout_marginTop="20dp"
             android:background="@drawable/btn_primary"
             android:text="@string/action_confirm_pair"
-            android:textColor="#052417"
+            android:tag="fill"
             android:textSize="16sp"
             android:textStyle="bold" />
 
@@ -979,7 +1084,7 @@
             android:gravity="center"
             android:padding="10dp"
             android:text="@string/action_cancel"
-            android:textColor="#9AA7B8"
+            android:textColor="@color/text2"
             android:textSize="15sp" />
     </LinearLayout>
 
@@ -988,7 +1093,7 @@
         android:id="@+id/overlaySettings"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#0B0E13"
+        android:background="@color/bg"
         android:orientation="vertical"
         android:visibility="gone">
 
@@ -1007,12 +1112,13 @@
                 android:gravity="center_vertical"
                 android:padding="4dp"
                 android:text="@string/settings_title"
-                android:textColor="#F2F5F9"
+                android:textColor="@color/text1"
                 android:textSize="20sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
         <ScrollView
+            android:id="@+id/settingsScroll"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1">
@@ -1035,39 +1141,42 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/settings_language_title"
-                        android:textColor="#F2F5F9"
+                        android:text="@string/settings_appearance_title"
+                        android:textColor="@color/text1"
                         android:textSize="14sp"
                         android:textStyle="bold" />
 
                     <RadioGroup
-                        android:id="@+id/rgLanguage"
+                        android:id="@+id/rgAppearance"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp">
+                        android:orientation="horizontal">
 
                         <RadioButton
-                            android:id="@+id/rbLanguageSystem"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
+                            android:id="@+id/rbAppearanceSystem"
+                            android:layout_width="wrap_content"
+                            android:layout_height="48dp"
+                            android:layout_marginEnd="14dp"
                             android:text="@string/language_system"
-                            android:textColor="#F2F5F9"
+                            android:textColor="@color/text1"
                             android:textSize="13sp" />
 
                         <RadioButton
-                            android:id="@+id/rbLanguageZh"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/language_zh"
-                            android:textColor="#F2F5F9"
+                            android:id="@+id/rbAppearanceLight"
+                            android:layout_width="wrap_content"
+                            android:layout_height="48dp"
+                            android:layout_marginEnd="14dp"
+                            android:text="@string/appearance_light"
+                            android:textColor="@color/text1"
                             android:textSize="13sp" />
 
                         <RadioButton
-                            android:id="@+id/rbLanguageEn"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/language_en"
-                            android:textColor="#F2F5F9"
+                            android:id="@+id/rbAppearanceDark"
+                            android:layout_width="wrap_content"
+                            android:layout_height="48dp"
+                            android:layout_marginEnd="14dp"
+                            android:text="@string/appearance_dark"
+                            android:textColor="@color/text1"
                             android:textSize="13sp" />
                     </RadioGroup>
 
@@ -1075,8 +1184,25 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
-                        android:text="@string/language_note"
-                        android:textColor="#5F6D80"
+                        android:text="@string/settings_accent_title"
+                        android:textColor="@color/text1"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <!-- filled in code: the phone's colour, the presets, any other -->
+                    <LinearLayout
+                        android:id="@+id/rowAccent"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:orientation="horizontal" />
+
+                    <TextView
+                        android:id="@+id/tvAccentNote"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:textColor="@color/text2"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -1091,8 +1217,59 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:text="@string/settings_language_title"
+                        android:textColor="@color/text1"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <RadioGroup
+                        android:id="@+id/rgLanguage"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <RadioButton
+                            android:id="@+id/rbLanguageSystem"
+                            android:layout_width="wrap_content"
+                            android:layout_height="48dp"
+                            android:layout_marginEnd="14dp"
+                            android:text="@string/language_system"
+                            android:textColor="@color/text1"
+                            android:textSize="13sp" />
+
+                        <RadioButton
+                            android:id="@+id/rbLanguageZh"
+                            android:layout_width="wrap_content"
+                            android:layout_height="48dp"
+                            android:layout_marginEnd="14dp"
+                            android:text="@string/language_zh"
+                            android:textColor="@color/text1"
+                            android:textSize="13sp" />
+
+                        <RadioButton
+                            android:id="@+id/rbLanguageEn"
+                            android:layout_width="wrap_content"
+                            android:layout_height="48dp"
+                            android:layout_marginEnd="14dp"
+                            android:text="@string/language_en"
+                            android:textColor="@color/text1"
+                            android:textSize="13sp" />
+                    </RadioGroup>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_card"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
                         android:text="@string/settings_reconnect_title"
-                        android:textColor="#F2F5F9"
+                        android:textColor="@color/text1"
                         android:textSize="14sp"
                         android:textStyle="bold" />
 
@@ -1107,7 +1284,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/reconnect_ask_label"
-                            android:textColor="#F2F5F9"
+                            android:textColor="@color/text1"
                             android:textSize="13sp" />
 
                         <RadioButton
@@ -1115,7 +1292,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/reconnect_auto_label"
-                            android:textColor="#F2F5F9"
+                            android:textColor="@color/text1"
                             android:textSize="13sp" />
 
                         <RadioButton
@@ -1123,7 +1300,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/reconnect_never_label"
-                            android:textColor="#F2F5F9"
+                            android:textColor="@color/text1"
                             android:textSize="13sp" />
                     </RadioGroup>
 
@@ -1132,7 +1309,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
                         android:text="@string/reconnect_note"
-                        android:textColor="#5F6D80"
+                        android:textColor="@color/text3"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -1155,7 +1332,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="@string/settings_background_title"
-                            android:textColor="#F2F5F9"
+                            android:textColor="@color/text1"
                             android:textSize="14sp"
                             android:textStyle="bold" />
 
@@ -1171,7 +1348,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:text="@string/settings_background_desc"
-                        android:textColor="#9AA7B8"
+                        android:textColor="@color/text2"
                         android:textSize="12sp" />
 
                     <TextView
@@ -1179,7 +1356,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:textColor="#9AA7B8"
+                        android:textColor="@color/text2"
                         android:textSize="12sp" />
 
                     <Button
@@ -1189,7 +1366,7 @@
                         android:layout_marginTop="8dp"
                         android:background="@drawable/btn_secondary"
                         android:text="@string/action_battery_guide"
-                        android:textColor="#F2F5F9"
+                        android:textColor="@color/text1"
                         android:textSize="14sp" />
                 </LinearLayout>
 
@@ -1212,7 +1389,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="@string/settings_echo_title"
-                            android:textColor="#F2F5F9"
+                            android:textColor="@color/text1"
                             android:textSize="14sp"
                             android:textStyle="bold" />
 
@@ -1228,7 +1405,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:textColor="#9AA7B8"
+                        android:textColor="@color/text2"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -1244,7 +1421,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/settings_output_title"
-                        android:textColor="#F2F5F9"
+                        android:textColor="@color/text1"
                         android:textSize="14sp"
                         android:textStyle="bold" />
 
@@ -1259,7 +1436,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:textColor="#9AA7B8"
+                        android:textColor="@color/text2"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -1275,7 +1452,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/settings_mic_title"
-                        android:textColor="#F2F5F9"
+                        android:textColor="@color/text1"
                         android:textSize="14sp"
                         android:textStyle="bold" />
 
@@ -1284,7 +1461,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
                         android:text="@string/settings_mic_mode_label"
-                        android:textColor="#9AA7B8"
+                        android:textColor="@color/text2"
                         android:textSize="12sp" />
 
                     <RadioGroup
@@ -1297,7 +1474,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/mic_mode_comm_label"
-                            android:textColor="#F2F5F9"
+                            android:textColor="@color/text1"
                             android:textSize="13sp" />
 
                         <RadioButton
@@ -1305,7 +1482,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/mic_mode_hd_label"
-                            android:textColor="#F2F5F9"
+                            android:textColor="@color/text1"
                             android:textSize="13sp" />
 
                         <RadioButton
@@ -1313,7 +1490,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/mic_mode_auto_label"
-                            android:textColor="#F2F5F9"
+                            android:textColor="@color/text1"
                             android:textSize="13sp" />
                     </RadioGroup>
 
@@ -1322,7 +1499,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
                         android:text="@string/settings_mic_sens_label"
-                        android:textColor="#9AA7B8"
+                        android:textColor="@color/text2"
                         android:textSize="12sp" />
 
                     <RadioGroup
@@ -1335,7 +1512,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/mic_sens_std_label"
-                            android:textColor="#F2F5F9"
+                            android:textColor="@color/text1"
                             android:textSize="13sp" />
 
                         <RadioButton
@@ -1343,7 +1520,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/mic_sens_high_label"
-                            android:textColor="#F2F5F9"
+                            android:textColor="@color/text1"
                             android:textSize="13sp" />
                     </RadioGroup>
 
@@ -1352,7 +1529,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:text="@string/settings_ns_label"
-                        android:textColor="#9AA7B8"
+                        android:textColor="@color/text2"
                         android:textSize="12sp" />
 
                     <RadioGroup
@@ -1365,7 +1542,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/ns_std_label"
-                            android:textColor="#F2F5F9"
+                            android:textColor="@color/text1"
                             android:textSize="13sp" />
 
                         <RadioButton
@@ -1373,7 +1550,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/ns_soft_label"
-                            android:textColor="#F2F5F9"
+                            android:textColor="@color/text1"
                             android:textSize="13sp" />
                     </RadioGroup>
 
@@ -1382,7 +1559,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:text="@string/settings_input_device_label"
-                        android:textColor="#9AA7B8"
+                        android:textColor="@color/text2"
                         android:textSize="12sp" />
 
                     <RadioGroup
@@ -1395,7 +1572,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:textColor="#9AA7B8"
+                        android:textColor="@color/text2"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -1418,7 +1595,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="@string/settings_notifications_title"
-                            android:textColor="#F2F5F9"
+                            android:textColor="@color/text1"
                             android:textSize="14sp"
                             android:textStyle="bold" />
 
@@ -1434,7 +1611,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:text="@string/settings_notifications_desc"
-                        android:textColor="#9AA7B8"
+                        android:textColor="@color/text2"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -1450,7 +1627,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/settings_network_title"
-                android:textColor="#F2F5F9"
+                android:textColor="@color/text1"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
@@ -1459,7 +1636,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:text="@string/settings_extra_subnets_desc"
-                android:textColor="#9AA7B8"
+                android:textColor="@color/text2"
                 android:textSize="12sp" />
 
             <EditText
@@ -1472,8 +1649,8 @@
                 android:inputType="text"
                 android:padding="10dp"
                 android:singleLine="true"
-                android:textColor="#F2F5F9"
-                android:textColorHint="#5F6D80"
+                android:textColor="@color/text1"
+                android:textColorHint="@color/text3"
                 android:textSize="12sp" />
 
             <Button
@@ -1483,7 +1660,7 @@
                 android:layout_marginTop="10dp"
                 android:background="@drawable/btn_secondary"
                 android:text="@string/action_save"
-                android:textColor="#F2F5F9"
+                android:textColor="@color/text1"
                 android:textSize="15sp" />
         </LinearLayout>
 
@@ -1499,7 +1676,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/settings_update_title"
-                android:textColor="#F2F5F9"
+                android:textColor="@color/text1"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
@@ -1509,7 +1686,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:text="@string/update_info_placeholder"
-                android:textColor="#9AA7B8"
+                android:textColor="@color/text2"
                 android:textSize="12sp" />
 
             <Button
@@ -1519,7 +1696,7 @@
                 android:layout_marginTop="10dp"
                 android:background="@drawable/btn_secondary"
                 android:text="@string/action_check_update"
-                android:textColor="#F2F5F9"
+                android:textColor="@color/text1"
                 android:textSize="15sp" />
         </LinearLayout>
             </LinearLayout>
@@ -1531,7 +1708,7 @@
         android:id="@+id/overlayDiscover"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#0B0E13"
+        android:background="@color/bg"
         android:orientation="vertical"
         android:padding="20dp"
         android:visibility="gone">
@@ -1550,7 +1727,7 @@
                 android:gravity="center_vertical"
                 android:padding="4dp"
                 android:text="@string/discover_title"
-                android:textColor="#F2F5F9"
+                android:textColor="@color/text1"
                 android:textSize="20sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -1561,15 +1738,8 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:text="@string/discover_searching"
-            android:textColor="#9AA7B8"
+            android:textColor="@color/text2"
             android:textSize="13sp" />
-
-        <Button
-            android:id="@+id/btnConnectionLog"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/connection_log"
-            android:textAllCaps="false" />
 
         <ScrollView
             android:layout_width="match_parent"
@@ -1590,9 +1760,19 @@
             android:layout_height="wrap_content"
             android:gravity="center"
             android:text="@string/discover_empty"
-            android:textColor="#5F6D80"
+            android:textColor="@color/text2"
             android:textSize="13sp"
             android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/btnConnectionLog"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:gravity="center"
+            android:text="@string/connection_log_link"
+            android:tag="accent"
+            android:textSize="13sp" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -1604,7 +1784,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/label_other_ways"
-                android:textColor="#5F6D80"
+                android:textColor="@color/text3"
                 android:textSize="12sp" />
 
             <LinearLayout
@@ -1623,7 +1803,7 @@
                 android:layout_height="wrap_content"
                 android:padding="8dp"
                 android:text="@string/action_pair_by_scan"
-                android:textColor="#45C7F2"
+                android:tag="accent"
                 android:textSize="13sp" />
 
             <TextView
@@ -1636,7 +1816,7 @@
                 android:layout_height="wrap_content"
                 android:padding="8dp"
                 android:text="@string/action_pair_by_code"
-                android:textColor="#45C7F2"
+                android:tag="accent"
                 android:textSize="13sp" />
 
             <TextView
@@ -1649,7 +1829,7 @@
                 android:layout_height="wrap_content"
                 android:padding="8dp"
                 android:text="@string/action_manual_ip"
-                android:textColor="#45C7F2"
+                android:tag="accent"
                 android:textSize="13sp" />
             </LinearLayout>
         </LinearLayout>

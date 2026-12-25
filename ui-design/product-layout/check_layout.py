@@ -8,7 +8,7 @@ ui=X.parse(base/'app/src/main/res/layout/activity_main.xml').getroot()
 g=X.parse(base/'windows-native/AirBridge/MainWindow.axaml').getroot()
 names=[el.get(a+'id','').split('/')[-1] for el in ui.iter() if el.get(a+'id')]
 assert len(names)==len(set(names))
-for ln in ('values','values-en'):
+for ln in ('values','values-zh'):
     translated={e.get('name') for e in X.parse(base/f'app/src/main/res/{ln}/strings.xml').getroot()}
     for e in ui.iter():
         s=e.get(a+'text','')

@@ -31,7 +31,12 @@ public sealed class AppConfig
         [JsonPropertyName("lastIp")] public string LastIp { get; set; } = "";
     }
 
-    public static string DirPath => Path.Combine(
+    /// <summary>UI checks set LISTALK_PROFILE_DIR to a scratch folder so they never touch the
+    /// installed app's pairing data, autostart entry, audio devices or LAN. Not a user option.</summary>
+    private static readonly string? TestProfileDir = Environment.GetEnvironmentVariable("LISTALK_PROFILE_DIR");
+    public static bool IsTestProfile => !string.IsNullOrWhiteSpace(TestProfileDir);
+
+    public static string DirPath => IsTestProfile ? TestProfileDir! : Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AirBridge");
     public static string FilePath => Path.Combine(DirPath, "config.json");
 
@@ -56,6 +61,19 @@ public sealed class AppConfig
             Directory.CreateDirectory(DirPath);
             File.WriteAllText(FilePath, JsonSerializer.Serialize(this, JsonOpts));
         }
+    }
+
+    /// <summary>Add, replace or (null) remove a phone. The window and the network threads read the
+    /// list at any time, so a change puts a new one in its place.</summary>
+    public void SetPaired(string deviceId, PairedPhone? phone)
+    {
+        lock (_lock)
+        {
+            var next = new Dictionary<string, PairedPhone>(PairedPhones);
+            if (phone is null) next.Remove(deviceId); else next[deviceId] = phone;
+            PairedPhones = next;
+        }
+        Save();
     }
 
     private static string Hex(int bytes)
@@ -111,6 +129,8 @@ public sealed class AppSettings
     public string ExtraSubnets { get; set; } = "";
     public bool MicToPc { get; set; } = true;
     public bool PcToPhone { get; set; } = true;
+    /// <summary>List the phone picture as "LisTalk Camera" in other apps, from the first time the camera is used.</summary>
+    public bool DesktopCamera { get; set; } = true;
     public bool Paused { get; set; } = false;
     /// <summary>Desktop UI (spec §3.10): reconnect behaviour when a paired phone returns —
     /// "ask" | "always" | "never". "" = not chosen yet; the UI derives it from
@@ -121,6 +141,10 @@ public sealed class AppSettings
     public bool AutoCheckUpdates { get; set; } = true;
     /// <summary>Desktop UI: notify when a phone returns and asks to reconnect (Settings → 通知 group).</summary>
     public bool ReturnAskNotify { get; set; } = true;
+    /// <summary>"" = as Windows is set, "light" or "dark".</summary>
+    public string Appearance { get; set; } = "";
+    /// <summary>"" = LisTalk green, "system" = the Windows accent colour, or "#RRGGBB".</summary>
+    public string AccentColor { get; set; } = "";
     /// <summary>Interface language (board item #2): "" = follow system,
     /// "zh" = 中文, "en" = English. Applied via Loc.ApplySetting at startup
     /// (Program.Main + MainWindow) and live from Settings. Old settings.json

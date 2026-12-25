@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#0B0E13</color>
+    <color name="surface">#151B24</color>
+    <color name="surface_hi">#1C2531</color>
+    <color name="surface_in">#0F141C</color>
+    <color name="menu">#1A2230</color>
+    <color name="button">#26303F</color>
+    <color name="button_pressed">#334155</color>
+    <color name="stroke">#26303F</color>
+    <color name="stroke_hi">#334155</color>
+    <color name="text1">#F2F5F9</color>
+    <color name="text2">#9AA7B8</color>
+    <color name="text3">#7F8A99</color>
+    <color name="seg_off">#232E3F</color>
+    <color name="track_off">#2A3648</color>
+    <color name="knob_off">#8B98AB</color>
+    <color name="warn">#FFB224</color>
+    <color name="warn_dim">#312D24</color>
+    <color name="error">#FF5C5C</color>
+    <color name="error_dim">#3A1D22</color>
+    <bool name="light">false</bool>
+    <style name="BaseTheme" parent="@android:style/Theme.Material.NoActionBar" />
+    <style name="BaseDialog" parent="@android:style/Theme.Material.Dialog.Alert" />
+</resources>

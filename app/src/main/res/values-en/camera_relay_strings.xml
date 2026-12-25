@@ -1,6 +1,0 @@
-<resources>
-    <string name="camera_open_pc_first">Open Phone camera on the connected PC, then approve sharing here.</string>
-    <string name="camera_choose_pc">Share your camera with which PC?</string>
-    <string name="camera_request_expired">Request expired. Reopen the preview on the PC.</string>
-    <string name="camera_failed">Camera not started: %1$s</string>
-</resources>

@@ -13,19 +13,18 @@ public readonly record struct VirtualCameraFormat(
 }
 
 /// <summary>
-/// Writer side of the shared-memory frame channel consumed by the
-/// SoundRelay virtual-camera media source DLL (which the Windows Camera
-/// Frame Server hosts in its own process).
+/// Writer side of the shared-memory frame channel read by the LisTalk
+/// Camera DLL (windows-native/DirectShowCamera) inside whichever app has
+/// the camera open.
 ///
 /// The byte layout is a protocol, defined in
 /// windows-native/VirtualCamera/SharedFrameChannel.h and implemented
 /// for both sides in FrameChannelCore.h — this class is a field-for-
 /// field mirror of that header's writer. Change one, change the other.
 ///
-/// The mapping is created with an explicit DACL (current user: full;
-/// LOCAL SERVICE and SYSTEM: read) because the reader does not run as
-/// the interactive user: Frame Server hosts the media source. With the
-/// default DACL the mapping would be invisible/unreadable to it.
+/// The mapping is named after the user's SID, lives in the current
+/// session and can be opened by this user only: other accounts on the PC
+/// see the camera's "off" picture, never the phone's.
 ///
 /// Concurrency (single writer = this class, single reader = the DLL):
 /// pixels and slot meta first, memory barrier, slot sequence, barrier,
@@ -36,7 +35,7 @@ public readonly record struct VirtualCameraFormat(
 public sealed class VirtualCameraChannel : IDisposable
 {
     // ---- layout constants: mirror of SharedFrameChannel.h ----
-    public const string MappingName = "SoundRelayVirtualCameraFrames.v1";
+    private const string MappingPrefix = @"Local\LisTalk.CameraFrames.v2."; // + user SID, as in Camera.cpp
     private const uint Magic = 0x43565253; // "SRVC"
     private const uint ChannelVersion = 1;
     private const int HeaderBytes = 64;
@@ -61,13 +60,9 @@ public sealed class VirtualCameraChannel : IDisposable
     private IntPtr _view = IntPtr.Zero;
 
     public string? LastError { get; private set; }
-    /// <summary>True when this process created the mapping (and thus
-    /// initialized it). False when a mapping from an earlier, still-
-    /// mapped instance was opened — its contents are left untouched.</summary>
-    public bool CreatedNew { get; private set; }
 
-    /// <summary>Create-or-open the mapping and map a writable view.
-    /// Never throws; failures land in LastError.</summary>
+    /// <summary>Create the mapping and map a writable view. Never throws;
+    /// failures land in LastError.</summary>
     public bool Open()
     {
         if (_view != IntPtr.Zero) return true;
@@ -79,10 +74,9 @@ public sealed class VirtualCameraChannel : IDisposable
         IntPtr sd = IntPtr.Zero;
         try
         {
-            // DACL: the reader (Frame Server) does not run as this user.
             string userSid = WindowsIdentity.GetCurrent().User?.Value ?? "";
             if (userSid.Length == 0) { LastError = "cannot determine current user SID"; return false; }
-            string sddl = $"D:(A;;GA;;;{userSid})(A;;GR;;;LS)(A;;GR;;;SY)";
+            string sddl = $"D:P(A;;GA;;;{userSid})";
             if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
                     sddl, 1 /* SDDL_REVISION_1 */, out sd, out _))
             {
@@ -96,13 +90,20 @@ public sealed class VirtualCameraChannel : IDisposable
                 bInheritHandle = false,
             };
             _mapping = CreateFileMappingW(new IntPtr(-1), ref sa,
-                0x04 /* PAGE_READWRITE */, 0, (uint)TotalBytes, MappingName);
+                0x04 /* PAGE_READWRITE */, 0, (uint)TotalBytes, MappingPrefix + userSid);
             if (_mapping == IntPtr.Zero)
             {
                 LastError = $"CreateFileMapping failed: {Marshal.GetLastWin32Error()}";
                 return false;
             }
-            CreatedNew = Marshal.GetLastWin32Error() != 183 /* ERROR_ALREADY_EXISTS */;
+            // Someone else's, or our last one while an app is just reading it:
+            // never write into it, the caller tries again in a moment.
+            if (Marshal.GetLastWin32Error() == 183 /* ERROR_ALREADY_EXISTS */)
+            {
+                LastError = "the camera channel is in use";
+                Dispose();
+                return false;
+            }
             _view = MapViewOfFile(_mapping, 0x0002 /* FILE_MAP_WRITE */, 0, 0, (UIntPtr)TotalBytes);
             if (_view == IntPtr.Zero)
             {
@@ -111,16 +112,7 @@ public sealed class VirtualCameraChannel : IDisposable
                 _mapping = IntPtr.Zero;
                 return false;
             }
-            if (CreatedNew) Init();
-            else if (!IsValid)
-            {
-                // Existed but never initialized (creator died between
-                // create and init) — do not init under a possible live
-                // reader; report and let the caller surface it.
-                LastError = "existing frame channel is not initialized";
-                Dispose();
-                return false;
-            }
+            Init();
             return true;
         }
         catch (Exception ex)
@@ -135,18 +127,9 @@ public sealed class VirtualCameraChannel : IDisposable
         }
     }
 
-    public bool IsValid =>
-        _view != IntPtr.Zero && Marshal.ReadInt32(_view, OffMagic) == unchecked((int)Magic)
-        && Marshal.ReadInt32(_view, OffVersion) == (int)ChannelVersion;
-
     private void Init()
     {
-        // Zero the whole mapping, then stamp the header (TotalBytes is
-        // ~16.6 MB of untouched pages — the OS zero-fills on first
-        // touch, so an explicit pass costs nothing extra in practice).
-        var zeros = new byte[64 * 1024];
-        for (int off = 0; off < TotalBytes; off += zeros.Length)
-            Marshal.Copy(zeros, 0, _view + off, Math.Min(zeros.Length, TotalBytes - off));
+        // Fresh pages are zero already; only the header needs stamping.
         Marshal.WriteInt32(_view, OffMagic, unchecked((int)Magic));
         Marshal.WriteInt32(_view, OffVersion, (int)ChannelVersion);
         Marshal.WriteInt32(_view, OffHeaderBytes, HeaderBytes);
@@ -190,6 +173,10 @@ public sealed class VirtualCameraChannel : IDisposable
 
         long seq = Marshal.ReadInt64(_view, OffLatestSeq) + 1;
         int slotOff = SlotOffset((int)(seq % SlotCount));
+        // Out of circulation first: a slow reader still copying this slot
+        // must fail its re-check instead of accepting a mix of two frames.
+        Marshal.WriteInt64(_view, slotOff + SlotOffSeq, 0);
+        Thread.MemoryBarrier();
         Marshal.Copy(bgra, 0, _view + slotOff + SlotOffPixels, stride * height);
         Marshal.WriteInt64(_view, slotOff + SlotOffTimestampUs, timestampUs);
         Marshal.WriteInt32(_view, slotOff + SlotOffWidth, width);

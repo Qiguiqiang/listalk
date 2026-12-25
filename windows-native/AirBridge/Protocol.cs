@@ -45,6 +45,10 @@ public static class Protocol
     public const byte TypeVideoKeyframeReq = 15;
     /// <summary>Capability token for the camera relay, carried in HELLO / HELLO_ACK "caps".</summary>
     public const string CapVideo1 = "video1";
+    /// <summary>Camera sharing as shipped: JPEG frames, opened only by a tap on the phone.</summary>
+    public const string CapCamera = "camera-consent-jpeg1";
+    /// <summary>PC only: it answers VIDEO_CTRL {action:"offer"}, so sharing can start on the phone.</summary>
+    public const string CapCameraOffer = "camera-offer1";
 
     public const int CodecPcm16 = 0;
     public const int Rate48k = 0;

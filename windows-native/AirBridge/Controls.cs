@@ -339,3 +339,138 @@ public sealed class SegmentedControl : Border
         if (raise) SelectionChanged?.Invoke(this, idx);
     }
 }
+
+/// <summary>Theme colour (Settings): follow Windows, a ready-made colour, or any other.</summary>
+public sealed class AccentPicker : StackPanel
+{
+    /// <summary>The new setting; false while the mouse is still dragging.</summary>
+    public event Action<string, bool>? Picked;
+
+    private readonly List<(string? Value, Button Button)> _choices = new();
+    private readonly Avalonia.Controls.Shapes.Ellipse _systemDot = Dot(14), _ownDot = Dot(14);
+    private readonly TextBlock _systemText = new() { FontSize = 12 }, _ownText = new() { FontSize = 12 };
+    private readonly HueBar _bar = new() { Width = 260, Height = 24 };
+    private readonly TextBox _hex = new() { Classes = { "mono-input" }, Width = 104, MaxLength = 7, Watermark = "#RRGGBB", HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly TextBlock _hint = new() { FontSize = 11.5, Foreground = Tokens.B("Text2"), TextWrapping = TextWrapping.Wrap, MaxWidth = 260 };
+    private string _value = "";
+
+    public AccentPicker()
+    {
+        Orientation = Orientation.Horizontal;
+        Spacing = 6;
+        Add("system", Labelled(_systemDot, _systemText));
+        foreach (var hex in Skin.Presets)
+        {
+            var dot = Dot(18);
+            dot.Fill = new SolidColorBrush(Color.Parse(hex));
+            Add(hex == Skin.Green ? "" : hex, dot);
+        }
+        Add(null, Labelled(_ownDot, _ownText)).Flyout = new Flyout
+        {
+            Placement = PlacementMode.BottomEdgeAlignedRight,
+            Content = new StackPanel { Margin = new Thickness(9), Spacing = 10, Children = { _bar, _hex, _hint } },
+        };
+        _bar.Changed += (c, done) =>
+        {
+            string hex = $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+            Pick(hex, done);
+            _hex.Text = hex;
+        };
+        _hex.TextChanged += (_, _) =>
+        {
+            if (!_hex.IsKeyboardFocusWithin) return; // written by Show or the bar, and reported late
+            string hex = "#" + (_hex.Text ?? "").Trim().TrimStart('#').ToUpperInvariant();
+            if (hex.Length == 7 && Color.TryParse(hex, out _)) Pick(hex, true);
+        };
+    }
+
+    /// <summary>Show this setting, in the current language and colours.</summary>
+    public void Show(string value)
+    {
+        _value = value;
+        _systemText.Text = Loc.Tr("跟随系统");
+        _ownText.Text = Loc.T("自定义", "Custom");
+        _hint.Text = Loc.T("拖动选颜色，或直接填色号。为了看得清，明暗会按深浅色自动调整。",
+            "Drag to pick a colour, or type its code. LisTalk makes it lighter or darker where needed so that text stays readable.");
+        _systemDot.Fill = new SolidColorBrush(Skin.SystemAccent);
+        bool own = value.StartsWith('#') && !Skin.Presets.Contains(value);
+        _ownDot.Fill = own && Color.TryParse(value, out var c) ? new SolidColorBrush(c) : HueBar.Rainbow;
+        if (own && !_hex.IsKeyboardFocusWithin && !_bar.IsFocused) { _hex.Text = value; _bar.Hue = Color.Parse(value).ToHsv().H; }
+        foreach (var (v, button) in _choices)
+            button.BorderBrush = (v is null ? own : v == value) ? Tokens.B("Text1") : v is null or "system" ? Tokens.B("Stroke") : Brushes.Transparent;
+    }
+
+    private void Pick(string value, bool done) { Show(value); Picked?.Invoke(value, done); }
+
+    private Button Add(string? value, Control content)
+    {
+        var b = new Button
+        {
+            Content = content, Height = 28, MinWidth = 28, CornerRadius = new CornerRadius(14), BorderThickness = new Thickness(2),
+            Padding = new Thickness(value is null or "system" ? 9 : 3, 0), Background = Brushes.Transparent, Foreground = Tokens.B("Text1"),
+            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+        };
+        if (value is not null) b.Click += (_, _) => Pick(value, true);
+        _choices.Add((value, b));
+        Children.Add(b);
+        return b;
+    }
+
+    private static Avalonia.Controls.Shapes.Ellipse Dot(double size) => new() { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
+    private static StackPanel Labelled(Control dot, TextBlock text)
+    {
+        text.VerticalAlignment = VerticalAlignment.Center;
+        return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { dot, text } };
+    }
+}
+
+/// <summary>All hues in a row; drag, or use the arrow keys, to choose one.</summary>
+public sealed class HueBar : Control
+{
+    public event Action<Color, bool>? Changed;
+    private double _hue = 160;
+    public double Hue { set { _hue = value; InvalidateVisual(); } }
+
+    private static Color At(double hue) => new HsvColor(1, hue % 360, .72, 1).ToRgb();
+    public static IBrush Rainbow { get; } = MakeRainbow();
+    private static IBrush MakeRainbow()
+    {
+        var stops = new GradientStops();
+        for (int i = 0; i <= 12; i++) stops.Add(new GradientStop(At(i * 30), i / 12.0));
+        return new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, .5, RelativeUnit.Relative), EndPoint = new RelativePoint(1, .5, RelativeUnit.Relative),
+            GradientStops = stops,
+        };
+    }
+
+    public HueBar() { Focusable = true; Cursor = new Cursor(StandardCursorType.Hand); }
+
+    private void Choose(double hue, bool done)
+    {
+        _hue = Math.Clamp(hue, 0, 359.9);
+        InvalidateVisual();
+        Changed?.Invoke(At(_hue), done);
+    }
+    private double HueAt(PointerEventArgs e) => (e.GetPosition(this).X - Bounds.Height / 2) / Math.Max(1, Bounds.Width - Bounds.Height) * 360;
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e) { base.OnPointerPressed(e); Focus(); e.Pointer.Capture(this); Choose(HueAt(e), false); }
+    protected override void OnPointerMoved(PointerEventArgs e) { base.OnPointerMoved(e); if (e.Pointer.Captured == this) Choose(HueAt(e), false); }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); e.Pointer.Capture(null); Choose(HueAt(e), true); }
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Key is not (Key.Left or Key.Right)) return;
+        Choose(_hue + (e.Key == Key.Left ? -5 : 5), true);
+        e.Handled = true;
+    }
+
+    public override void Render(DrawingContext ctx)
+    {
+        double w = Bounds.Width, h = Bounds.Height;
+        ctx.DrawRectangle(Brushes.Transparent, null, new Rect(Bounds.Size)); // the whole height takes the mouse
+        ctx.DrawRectangle(Rainbow, null, new RoundedRect(new Rect(h / 2 - 5, h / 2 - 5, w - h + 10, 10), 5));
+        ctx.DrawEllipse(new SolidColorBrush(At(_hue)), new Pen(Tokens.B("Text1"), 2.5),
+            new Point(h / 2 + _hue / 360 * (w - h), h / 2), h / 2 - 2, h / 2 - 2);
+    }
+}

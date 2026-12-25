@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Light; values-night has the same names for dark. The same colours as on the PC (Skin.cs).
+         What follows the theme colour is not here: Skin.kt works it out. -->
+    <color name="bg">#F4F6F9</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="surface_hi">#FFFFFF</color>
+    <color name="surface_in">#EFF2F6</color>
+    <color name="menu">#FFFFFF</color>
+    <color name="button">#E4E9F0</color>
+    <color name="button_pressed">#D3DAE4</color>
+    <color name="stroke">#DCE2EA</color>
+    <color name="stroke_hi">#C1CAD6</color>
+    <color name="text1">#161C25</color>
+    <color name="text2">#4B5768</color>
+    <color name="text3">#667282</color>
+    <color name="seg_off">#DCE2EA</color>
+    <color name="track_off">#C4CDD9</color>
+    <color name="knob_off">#FFFFFF</color>
+    <color name="warn">#8F6414</color>
+    <color name="warn_dim">#FFF0D3</color>
+    <color name="error">#C24646</color>
+    <color name="error_dim">#FCE9E9</color>
+    <!-- Over the camera picture, which is darkened in either mode. -->
+    <color name="scan_bg">#0B0E13</color>
+    <color name="scan_text">#F2F5F9</color>
+    <color name="scan_text2">#C3CCD8</color>
+    <color name="scan_error">#FF8A8A</color>
+    <bool name="light">true</bool>
+    <style name="BaseTheme" parent="@android:style/Theme.Material.Light.NoActionBar" />
+    <style name="BaseDialog" parent="@android:style/Theme.Material.Light.Dialog.Alert" />
+</resources>

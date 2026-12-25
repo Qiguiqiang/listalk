@@ -323,6 +323,19 @@ Section "Uninstall"
     RMDir "$SMPROGRAMS\AirBridge"
     DeleteRegKey HKCU "${UNINST_KEY}"
     DeleteRegKey HKCU "Software\AirBridge"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "AirBridge"
+
+    ; "LisTalk Camera": the app puts it on this user's camera list when the phone camera is
+    ; first used (DesktopCamera.cs). 64-bit and 32-bit programs read separate lists.
+    !macro RemoveCamera VIEW
+        SetRegView ${VIEW}
+        DeleteRegKey HKCU "Software\Classes\CLSID\{860BB310-5D01-11D0-BD3B-00A0C911CE86}\Instance\{6498238A-A223-4EC8-B925-113AF8C52B32}"
+        DeleteRegKey HKCU "Software\Classes\CLSID\{6498238A-A223-4EC8-B925-113AF8C52B32}"
+    !macroend
+    !insertmacro RemoveCamera 64
+    !insertmacro RemoveCamera 32
+    Delete "$LOCALAPPDATA\AirBridge\camera\LisTalkCamera*.dll"
+    RMDir "$LOCALAPPDATA\AirBridge\camera"
 
     ${If} $HadDriver == 1
         MessageBox MB_OK|MB_ICONINFORMATION "驱动组件清理说明：$\r$\n· 已尝试删除 RunOnce 残值、移除设备节点（ROOT\SimpleAudioSample）并从驱动存储删除 SimpleAudioSample.inf 驱动包。$\r$\n· 测试证书与 Windows 测试模式未自动删除（本机可能有其他测试签名驱动在用）。如需手动清理，请以管理员身份运行：$\r$\n    certutil -delstore Root $\"AirBridge Test Driver Signing$\"$\r$\n    certutil -delstore TrustedPublisher $\"AirBridge Test Driver Signing$\"$\r$\n    bcdedit /set testsigning off$\r$\n  然后重启电脑生效。"

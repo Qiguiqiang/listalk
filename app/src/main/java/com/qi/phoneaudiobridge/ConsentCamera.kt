@@ -3,102 +3,256 @@ package com.qi.phoneaudiobridge
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.ImageFormat
-import android.hardware.camera2.*
+import android.graphics.Rect
+import android.graphics.YuvImage
+import android.hardware.camera2.CameraAccessException
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraManager
+import android.media.Image
 import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
-import android.os.SystemClock
+import android.util.Log
+import android.util.Size
+import android.view.OrientationEventListener
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
-/** Camera2 JPEG surfaces give both platforms an OS/library decoder, without a separate
- * ffmpeg installation. Preview quality is negotiated independently of the audio stream. */
-class ConsentCamera(private val context: Context, private val listener: CameraRelay.Listener) {
+/**
+ * Camera capture for sharing with a PC. Every frame is a complete JPEG, so a
+ * lost packet costs one picture and neither end needs a video codec.
+ *
+ * Frames are captured as YUV and compressed here. The camera's own JPEG
+ * output is meant for stills: it runs at a few frames per second on many
+ * phones, and phones of media performance class 12 or higher offer apps no
+ * JPEG below 1080p at all. Pixels are sent as the sensor delivers them; the
+ * config says how far to turn them, and is sent again when the phone is turned.
+ */
+class ConsentCamera(
+    private val context: Context,
+    private val front: Boolean,
+    private val hd: Boolean,
+    private val listener: CameraRelay.Listener,
+) {
     private val stopped = AtomicBoolean()
     private val thread = HandlerThread("listalk-camera").apply { start() }
     private val handler = Handler(thread.looper)
     private var device: CameraDevice? = null
     private var session: CameraCaptureSession? = null
     private var reader: ImageReader? = null
-    private var lastImageMs = 0L
+    private var tilt: OrientationEventListener? = null
 
-    @SuppressLint("MissingPermission")
+    /** Bytes one frame may take. The engine lowers it when the network is
+     * struggling, because audio goes first. */
+    @Volatile var frameBudget = FRAME_BUDGET
+
+    private var size = Size(0, 0) // of the picture sent
+    private var step = 1          // the camera delivers it this many times larger
+    private var sensorTurn = 0
+    private var lensIsFront = false
+    @Volatile private var phoneTurn = 0
+    private var sentTurn = -1
+    private var quality = 80
+    private var nv21 = ByteArray(0)
+    private var rowY = ByteArray(0)
+    private var rowU = ByteArray(0)
+    private var rowV = ByteArray(0)
+    private val jpeg = ByteArrayOutputStream(FRAME_BUDGET * 2)
+
     fun start() {
         handler.post {
             if (stopped.get()) return@post
             try {
-                val mgr = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-                val candidates = mgr.cameraIdList.map { it to mgr.getCameraCharacteristics(it) }
-                    .sortedBy { if (it.second.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK) 0 else 1 }
-                val candidate = candidates.firstNotNullOfOrNull { (id, ch) ->
-                    val size = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-                        ?.getOutputSizes(ImageFormat.JPEG)?.filter { it.width in 160..1280 && it.height in 120..960 }
-                        ?.minByOrNull { abs(it.width-640) + abs(it.height-480) }
-                    size?.let { Triple(id, ch, it) }
-                } ?: error("No compatible JPEG camera output")
-                val (id, ch, size) = candidate
-                val front = ch.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT
-                val r = ImageReader.newInstance(size.width, size.height, ImageFormat.JPEG, 2)
-                reader = r
-                @Suppress("DEPRECATION")
-                val displayQuarterTurns=(context.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay.rotation
-                val sensor=ch.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
-                val degrees=(sensor+(if(front) 1 else -1)*displayQuarterTurns*90+360)%360
-                val config = JSONObject().put("codec","mjpeg").put("width",size.width).put("height",size.height)
-                    .put("fps",12).put("rotation",degrees)
-                    .put("mirrored",front).put("lensFacing", if(front) "front" else "back")
-                    .put("streamId",java.util.UUID.randomUUID().toString())
-                var configured = false
-                r.setOnImageAvailableListener({ input ->
-                    val image = try { input.acquireLatestImage() } catch (_: Exception) { null }
-                    if (image != null) image.use {
-                        val now = SystemClock.elapsedRealtime()
-                        if (!stopped.get() && now - lastImageMs >= 80) {
-                            val b = image.planes[0].buffer
-                            if (b.remaining() in 1..250_000) {
-                                if (!configured) { configured=true; listener.onConfig(config, byteArrayOf()) }
-                                lastImageMs=now
-                                val jpeg=ByteArray(b.remaining()); b.get(jpeg)
-                                listener.onEncodedFrame(jpeg,true,System.nanoTime()/1000)
-                            }
-                        }
-                    }
-                },handler)
-                mgr.openCamera(id,object:CameraDevice.StateCallback(){
-                    override fun onOpened(cam: CameraDevice) {
-                        if (stopped.get()) { cam.close(); return }
-                        device=cam
-                        try {
-                            @Suppress("DEPRECATION")
-                            cam.createCaptureSession(listOf(r.surface),object:CameraCaptureSession.StateCallback(){
-                                override fun onConfigured(cs:CameraCaptureSession) {
-                                    if(stopped.get()){cs.close(); return}
-                                    session=cs
-                                    try {
-                                        val req=cam.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
-                                        req.addTarget(r.surface); req.set(CaptureRequest.JPEG_QUALITY,65.toByte())
-                                        cs.setRepeatingRequest(req.build(),null,handler)
-                                    } catch(e:Exception){fail("capture: ${e.message}")}
-                                }
-                                override fun onConfigureFailed(cs:CameraCaptureSession){ cs.close(); fail("camera output unavailable") }
-                            },handler)
-                        } catch(e:Exception){ fail("session: ${e.message}") }
-                    }
-                    override fun onDisconnected(cam:CameraDevice){ cam.close(); fail("camera disconnected") }
-                    override fun onError(cam:CameraDevice, err:Int){ cam.close(); fail("camera error $err") }
-                },handler)
-            } catch(e:Exception){ fail("camera: ${e.message}") }
+                open()
+            } catch (e: CameraAccessException) {
+                val busy = e.reason == CameraAccessException.CAMERA_IN_USE ||
+                    e.reason == CameraAccessException.MAX_CAMERAS_IN_USE
+                fail(if (busy) IN_USE else ERROR, e.message)
+            } catch (e: Exception) {
+                fail(ERROR, e.message)
+            }
         }
     }
-    private fun fail(reason:String){ if(!stopped.get()){ stop(); listener.onError(reason) } }
-    fun stop(){
-        if (!stopped.compareAndSet(false,true)) return
+
+    @SuppressLint("MissingPermission") // approveCamera checked it
+    private fun open() {
+        val mgr = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val wanted = if (front) CameraCharacteristics.LENS_FACING_FRONT else CameraCharacteristics.LENS_FACING_BACK
+        val cameras = mgr.cameraIdList.map { it to mgr.getCameraCharacteristics(it) }
+        val (id, info) = cameras.firstOrNull { it.second.get(CameraCharacteristics.LENS_FACING) == wanted }
+            ?: cameras.firstOrNull() ?: return fail(NONE, "no camera")
+        val offered = info.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+            ?.getOutputSizes(ImageFormat.YUV_420_888) ?: emptyArray()
+        val capture = pickSize(offered, hd) ?: return fail(ERROR, "no usable size in ${offered.joinToString()}")
+        step = stepFor(capture)
+        size = sentSize(capture)
+        lensIsFront = info.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT
+        sensorTurn = info.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
+        nv21 = ByteArray(size.width * size.height * 3 / 2)
+        followTilt()
+        val r = ImageReader.newInstance(capture.width, capture.height, ImageFormat.YUV_420_888, 3)
+        reader = r
+        r.setOnImageAvailableListener({ onFrame(it) }, handler)
+        mgr.openCamera(id, object : CameraDevice.StateCallback() {
+            override fun onOpened(cam: CameraDevice) {
+                if (stopped.get()) { cam.close(); return }
+                device = cam
+                try {
+                    @Suppress("DEPRECATION")
+                    cam.createCaptureSession(listOf(r.surface), object : CameraCaptureSession.StateCallback() {
+                        override fun onConfigured(cs: CameraCaptureSession) {
+                            if (stopped.get()) { cs.close(); return }
+                            session = cs
+                            try {
+                                val req = cam.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
+                                req.addTarget(r.surface)
+                                cs.setRepeatingRequest(req.build(), null, handler)
+                            } catch (e: Exception) { fail(ERROR, e.message) }
+                        }
+                        override fun onConfigureFailed(cs: CameraCaptureSession) { cs.close(); fail(ERROR, "session rejected") }
+                    }, handler)
+                } catch (e: Exception) { fail(ERROR, e.message) }
+            }
+            // Another app with a higher claim took the camera.
+            override fun onDisconnected(cam: CameraDevice) { cam.close(); fail(IN_USE, "disconnected") }
+            override fun onError(cam: CameraDevice, err: Int) {
+                cam.close()
+                fail(if (err == ERROR_CAMERA_IN_USE || err == ERROR_MAX_CAMERAS_IN_USE) IN_USE else ERROR, "device error $err")
+            }
+        }, handler)
+    }
+
+    /** Which way up the phone is held, from gravity rather than the screen:
+     * a phone on a stand should send an upright picture even with
+     * auto-rotate switched off. Lying flat keeps the last answer. */
+    private fun followTilt() {
+        @Suppress("DEPRECATION")
+        val screen = (context.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay.rotation
+        phoneTurn = (360 - screen * 90) % 360
+        tilt = object : OrientationEventListener(context) {
+            override fun onOrientationChanged(degrees: Int) {
+                if (degrees == ORIENTATION_UNKNOWN) return
+                // 60 rather than 45: held near the diagonal it must not flip back and forth.
+                val off = abs(degrees - phoneTurn).let { minOf(it, 360 - it) }
+                if (off > 60) phoneTurn = (degrees + 45) / 90 * 90 % 360
+            }
+        }.also { if (it.canDetectOrientation()) it.enable() }
+    }
+
+    private fun onFrame(source: ImageReader) {
+        val image = try { source.acquireLatestImage() } catch (_: Exception) { null } ?: return
+        image.use {
+            if (stopped.get()) return
+            announce()
+            pack(it)
+            jpeg.reset()
+            YuvImage(nv21, ImageFormat.NV21, size.width, size.height, null)
+                .compressToJpeg(Rect(0, 0, size.width, size.height), quality, jpeg)
+            val bytes = jpeg.size()
+            if (bytes > frameBudget) quality = maxOf(MIN_QUALITY, quality - 6)
+            else if (bytes < frameBudget * 3 / 4) quality = minOf(MAX_QUALITY, quality + 2)
+            // The PC refuses anything larger; the next frame is already smaller.
+            if (bytes > MAX_FRAME) return
+            listener.onEncodedFrame(jpeg.toByteArray(), true, System.nanoTime() / 1000)
+        }
+    }
+
+    private fun announce() {
+        val turn = (sensorTurn + (if (lensIsFront) -phoneTurn else phoneTurn) + 360) % 360
+        if (turn == sentTurn) return
+        sentTurn = turn
+        listener.onConfig(JSONObject().put("codec", "mjpeg")
+            .put("width", size.width).put("height", size.height).put("fps", 30)
+            .put("rotation", turn)
+            // Camera2 frames are never mirrored, and what the other side of a
+            // call sees must not be either: writing has to stay readable.
+            .put("mirrored", false).put("lensFacing", if (lensIsFront) "front" else "back")
+            .put("streamId", UUID.randomUUID().toString()), ByteArray(0))
+    }
+
+    /** YUV_420_888 rows may be padded and its chroma planar or interleaved; NV21 is
+     * neither. Takes every [step]-th pixel when the camera has no size that fits. */
+    private fun pack(image: Image) {
+        val w = size.width; val h = size.height
+        val y = image.planes[0]
+        val spanY = (w - 1) * step + 1
+        if (rowY.size < spanY) rowY = ByteArray(spanY)
+        for (row in 0 until h) {
+            y.buffer.position(row * step * y.rowStride)
+            if (step == 1) { y.buffer.get(nv21, row * w, w); continue }
+            y.buffer.get(rowY, 0, spanY)
+            for (x in 0 until w) nv21[row * w + x] = rowY[x * step]
+        }
+        val u = image.planes[1]; val v = image.planes[2]
+        val next = u.pixelStride * step
+        val span = (w / 2 - 1) * next + 1
+        if (rowU.size < span) { rowU = ByteArray(span); rowV = ByteArray(span) }
+        var out = w * h
+        for (row in 0 until h / 2) {
+            u.buffer.position(row * step * u.rowStride); u.buffer.get(rowU, 0, span)
+            v.buffer.position(row * step * v.rowStride); v.buffer.get(rowV, 0, span)
+            var i = 0
+            while (i < span) {
+                nv21[out++] = rowV[i]
+                nv21[out++] = rowU[i]
+                i += next
+            }
+        }
+    }
+
+    private fun fail(code: String, detail: String?) {
+        if (stopped.get()) return
+        Log.w("ConsentCamera", "$code: $detail")
+        stop()
+        // An unexpected failure names its cause, so a screenshot from the PC is enough to find it.
+        listener.onError(if (code == ERROR && detail != null) "$code: $detail" else code)
+    }
+
+    /** [then] runs once the camera is released, so another one can be opened. */
+    fun stop(then: (() -> Unit)? = null) {
+        if (!stopped.compareAndSet(false, true)) return
         handler.post {
-            try{session?.close()}catch(_:Exception){}; session=null
-            try{device?.close()}catch(_:Exception){}; device=null
-            try{reader?.close()}catch(_:Exception){}; reader=null
+            tilt?.disable(); tilt = null
+            try { session?.close() } catch (_: Exception) {}; session = null
+            try { device?.close() } catch (_: Exception) {}; device = null
+            try { reader?.close() } catch (_: Exception) {}; reader = null
+            then?.invoke()
             thread.quitSafely()
+        }
+    }
+
+    companion object {
+        /** Failure codes: shown on the phone and sent to the PC, each in its own language. */
+        const val NONE = "no_camera"
+        const val IN_USE = "camera_in_use"
+        const val ERROR = "camera_error"
+
+        const val FRAME_BUDGET = 90_000
+        private const val MAX_FRAME = 250_000
+        private const val MIN_QUALITY = 35
+        private const val MAX_QUALITY = 85
+
+        // What the PC accepts.
+        private const val MAX_WIDTH = 1280
+        private const val MAX_HEIGHT = 960
+
+        fun stepFor(s: Size): Int =
+            maxOf((s.width + MAX_WIDTH - 1) / MAX_WIDTH, (s.height + MAX_HEIGHT - 1) / MAX_HEIGHT)
+
+        /** Even sides, as 4:2:0 chroma needs. */
+        fun sentSize(s: Size): Size = stepFor(s).let { Size(s.width / it / 2 * 2, s.height / it / 2 * 2) }
+
+        /** 16:9 fills a meeting window. A size that has to be thinned out is the last choice. */
+        fun pickSize(sizes: Array<Size>, hd: Boolean): Size? {
+            val height = if (hd) 720 else 360
+            return sizes.filter { it.width >= 160 && it.height >= 120 }.minByOrNull {
+                abs(sentSize(it).height - height) + (if (it.width * 9 == it.height * 16) 0 else 150) + (stepFor(it) - 1) * 1000
+            }
         }
     }
 }

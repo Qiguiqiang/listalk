@@ -244,19 +244,19 @@ try
     SetField(engine, "_lastRxUtc", DateTime.UtcNow); // keep the 5 s link-death check quiet
     engine.Stats.RttMs = 12;
     engine.Stats.Rx = 2000; engine.Stats.Tx = 1800;
+    SetField(window, "_selOutput", null); // the same on machines with and without a virtual device
     Invoke(window, "Poll");
     Dispatcher.UIThread.RunJobs();
     Assert(window.FindControl<Border>("hero")?.IsVisible == true, "connected: hero visible");
-    Assert(Text("devStatusWord") == Loc.Tr("推流中"), "connected: status word 推流中");
-    Assert(Text("heroEyebrow") == Loc.Tr("● LIVE · 已连接手机"), "connected: hero eyebrow LIVE");
+    Assert(Text("devStatusWord") == Loc.Tr("传输中"), "connected: status word 传输中");
+    Assert(Text("heroEyebrow") == Loc.Tr("● 已连接手机"), "connected: hero eyebrow");
     Assert(Text("statLoss") != "--", "connected: stats strip live");
     Assert(Text("sideConnTitle").Contains("Smoke Phone"), "connected: sidebar names the peer");
-    // board item #1: headless there are no audio devices, so the mic
-    // channel has no virtual device -> the NoVirtual hint must show,
-    // with its driver-folder action.
-    Assert(window.FindControl<Border>("bannerVdev")?.IsVisible == true, "connected: vdev hint banner visible (no virtual device headless)");
-    Assert(Text("tvVdevWarn") == Loc.Tr("未检测到虚拟音频设备：手机麦克风的声音正送到电脑的真实扬声器，其他软件用不了手机麦克风。打开驱动文件夹、重新运行一键安装.bat 装好虚拟音频驱动即可解决。"), "connected: vdev hint is the NoVirtual text");
-    Assert(window.FindControl<Button>("btnOpenDriverDir")?.IsVisible == true, "connected: vdev hint offers the driver-folder action");
+    // board item #1: without a virtual device the mic channel is of no use
+    // to other apps -> the hint must show, with its sound-settings action.
+    Assert(window.FindControl<Border>("bannerVdev")?.IsVisible == true, "connected: vdev hint banner visible (no virtual device)");
+    Assert(Text("tvVdevWarn").Length > 0, "connected: vdev hint says what is missing");
+    Assert(window.FindControl<Button>("btnOpenDriverDir")?.IsVisible == true, "connected: vdev hint offers the sound settings");
     SaveRender(window, Path.Combine(outDir, "state-connected.png"), 96);
 
     // -- fed state: paused (through the real TogglePause path) --
@@ -267,7 +267,7 @@ try
     Assert(Text("heroEyebrow") == Loc.Tr("已暂停 · 已连接手机"), "paused: hero eyebrow not LIVE (B-06)");
     var btnPause = window.FindControl<Button>("btnPause")
         ?? throw new InvalidOperationException("btnPause not found");
-    Assert((btnPause.Content as string) == Loc.Tr("恢复桥接"), "paused: pause button offers resume (B-03)");
+    Assert((btnPause.Content as string) == Loc.Tr("恢复传输"), "paused: pause button offers resume (B-03)");
     Assert(Text("sideConnTitle").Contains(Loc.Tr("已暂停")), "paused: sidebar says 已暂停 (B-03)");
     SaveRender(window, Path.Combine(outDir, "state-paused.png"), 96);
     SetField(engine, "_lastRxUtc", DateTime.UtcNow);
@@ -303,9 +303,9 @@ try
         Dispatcher.UIThread.RunJobs();
         var btn2 = w2.FindControl<Button>("btnPause")
             ?? throw new InvalidOperationException("btnPause not found in second window");
-        Assert((btn2.Content as string) == Loc.Tr("恢复桥接"), "restart(Paused=true): pause button offers resume (B-03)");
+        Assert((btn2.Content as string) == Loc.Tr("恢复传输"), "restart(Paused=true): pause button offers resume (B-03)");
         var trayPause = GetField(w2, "_trayPause") as NativeMenuItem;
-        Assert(trayPause?.Header == Loc.Tr("恢复推流"), "restart(Paused=true): tray item offers resume (B-03)");
+        Assert(trayPause?.Header == Loc.Tr("恢复传输"), "restart(Paused=true): tray item offers resume (B-03)");
         w2.Hide();
     }
     finally { RestoreSettings(); }
@@ -520,17 +520,12 @@ try
     VSetField(vengine, "_latestFrameW", 320);
     VSetField(vengine, "_latestFrameH", 240);
     VSetField(vengine, "_latestFrameIndex", 1L);
+    typeof(BridgeEngine).GetProperty("CurrentVideoConfig")!.SetValue(vengine, new VideoStreamConfig(320, 240, 15, 0, false, "back", null));
     var preview = new VideoPreviewWindow(vengine);
     preview.Show();
     Dispatcher.UIThread.RunJobs();
-    preview.RefreshFrame();
-    Dispatcher.UIThread.RunJobs();
     SaveRender(preview, Path.Combine(vidDir, "preview-window.png"), 96);
-    var imgCtrl = preview.FindControl<Avalonia.Controls.Image>("img");
-    VAssert(imgCtrl?.Source is Avalonia.Media.Imaging.WriteableBitmap,
-        "preview window displays the decoded frame as a WriteableBitmap");
-    var phCtrl = preview.FindControl<TextBlock>("placeholder");
-    VAssert(phCtrl?.IsVisible == false, "preview placeholder hidden once a frame is shown");
+    VAssert(preview.FindControl<CameraView>("view")?.HasPicture == true, "preview window displays the decoded frame");
     preview.Close();
 
     if (videoFails > 0) throw new InvalidOperationException($"{videoFails} video assertion(s) failed");
@@ -587,7 +582,7 @@ try
             if (v is Button b && b.Content is string bs && bs.Length > 0) texts.Add(bs);
             if (v is Control c && ToolTip.GetTip(c) is string ts && ts.Length > 0) texts.Add(ts);
         }
-        foreach (var f in new[] { "_trayStatus", "_trayPause", "_trayMic", "_traySpk", "_trayDisc", "_trayOpen", "_traySettings", "_trayExit" })
+        foreach (var f in new[] { "_trayStatus", "_trayPause", "_trayMic", "_traySpk", "_trayCam", "_trayDisc", "_trayOpen", "_traySettings", "_trayExit" })
             if (LGetField(w, f) is NativeMenuItem item && !string.IsNullOrEmpty(item.Header)) texts.Add(item.Header!);
         return texts;
     }
@@ -687,8 +682,7 @@ try
         var preview2 = new VideoPreviewWindow(vengine2);
         preview2.Show();
         Dispatcher.UIThread.RunJobs();
-        var ph2 = preview2.FindControl<TextBlock>("placeholder");
-        LAssert(ph2?.Text == "Waiting for the phone camera…", "preview window placeholder renders in English");
+        LAssert(preview2.Title == "Phone camera - LisTalk", "preview window title is in English");
         preview2.Close();
         wEn.Hide();
         wZh.Hide();

@@ -46,10 +46,20 @@ object AppSettings {
      *  unicast sweep, free-form text ("192.168.88.0/24, 192.168.99.0/24").
      *  Parsed by SubnetSweep.splitSpecs/parseSubnetSpec. */
     const val KEY_EXTRA_SUBNETS = "extra_subnets"
+    /** 摄像头共享: 前置镜头 (default 后置) / 高清 720p (default) 或流畅 360p. */
+    const val KEY_CAMERA_FRONT = "camera_front"
+    const val KEY_CAMERA_HD = "camera_hd"
     /** 界面语言 (board item #2): "" = 跟随系统 (default — old prefs have
      *  no such key, which reads back as "" and keeps the pre-i18n
      *  behaviour), "zh" = 中文, "en" = English. Applied by AppLocale. */
     const val KEY_LANGUAGE = "language"
+    /** 深浅色: "" = 跟随手机 (default), "light", "dark". Applied by Skin. */
+    const val KEY_APPEARANCE = "appearance"
+    /** 主题色: "" = LisTalk 绿 (default), "system" = 手机自己的主题色, or "#RRGGBB". The same values as on the PC. */
+    const val KEY_ACCENT = "accent_color"
+
+    fun appearance(ctx: Context): String = prefs(ctx).getString(KEY_APPEARANCE, "") ?: ""
+    fun accent(ctx: Context): String = prefs(ctx).getString(KEY_ACCENT, "") ?: ""
 
     fun language(ctx: Context): String =
         prefs(ctx).getString(KEY_LANGUAGE, "") ?: ""

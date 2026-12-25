@@ -1,9 +1,6 @@
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
-using Avalonia;
-using Avalonia.Controls;
-using Avalonia.Layout;
 using Avalonia.Threading;
 
 namespace AirBridge;
@@ -137,113 +134,5 @@ public static class UpdateChecker
         byte[] hash = await SHA256.HashDataAsync(fs);
         string actual = Convert.ToHexString(hash).ToLowerInvariant();
         return string.Equals(actual, expectedHex.Trim().ToLowerInvariant(), StringComparison.Ordinal);
-    }
-}
-
-/// <summary>Update dialog: text plus an optional QR code (used for the partner/Android
-/// update — the QR encodes the android entry's url from the manifest so the user can
-/// scan it with the phone and open the update page).</summary>
-public static class UpdateDialog
-{
-    public static Task<bool> ShowAsync(Window owner, string title, string text, string? qrPayload, string okText, string? cancelText)
-    {
-        var tcs = new TaskCompletionSource<bool>();
-        Dispatcher.UIThread.Post(() =>
-        {
-            var fg1 = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#F2F5F9"));
-            var fg2 = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#9AA7B8"));
-            var win = new Window
-            {
-                Title = title, Width = 460, Height = qrPayload is null ? 300 : 520,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#0B0E13")),
-            };
-            var panel = new StackPanel { Margin = new Thickness(20), Spacing = 14 };
-            panel.Children.Add(new TextBlock { Text = title, FontSize = 16, FontWeight = Avalonia.Media.FontWeight.Bold, Foreground = fg1 });
-            panel.Children.Add(new TextBlock { Text = text, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Foreground = fg2 });
-            if (qrPayload is not null)
-            {
-                try
-                {
-                    var gen = new QRCoder.QRCodeGenerator();
-                    var data = gen.CreateQrCode(qrPayload, QRCoder.QRCodeGenerator.ECCLevel.M);
-                    var png = new QRCoder.PngByteQRCode(data).GetGraphic(8);
-                    panel.Children.Add(new Image { Source = new Avalonia.Media.Imaging.Bitmap(new MemoryStream(png)), Width = 180, Height = 180, HorizontalAlignment = HorizontalAlignment.Center });
-                    panel.Children.Add(new TextBlock { Text = Loc.Tr("用手机扫码打开手机端更新页"), Foreground = fg2, HorizontalAlignment = HorizontalAlignment.Center });
-                }
-                catch { }
-            }
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right };
-            var ok = new Button { Content = okText };
-            ok.Click += (_, _) => { tcs.TrySetResult(true); win.Close(); };
-            if (cancelText is not null)
-            {
-                var cancel = new Button { Content = cancelText };
-                cancel.Click += (_, _) => { tcs.TrySetResult(false); win.Close(); };
-                row.Children.Add(cancel);
-            }
-            row.Children.Add(ok);
-            win.Closed += (_, _) => tcs.TrySetResult(false);
-            panel.Children.Add(row);
-            win.Content = panel;
-            win.ShowDialog(owner);
-        });
-        return tcs.Task;
-    }
-}
-
-/// <summary>Minimal in-app dialogs (Avalonia has no built-in MessageBox).</summary>
-public static class UiDialogs
-{
-    public static Task<bool> ConfirmAsync(Window owner, string title, string text, string okText, string cancelText)
-    {
-        var tcs = new TaskCompletionSource<bool>();
-        Dispatcher.UIThread.Post(() =>
-        {
-            var win = new Window
-            {
-                Title = title, Width = 440, Height = 300,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#0B0E13")),
-            };
-            var panel = new StackPanel { Margin = new Thickness(20), Spacing = 14 };
-            panel.Children.Add(new TextBlock { Text = title, FontSize = 16, FontWeight = Avalonia.Media.FontWeight.Bold, Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#F2F5F9")) });
-            panel.Children.Add(new TextBlock { Text = text, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#9AA7B8")) });
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right };
-            var ok = new Button { Content = okText };
-            var cancel = new Button { Content = cancelText };
-            ok.Click += (_, _) => { tcs.TrySetResult(true); win.Close(); };
-            cancel.Click += (_, _) => { tcs.TrySetResult(false); win.Close(); };
-            win.Closed += (_, _) => tcs.TrySetResult(false);
-            row.Children.Add(cancel); row.Children.Add(ok);
-            panel.Children.Add(row);
-            win.Content = panel;
-            win.ShowDialog(owner);
-        });
-        return tcs.Task;
-    }
-
-    public static Task InfoAsync(Window owner, string title, string text)
-    {
-        var tcs = new TaskCompletionSource<bool>();
-        Dispatcher.UIThread.Post(() =>
-        {
-            var win = new Window
-            {
-                Title = title, Width = 440, Height = 260,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#0B0E13")),
-            };
-            var panel = new StackPanel { Margin = new Thickness(20), Spacing = 14 };
-            panel.Children.Add(new TextBlock { Text = title, FontSize = 16, FontWeight = Avalonia.Media.FontWeight.Bold, Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#F2F5F9")) });
-            panel.Children.Add(new TextBlock { Text = text, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#9AA7B8")) });
-            var ok = new Button { Content = Loc.Tr("知道了"), HorizontalAlignment = HorizontalAlignment.Right };
-            ok.Click += (_, _) => { tcs.TrySetResult(true); win.Close(); };
-            win.Closed += (_, _) => tcs.TrySetResult(true);
-            panel.Children.Add(ok);
-            win.Content = panel;
-            win.ShowDialog(owner);
-        });
-        return tcs.Task;
     }
 }

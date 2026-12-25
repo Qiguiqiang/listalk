@@ -31,13 +31,11 @@ class BridgeService : Service() {
         super.onCreate()
         isRunning = true
         AudioEngine.attachContext(applicationContext)
-        val nm = getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= 26) {
-            nm?.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, getString(R.string.notif_channel_name), NotificationManager.IMPORTANCE_LOW)
-            )
-        }
     }
+
+    /** Resolve in the language selected right now: this service's own base
+     * context keeps the language it was created with. */
+    private fun text(id: Int): String = AppLocale.text(this, id)
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -104,28 +102,32 @@ class BridgeService : Service() {
         // The engine asks for a re-post (ACTION_REFRESH_FG) whenever
         // either state flips.
         val b = Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle(if (paused) getString(R.string.notif_title_paused) else getString(R.string.notif_title_running))
+            .setContentTitle(if (paused) text(R.string.notif_title_paused) else text(R.string.notif_title_running))
             .setContentText(
                 when {
-                    paused -> getString(R.string.notif_text_paused)
-                    AudioEngine.uplinkCallPaused -> getString(R.string.notif_text_call_paused)
-                    AudioEngine.downlinkFocusPaused -> getString(R.string.notif_text_focus_paused)
-                    else -> getString(R.string.notif_text_running)
+                    paused -> text(R.string.notif_text_paused)
+                    AudioEngine.uplinkCallPaused -> text(R.string.notif_text_call_paused)
+                    AudioEngine.downlinkFocusPaused -> text(R.string.notif_text_focus_paused)
+                    else -> text(R.string.notif_text_running)
                 }
             )
             .setSmallIcon(android.R.drawable.stat_sys_speakerphone)
             .setContentIntent(openIntent)
             .setOngoing(true)
         if (paused) {
-            b.addAction(Notification.Action.Builder(null, getString(R.string.notif_action_resume), actionIntent(ACTION_RESUME, 12)).build())
+            b.addAction(Notification.Action.Builder(null, text(R.string.notif_action_resume), actionIntent(ACTION_RESUME, 12)).build())
         } else {
-            b.addAction(Notification.Action.Builder(null, getString(R.string.notif_action_pause), actionIntent(ACTION_PAUSE, 11)).build())
+            b.addAction(Notification.Action.Builder(null, text(R.string.notif_action_pause), actionIntent(ACTION_PAUSE, 11)).build())
         }
-        b.addAction(Notification.Action.Builder(null, getString(R.string.notif_action_disconnect), actionIntent(ACTION_DISCONNECT, 13)).build())
+        b.addAction(Notification.Action.Builder(null, text(R.string.notif_action_disconnect), actionIntent(ACTION_DISCONNECT, 13)).build())
         return b.build()
     }
 
     private fun showForeground() {
+        // Same id means rename only, so the channel name follows a language switch too.
+        getSystemService(NotificationManager::class.java)?.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, text(R.string.notif_channel_name), NotificationManager.IMPORTANCE_LOW)
+        )
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= 29) {
             var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE

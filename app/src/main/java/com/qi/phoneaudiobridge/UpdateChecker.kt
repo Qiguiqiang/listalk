@@ -44,7 +44,7 @@ object UpdateChecker {
      * cannot reference R.string directly: the English defaults below keep
      * it usable headless, and MainActivity injects the localized strings
      * from resources at startup (see wireUpdateUi). Locale follows the
-     * system via the normal values / values-en resource split.
+     * system via the normal values / values-zh resource split.
      */
     class Strings(
         val summaryFailed: (String) -> String,

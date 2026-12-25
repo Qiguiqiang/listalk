@@ -55,7 +55,7 @@ fun main() {
     val repDown = UpdateChecker.fetchManifestReport("http://127.0.0.1:18799/update.json")
     println("ANDROID report(unreachable): ${repDown.summary}")
     // v2.2 i18n: UpdateChecker defaults to English templates headless;
-    // MainActivity injects the localized (values/values-en) strings.
+    // MainActivity injects the localized (values/values-zh) strings.
     check(repDown.httpCode == -1 && repDown.error?.startsWith("Network unreachable") == true) { "unreachable must surface a plain reason" }
     check(UpdateChecker.lastCheckSummary == repDown.summary) { "diagnostics summary must be recorded" }
 

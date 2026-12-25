@@ -39,11 +39,12 @@
         android:allowBackup="true"
         android:enableOnBackInvokedCallback="true"
         android:icon="@drawable/ic_launcher"
-        android:label="听说 LisTalk"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:label="@string/app_name"
+        android:theme="@style/AppTheme">
 
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

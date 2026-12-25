@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Avalonia;
 
 namespace AirBridge;
@@ -6,6 +7,14 @@ internal static class Program
 {
     // Held for the process lifetime: the single-instance guard (FB-2).
     private static Mutex? _singleInstance;
+    private static readonly string InstanceName = "SoundRelay-AirBridge-SingleInstance" + (AppConfig.IsTestProfile ? "-Test" : "");
+
+    [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(int processId);
+
+    /// <summary>[show] runs whenever the user starts the app while it is already running.</summary>
+    public static void OnStartedAgain(Action show) => ThreadPool.RegisterWaitForSingleObject(
+        new EventWaitHandle(false, EventResetMode.AutoReset, InstanceName + "-Show"),
+        (_, _) => show(), null, Timeout.Infinite, executeOnlyOnce: false);
 
     [STAThread]
     public static int Main(string[] args)
@@ -32,11 +41,11 @@ internal static class Program
         // shortcut while the tray instance runs, …) previously started a
         // full second copy fighting the first over the UDP port / audio
         // devices — or died trying, looking exactly like "打不开". Now the
-        // second launch says so and exits cleanly.
+        // second launch brings the running window up and exits.
         bool createdNew;
         try
         {
-            _singleInstance = new Mutex(initiallyOwned: true, "SoundRelay-AirBridge-SingleInstance", out createdNew);
+            _singleInstance = new Mutex(initiallyOwned: true, InstanceName, out createdNew);
         }
         catch (AbandonedMutexException)
         {
@@ -45,6 +54,13 @@ internal static class Program
         if (!createdNew)
         {
             StartupLog.Info("another instance is already running — this launch exits");
+            if (EventWaitHandle.TryOpenExisting(InstanceName + "-Show", out var show))
+            {
+                AllowSetForegroundWindow(-1); // only the program just started may hand over the foreground
+                show.Set();
+                return 0;
+            }
+            // An older version, or one that is still starting.
             StartupLog.ShowInfoDialog(
                 "听说 LisTalk 已经在运行（请看任务栏右下角托盘图标）。\n双击托盘图标即可打开主窗口。本次启动将退出。",
                 "LisTalk is already running (see the tray icon in the taskbar corner).\nDouble-click the tray icon to open the main window. This launch will exit.");

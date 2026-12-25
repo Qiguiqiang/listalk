@@ -11,6 +11,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.database.ContentObserver
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.provider.Settings
 import android.graphics.Color
 import android.media.AudioManager
@@ -25,10 +28,12 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.view.animation.PathInterpolator
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.ScrollView
@@ -58,20 +63,18 @@ class MainActivity : Activity() {
      * framework LocaleManager (see AppLocale.apply) governs. */
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLocale.wrap(newBase))
+        Skin.nightOverride(newBase)?.let { applyOverrideConfiguration(it) }
     }
 
-    private val accent = Color.parseColor("#2CE8A5")
-    private val accentDim = Color.parseColor("#12362A")
-    private val sky = Color.parseColor("#45C7F2")
-    private val skyDim = Color.parseColor("#12303F")
-    private val warn = Color.parseColor("#FFB224")
-    private val error = Color.parseColor("#FF5C5C")
-    private val text1 = Color.parseColor("#F2F5F9")
-    private val text2 = Color.parseColor("#9AA7B8")
-    private val text3 = Color.parseColor("#5F6D80")
-    private val surfaceIn = Color.parseColor("#0F141C")
-    private val stroke = Color.parseColor("#26303F")
-    private val onAccent = Color.parseColor("#052417")
+    // Colours for words; for areas and dots there are skin.accent, skin.sky and skin.ok.
+    private lateinit var skin: Skin
+    private val accent get() = skin.accentText
+    private val sky get() = skin.skyText
+    private val warn by lazy { getColor(R.color.warn) }
+    private val error by lazy { getColor(R.color.error) }
+    private val text1 by lazy { getColor(R.color.text1) }
+    private val text2 by lazy { getColor(R.color.text2) }
+    private val text3 by lazy { getColor(R.color.text3) }
 
     private lateinit var tvStatus: TextView
     private lateinit var viewStatusDot: View
@@ -99,9 +102,18 @@ class MainActivity : Activity() {
     private lateinit var tvHeadsetText: TextView
     private var lastDeviceSignature = ""
     private lateinit var tvNoDevice: TextView
-    private lateinit var tvElapsed: TextView
     private lateinit var btnStart: Button
-    private lateinit var btnCameraRelay: Button
+    private lateinit var btnStop: Button
+    private lateinit var btnStats: TextView
+    private var showStats = false
+    private lateinit var cardCamera: View
+    private lateinit var swCamera: Switch
+    private lateinit var tvCameraState: TextView
+    private lateinit var cameraLive: View
+    private lateinit var ivCamera: ImageView
+    private lateinit var btnCameraLens: Button
+    private lateinit var btnCameraQuality: Button
+    private lateinit var tvCameraIdle: View
 
     // settings + discovery overlays (v2.1)
     private lateinit var overlaySettings: LinearLayout
@@ -146,24 +158,23 @@ class MainActivity : Activity() {
         if (seek.progress != cur) seek.progress = cur
     }
     private var polling = false
-    private var connectedSinceMs = 0L
     private var searchStartMs = 0L
     private var wasRunning = false
     private var lastCardSignature = ""
-    private var lastShownAutoEventAt = 0L
     private var bannerShownAtMs = 0L
     private var bannerIps: List<String> = emptyList()
     private var flashDeviceId: String? = null
     private var flashUntilMs = 0L
 
-    private val shownVersionWarnings = HashSet<String>()
-
-    // pairing flow state
-    private var pairTarget: AudioEngine.DeviceView? = null
-    private var awaitingIp: String? = null
-    private var pairSubmittedAtMs = 0L
-    private var confirmIp: String? = null
+    // Pairing flow state. PCs are followed by device id, never by address: one on cable
+    // and Wi-Fi at once shows up under both, and may switch in the middle of pairing.
+    private var awaitingId: String? = null
+    private var awaitingHint = R.string.pair_waiting
+    private var pairAskDialog: AlertDialog? = null
+    private var pairSubmittedAtMs = 0L // a 6-digit code is being looked up
+    private var confirmId: String? = null
     private var confirmShown = false
+    private var draggingVolume = false
 
     // ---- wave 3 interaction layer (plan Part A) ----
     // The single overlay stack behind all three back channels; the pure
@@ -199,7 +210,7 @@ class MainActivity : Activity() {
     // B-05 verification watch: after the user taps 确认配对, the pairing
     // only counts as succeeded once the session demonstrably stays up
     // for InteractionPolicy.VERIFY_OK_MS (see pollPairingProgress).
-    private var confirmVerifyIp: String? = null
+    private var confirmVerifying = false
     private var confirmVerifyStartMs = 0L
     private var confirmVerifyFailed = false
     private var confirmVerifyName: String = ""
@@ -210,6 +221,9 @@ class MainActivity : Activity() {
         AudioEngine.attachContext(applicationContext)
         usingService = BridgeService.isRunning
         setContentView(R.layout.activity_main)
+        skin = Skin(this)
+        skin.paint(findViewById(android.R.id.content))
+        Skin.tellSystem(this)
         // Foreground fallback (design §3.3 scheme D): while this Activity
         // is up, the hardware volume keys target the media stream — the
         // stream playback actually rides — even on OEMs that would
@@ -224,7 +238,27 @@ class MainActivity : Activity() {
         wireDiscoverUi()
         wireUpdateUi()
         wirePullToRefresh()
-        checkUpdate(manual = false)
+        if (!updateChecked) { updateChecked = true; checkUpdate(manual = false) }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("page", overlayStack.current?.name)
+        outState.putInt("scroll", findViewById<View>(R.id.settingsScroll).scrollY)
+    }
+
+    /** Switches and lists show the settings and the engine, never an earlier state of the screen: a
+     * switch put back that way would act as if tapped. Only the place is kept, so that new colours
+     * or another language do not throw anyone back to the start. */
+    override fun onRestoreInstanceState(savedInstanceState: Bundle) {
+        when (val page = savedInstanceState.getString("page")?.let { InteractionPolicy.Overlay.valueOf(it) }) {
+            null, InteractionPolicy.Overlay.CONFIRM -> return // pollPairingProgress shows that one again
+            InteractionPolicy.Overlay.SCAN -> openScan()
+            else -> showOverlay(page, animate = false)
+        }
+        refreshSettingsStates()
+        val scroll = findViewById<View>(R.id.settingsScroll)
+        scroll.post { scroll.scrollTo(0, savedInstanceState.getInt("scroll")) }
     }
 
     // ---------------- wave 3: overlay stack + back channels ----------------
@@ -239,13 +273,15 @@ class MainActivity : Activity() {
 
     /** Show one overlay — any other closes instantly (the stack holds
      *  exactly one, plan A.1.1) — with the standard 260 ms slide/fade-in. */
-    private fun showOverlay(o: InteractionPolicy.Overlay) {
+    private fun showOverlay(o: InteractionPolicy.Overlay, animate: Boolean = true) {
         overlayStack.show(o)
+        keyboard(o == InteractionPolicy.Overlay.CODE)
         for (kind in InteractionPolicy.Overlay.values()) {
             val v = overlayView(kind)
             v.animate().cancel()
             if (kind == o) {
                 v.visibility = View.VISIBLE
+                if (!animate) continue
                 v.alpha = 0f
                 v.translationX = dp(16).toFloat()
                 v.animate().alpha(1f).translationX(0f)
@@ -263,6 +299,7 @@ class MainActivity : Activity() {
      *  their own side effects, e.g. finishConfirmSuccess). */
     private fun hideAllOverlays() {
         overlayStack.clear()
+        keyboard(false)
         for (kind in InteractionPolicy.Overlay.values()) {
             val v = overlayView(kind)
             v.animate().cancel()
@@ -273,11 +310,25 @@ class MainActivity : Activity() {
         syncBackCallbackRegistration()
     }
 
+    /** The digits are the only thing to do on the code page, so the keyboard comes with it. */
+    private fun keyboard(show: Boolean) {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+        if (show) {
+            etPairCode.requestFocus()
+            etPairCode.post { imm.showSoftInput(etPairCode, 0) }
+        } else imm.hideSoftInputFromWindow(etPairCode.windowToken, 0)
+    }
+
     /** Back on the top overlay: per-overlay side effects first, then the
      *  260 ms slide/fade-out (plan A.1.3 level 1 + A.1.5). */
     private fun closeTopOverlay() {
         val top = overlayStack.back() ?: return
         applyOverlayCloseSideEffects(top)
+        if (top == InteractionPolicy.Overlay.SCAN || top == InteractionPolicy.Overlay.CODE) {
+            showOverlay(InteractionPolicy.Overlay.DISCOVER) // where both are opened from
+            return
+        }
+        keyboard(false)
         val v = overlayView(top)
         v.animate().cancel()
         v.animate().alpha(0f).translationX(dp(16).toFloat())
@@ -303,17 +354,16 @@ class MainActivity : Activity() {
         when (top) {
             InteractionPolicy.Overlay.SCAN -> stopScanner()
             InteractionPolicy.Overlay.CONFIRM -> {
-                if (confirmVerifyIp != null) {
+                if (confirmVerifying) {
                     // Pairing already registered — backing out only
                     // stops watching it (B-05 watch), nothing to cancel.
-                    confirmVerifyIp = null
+                    confirmVerifying = false
                     confirmVerifyFailed = false
                 } else {
-                    confirmIp?.let { AudioEngine.cancelPairing(it) }
+                    confirmSession()?.let { AudioEngine.cancelPairing(it.ip) }
                 }
                 confirmShown = false
-                awaitingIp = null
-                pairSubmittedAtMs = 0L
+                awaitingId = null
             }
             InteractionPolicy.Overlay.CODE,
             InteractionPolicy.Overlay.SETTINGS,
@@ -514,7 +564,7 @@ class MainActivity : Activity() {
     private fun wireUpdateUi() {
         // Inject localized templates into the (resource-free) update
         // checker: it must also run on the JVM harness, so it cannot read
-        // R.string itself. Locale comes from values / values-en.
+        // R.string itself. Locale comes from values / values-zh.
         UpdateChecker.strings = UpdateChecker.Strings(
             summaryFailed = { getString(R.string.update_summary_failed, it) },
             summaryNone = getString(R.string.update_summary_none),
@@ -534,9 +584,7 @@ class MainActivity : Activity() {
         val tvInfo = findViewById<TextView>(R.id.tvUpdateInfo)
         // v2.2 defect B: a click must be VISIBLE immediately — never a
         // silent no-op. The card then lands on exactly one outcome:
-        // 已是最新版本 / 发现新版本 / 检查失败：<plain reason>, with the
-        // fetch diagnostics (URL + HTTP status + manifest versions)
-        // kept as the card's second line.
+        // 已是最新版本 / 发现新版本 / 检查失败：<plain reason>.
         if (manual) tvInfo.text = getString(R.string.update_checking, UpdateChecker.APP_VERSION)
         Thread {
             val report = UpdateChecker.fetchManifestReport(url)
@@ -548,23 +596,20 @@ class MainActivity : Activity() {
                 val info = report.info
                 when {
                     report.error != null || info == null -> {
-                        val reason = report.error ?: getString(R.string.update_manifest_invalid)
-                        tvInfo.text = getString(R.string.update_check_failed_card, reason) + "\n" + report.summary
-                        if (manual) Toast.makeText(this, getString(R.string.update_check_failed_toast, reason), Toast.LENGTH_LONG).show()
+                        // Nobody asked for the check made at start, so only a tap hears that it failed.
+                        if (manual) tvInfo.text = getString(R.string.update_check_failed_card, report.error ?: getString(R.string.update_manifest_invalid))
                     }
                     UpdateChecker.isNewer(info.version) -> {
-                        tvInfo.text = getString(R.string.update_found_card, info.version, UpdateChecker.APP_VERSION) + "\n" + report.summary
+                        tvInfo.text = getString(R.string.update_found_card, info.version, UpdateChecker.APP_VERSION)
                         AlertDialog.Builder(this)
                             .setTitle(getString(R.string.update_found_title, info.version))
                             .setMessage(info.notes.ifEmpty { getString(R.string.update_found_default_notes) })
                             .setPositiveButton(getString(R.string.update_download_install)) { _, _ -> downloadUpdate(info) }
                             .setNegativeButton(getString(R.string.action_later), null)
-                            .show()
+                            .open()
                     }
                     else -> {
-                        tvInfo.text = getString(R.string.update_uptodate_card, UpdateChecker.APP_VERSION, info.version) +
-                            (report.partnerVersion?.let { getString(R.string.update_uptodate_partner_suffix, it) } ?: "") +
-                            "\n" + report.summary
+                        tvInfo.text = getString(R.string.update_uptodate_card, UpdateChecker.APP_VERSION)
                         if (manual) Toast.makeText(this, getString(R.string.update_uptodate_toast, UpdateChecker.APP_VERSION), Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -618,7 +663,7 @@ class MainActivity : Activity() {
                     } catch (_: Exception) {}
                 }
                 .setNegativeButton(getString(R.string.action_cancel), null)
-                .show()
+                .open()
             return
         }
         try {
@@ -656,9 +701,17 @@ class MainActivity : Activity() {
         bannerHeadset = findViewById(R.id.bannerHeadset)
         tvHeadsetText = findViewById(R.id.tvHeadsetText)
         tvNoDevice = findViewById(R.id.tvNoDevice)
-        tvElapsed = findViewById(R.id.tvElapsed)
         btnStart = findViewById(R.id.btnStart)
-        btnCameraRelay = findViewById(R.id.btnCameraRelay)
+        btnStop = findViewById(R.id.btnStop)
+        btnStats = findViewById(R.id.btnStats)
+        cardCamera = findViewById(R.id.cardCamera)
+        swCamera = findViewById(R.id.swCamera)
+        tvCameraState = findViewById(R.id.tvCameraState)
+        cameraLive = findViewById(R.id.cameraLive)
+        ivCamera = findViewById(R.id.ivCamera)
+        btnCameraLens = findViewById(R.id.btnCameraLens)
+        btnCameraQuality = findViewById(R.id.btnCameraQuality)
+        tvCameraIdle = findViewById(R.id.tvCameraIdle)
         overlaySettings = findViewById(R.id.overlaySettings)
         overlayDiscover = findViewById(R.id.overlayDiscover)
         discoverContainer = findViewById(R.id.discoverContainer)
@@ -691,15 +744,20 @@ class MainActivity : Activity() {
                     startService(Intent(this, BridgeService::class.java)
                         .setAction(BridgeService.ACTION_REFRESH_FG))
                 }
-            } else {
-                stopService(Intent(this, BridgeService::class.java))
-                AudioEngine.stop()
             }
         }
-        btnCameraRelay.setOnClickListener {
-            if(AudioEngine.cameraRelayActive){ AudioEngine.stopCameraRelay(); refreshUi() }
-            else chooseCameraTarget()
+        btnStop.setOnClickListener {
+            stopService(Intent(this, BridgeService::class.java))
+            AudioEngine.stop()
         }
+        btnStats.setOnClickListener { showStats = !showStats; refreshUi() }
+        swCamera.setOnCheckedChangeListener { _, on ->
+            if (syncingCamera) return@setOnCheckedChangeListener
+            if (on) startCameraShare() else AudioEngine.endCameraShare()
+            refreshUi()
+        }
+        btnCameraLens.setOnClickListener { flipCameraSetting(AppSettings.KEY_CAMERA_FRONT, false) }
+        btnCameraQuality.setOnClickListener { flipCameraSetting(AppSettings.KEY_CAMERA_HD, true) }
         // v2.1 pairing hierarchy: nearby discovery is THE entry; scan/code/IP are 其他方式
         findViewById<Button>(R.id.btnAddNearby).setOnClickListener { openDiscover() }
         findViewById<TextView>(R.id.btnOpenSettings).setOnClickListener { openSettings() }
@@ -720,8 +778,6 @@ class MainActivity : Activity() {
 
         val swMic = findViewById<Switch>(R.id.cbMic)
         val swSpk = findViewById<Switch>(R.id.cbSpeaker)
-        tintSwitch(swMic, accent, accentDim)
-        tintSwitch(swSpk, sky, skyDim)
         swMic.isChecked = AudioEngine.micEnabled
         swSpk.isChecked = AudioEngine.speakerEnabled
         swMic.setOnCheckedChangeListener { _, checked -> AudioEngine.micEnabled = checked }
@@ -746,7 +802,6 @@ class MainActivity : Activity() {
         contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, volumeObserver)
 
         val swEcho = findViewById<Switch>(R.id.swEcho)
-        tintSwitch(swEcho, accent, accentDim)
         swEcho.isChecked = AppSettings.prefs(this).getBoolean(AppSettings.KEY_ECHO, true)
         swEcho.setOnCheckedChangeListener { _, checked -> setEchoEnabled(checked) }
     }
@@ -761,6 +816,7 @@ class MainActivity : Activity() {
             findViewById<Switch>(R.id.swEcho).isChecked = checked
             findViewById<Switch>(R.id.swEchoSettings).isChecked = checked
         } finally { syncingEchoSwitches = false }
+        findViewById<TextView>(R.id.tvEchoLayers).text = echoStatusText()
     }
 
     /** Start honoring the 后台运行 setting: service mode (default) keeps the
@@ -800,26 +856,25 @@ class MainActivity : Activity() {
                 withReadyBridge { AudioEngine.connectManual(ip) }
             }
             .setNegativeButton(getString(R.string.action_cancel), null)
-            .show()
+            .open()
     }
 
-    private fun tintSwitch(sw: Switch, thumb: Int, track: Int) {
-        sw.thumbTintList = ColorStateList.valueOf(thumb)
-        sw.trackTintList = ColorStateList.valueOf(track)
+    /** Shows a dialog with its buttons in the theme colour. */
+    private fun AlertDialog.Builder.open(): AlertDialog = show().also { d ->
+        for (which in intArrayOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE)) d.getButton(which)?.setTextColor(accent)
     }
 
     // ---------------- meters ----------------
 
     private fun buildMeter(container: LinearLayout, out: ArrayList<View>) {
         val d = resources.displayMetrics.density
-        val w = (4 * d).toInt(); val h = (22 * d).toInt(); val gap = (3 * d).toInt()
+        val h = (22 * d).toInt(); val gap = (3 * d).toInt()
         for (i in 0 until 24) {
             val v = View(this)
-            val lp = LinearLayout.LayoutParams(w, h)
+            val lp = LinearLayout.LayoutParams(0, h, 1f)
             if (i > 0) lp.marginStart = gap
             v.layoutParams = lp
             v.setBackgroundResource(R.drawable.bg_meter_seg)
-            v.backgroundTintList = ColorStateList.valueOf(surfaceIn)
             container.addView(v)
             out.add(v)
         }
@@ -827,11 +882,12 @@ class MainActivity : Activity() {
 
     private fun paintMeter(segs: List<View>, level: Float, channelColor: Int, enabled: Boolean) {
         val lit = if (enabled) (level * segs.size).roundToInt().coerceIn(0, segs.size) else 0
+        val off = getColor(R.color.seg_off)
         for (i in segs.indices) {
             val color = when {
-                i >= lit || !enabled -> surfaceIn
-                i >= 22 -> error
-                i >= 17 -> warn
+                i >= lit || !enabled -> off
+                i >= 22 -> 0xFFFF5C5C.toInt()
+                i >= 17 -> 0xFFFFB224.toInt()
                 else -> channelColor
             }
             segs[i].backgroundTintList = ColorStateList.valueOf(color)
@@ -844,29 +900,134 @@ class MainActivity : Activity() {
         return "${(20 * log10(rms)).roundToInt()} dB"
     }
 
-    private var pendingCameraTarget:AudioEngine.CameraTarget?=null
-    private var cameraPermissionReady=false
-    private fun consumeCameraApproval(){
-        if(!cameraPermissionReady || !AudioEngine.uiInForeground) return
-        val target=pendingCameraTarget
-        cameraPermissionReady=false; pendingCameraTarget=null
-        if(target!=null) beginCamera(target)
-    }
-    private fun chooseCameraTarget(){
-        val targets=AudioEngine.cameraTargets()
-        if(targets.isEmpty()){ Toast.makeText(this,R.string.camera_open_pc_first,Toast.LENGTH_LONG).show(); return }
+    // ---------------- camera ----------------
+    // The camera opens only after a tap here: this card's switch, or "allow"
+    // on the question that appears when a PC asks.
+    private var syncingCamera = false
+    private var afterCameraPermission: (() -> Unit)? = null
+    private var cameraAsk: AlertDialog? = null
+    private var cameraAskFor: AudioEngine.CameraTarget? = null
+    private var shownPreview: AudioEngine.CameraPreview? = null
+    private val previewWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    private fun startCameraShare() {
+        val pcs = AudioEngine.cameraPcs()
+        if (pcs.size < 2) { pcs.firstOrNull()?.let { shareCameraWith(it) }; return }
         AlertDialog.Builder(this).setTitle(R.string.camera_choose_pc)
-            .setItems(targets.map { it.label }.toTypedArray()){_,index ->
-                val target=targets[index]
-                if(checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED) beginCamera(target)
-                else { pendingCameraTarget=target; requestPermissions(arrayOf(Manifest.permission.CAMERA),REQ_CAMERA_RELAY) }
-            }.setNegativeButton(android.R.string.cancel,null).show()
+            .setItems(pcs.map { "${it.name} (${it.ip})" }.toTypedArray()) { _, i -> shareCameraWith(pcs[i]) }
+            .setNegativeButton(R.string.action_cancel, null).open()
     }
-    private fun beginCamera(target:AudioEngine.CameraTarget){
-        if(!AudioEngine.approveCamera(target)) Toast.makeText(this,R.string.camera_request_expired,Toast.LENGTH_LONG).show()
+
+    private fun shareCameraWith(pc: AudioEngine.CameraTarget) {
+        if (!AudioEngine.canOfferCamera(pc)) {
+            AlertDialog.Builder(this).setMessage(getString(R.string.camera_start_on_pc, pc.name))
+                .setPositiveButton(R.string.action_got_it, null).open()
+            return
+        }
+        withCameraPermission {
+            if (!AudioEngine.offerCamera(pc)) Toast.makeText(this, R.string.camera_note_no_answer, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun withCameraPermission(action: () -> Unit) {
+        afterCameraPermission = action
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) runAfterCameraPermission()
+        else requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA_RELAY)
+    }
+
+    /** The answer arrives before this screen is in front again, and the
+     * camera may only open from the front: whichever comes last runs it. */
+    private fun runAfterCameraPermission() {
+        if (!AudioEngine.uiInForeground ||
+            checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return
+        val action = afterCameraPermission ?: return
+        afterCameraPermission = null
+        action()
+    }
+
+    private fun flipCameraSetting(key: String, default: Boolean) {
+        val p = AppSettings.prefs(this)
+        p.edit().putBoolean(key, !p.getBoolean(key, default)).apply()
+        AudioEngine.restartCamera()
         refreshUi()
     }
-    override fun onStop(){ super.onStop(); AudioEngine.stopCameraRelay() }
+
+    private fun refreshCamera(connected: Boolean) {
+        val e = AudioEngine
+        val on = e.cameraRelayActive
+        // Sharing ends when LisTalk leaves the screen, so the screen must not time out.
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        cardCamera.visibility = if (connected) View.VISIBLE else View.GONE
+        tvCameraIdle.visibility = if (connected) View.GONE else View.VISIBLE
+        cameraLive.visibility = if (on) View.VISIBLE else View.GONE
+        refreshCameraAsk()
+        if (!connected) return
+        val supported = e.cameraPcs().isNotEmpty()
+        syncingCamera = true
+        swCamera.isChecked = on || e.cameraOffering
+        syncingCamera = false
+        swCamera.isEnabled = on || supported
+        val note = e.cameraNote
+        tvCameraState.text = when {
+            on && e.cameraStreaming -> getString(R.string.camera_state_sharing, e.cameraPcName)
+            on -> getString(R.string.camera_state_opening)
+            e.cameraOffering -> getString(R.string.camera_state_waiting)
+            !supported -> getString(if (e.userPaused) R.string.state_paused else R.string.camera_state_unsupported)
+            note != null -> getString(note)
+            else -> getString(R.string.camera_state_off)
+        }
+        tvCameraState.setTextColor(if (on || e.cameraOffering || (note != null && supported)) warn else text3)
+        if (!on) { shownPreview = null; ivCamera.setImageDrawable(null); return }
+        val p = AppSettings.prefs(this)
+        btnCameraLens.setText(if (p.getBoolean(AppSettings.KEY_CAMERA_FRONT, false)) R.string.camera_use_back else R.string.camera_use_front)
+        btnCameraQuality.setText(if (p.getBoolean(AppSettings.KEY_CAMERA_HD, true)) R.string.camera_quality_hd else R.string.camera_quality_smooth)
+        showCameraPreview()
+    }
+
+    /** The picture on the card is the frame the PC gets, turned upright. */
+    private fun showCameraPreview() {
+        val p = AudioEngine.cameraPreview ?: return
+        if (p === shownPreview) return
+        shownPreview = p
+        previewWorker.execute {
+            val raw = BitmapFactory.decodeByteArray(p.jpeg, 0, p.jpeg.size,
+                BitmapFactory.Options().apply { inSampleSize = 2; inPreferredConfig = Bitmap.Config.RGB_565 }) ?: return@execute
+            val m = Matrix().apply {
+                postRotate(p.turn.toFloat())
+                if (p.front) postScale(-1f, 1f) // people expect their own picture mirrored
+            }
+            val upright = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+            handler.post { if (AudioEngine.cameraRelayActive) ivCamera.setImageBitmap(upright) }
+        }
+    }
+
+    /** A PC wants the camera: ask, and take the question away when it is no longer open. */
+    private fun refreshCameraAsk() {
+        val asking = AudioEngine.cameraRequests().firstOrNull()
+        if (asking == cameraAskFor) return
+        cameraAsk?.dismiss()
+        cameraAsk = null
+        cameraAskFor = asking
+        if (asking == null) return
+        cameraAsk = AlertDialog.Builder(this)
+            .setTitle(R.string.camera_ask_title)
+            .setMessage(getString(R.string.camera_ask_msg, asking.name))
+            .setPositiveButton(R.string.camera_ask_allow) { _, _ ->
+                withCameraPermission {
+                    if (!AudioEngine.approveCamera(asking)) Toast.makeText(this, R.string.camera_request_expired, Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton(R.string.camera_ask_deny) { _, _ -> AudioEngine.declineCamera(asking) }
+            .setOnCancelListener { AudioEngine.declineCamera(asking) }
+            .open()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) AudioEngine.endCameraShare("left_app")
+    }
+
     // ---------------- permissions ----------------
 
     // A user gesture survives a permission sheet and asynchronous FGS startup.
@@ -918,12 +1079,14 @@ class MainActivity : Activity() {
             if (overlayScan.visibility == View.VISIBLE) startScanner()
         } else if (requestCode == REQ_CAMERA) {
             tvScanHint.text = getString(R.string.scan_need_camera_perm_short)
-            tvScanHint.setTextColor(error)
+            tvScanHint.setTextColor(getColor(R.color.scan_error))
         } else if (requestCode == REQ_CAMERA_RELAY) {
-            // camera-relay toggle was waiting on this permission
-            cameraPermissionReady=grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED
-            if(!cameraPermissionReady) pendingCameraTarget=null
-            consumeCameraApproval()
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) runAfterCameraPermission()
+            else {
+                afterCameraPermission = null
+                cameraAskFor?.let { AudioEngine.declineCamera(it, "no_permission") }
+                Toast.makeText(this, R.string.camera_need_permission, Toast.LENGTH_LONG).show()
+            }
             refreshUi()
         } else if (requestCode == REQ_BLE) {
             // nearby-devices permission decided: (re)start BLE scan either way
@@ -933,6 +1096,9 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         startGate.clear()
+        cameraAsk?.dismiss()
+        pairAskDialog?.dismiss()
+        previewWorker.shutdownNow()
         contentResolver.unregisterContentObserver(volumeObserver)
         stopScanner()
         // Wave 3 (plan A.1.3 consequence, audit B-02): destroying the
@@ -951,7 +1117,8 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         AudioEngine.uiInForeground = true
-        consumeCameraApproval()
+        AudioEngine.clearCameraAskNotification() // the question is on screen now
+        runAfterCameraPermission()
         refreshPlaybackVolumeSeek() // keys may have moved it while we were away
         polling = true
         handler.post(pollRunnable)
@@ -977,23 +1144,18 @@ class MainActivity : Activity() {
 
     private fun refreshUi() {
         val e = AudioEngine
-        btnCameraRelay.text = getString(
-            if (e.cameraRelayActive) R.string.action_camera_relay_stop else if(e.cameraTargets().isNotEmpty()) R.string.camera_choose_pc else R.string.action_camera_relay_start)
-        if(!e.cameraRelayActive && e.lastCameraError != null) btnCameraRelay.text=getString(R.string.camera_failed,e.lastCameraError)
         val now = System.currentTimeMillis()
         if (e.running && !wasRunning) searchStartMs = now
         wasRunning = e.running
         val views = e.deviceViews()
         val conn = views.filter { it.connected }
-        if (conn.isNotEmpty() && connectedSinceMs == 0L) connectedSinceMs = now
-        if (conn.isEmpty()) connectedSinceMs = 0L
 
         // header overview (§1: ● N 台推流中 / ● N 台在线 / ○ 暂无在线)
         val onlineCount = views.count { it.online }
         when {
-            conn.isNotEmpty() -> { tvStatus.text = getString(R.string.header_streaming, conn.size); tvStatus.setTextColor(accent); viewStatusDot.backgroundTintList = ColorStateList.valueOf(accent) }
-            onlineCount > 0 -> { tvStatus.text = getString(R.string.header_online, onlineCount); tvStatus.setTextColor(text2); viewStatusDot.backgroundTintList = ColorStateList.valueOf(accent) }
-            else -> { tvStatus.text = getString(R.string.header_none_online); tvStatus.setTextColor(text3); viewStatusDot.backgroundTintList = ColorStateList.valueOf(text3) }
+            conn.isNotEmpty() -> { tvStatus.text = getString(R.string.header_streaming, conn.size); tvStatus.setTextColor(text1); viewStatusDot.backgroundTintList = Skin.flat(skin.ok) }
+            onlineCount > 0 -> { tvStatus.text = getString(R.string.header_online, onlineCount); tvStatus.setTextColor(text2); viewStatusDot.backgroundTintList = Skin.flat(skin.ok) }
+            else -> { tvStatus.text = getString(R.string.header_none_online); tvStatus.setTextColor(text3); viewStatusDot.backgroundTintList = Skin.flat(text3) }
         }
 
         // unified versioning: NEVER fail silently on a version mismatch
@@ -1006,7 +1168,7 @@ class MainActivity : Activity() {
                         .setMessage(getString(R.string.version_mismatch_msg, v.pcAppVersion, UpdateChecker.APP_VERSION))
                         .setPositiveButton(getString(R.string.action_check_update_now)) { _, _ -> checkUpdate(manual = true) }
                         .setNegativeButton(getString(R.string.action_got_it), null)
-                        .show()
+                        .open()
                 }
             }
         }
@@ -1015,6 +1177,12 @@ class MainActivity : Activity() {
         val reconnecting = e.running && conn.isEmpty() && e.reconnectCount > 0 && views.any { it.online }
         bannerReconnect.visibility = if (reconnecting) View.VISIBLE else View.GONE
         if (reconnecting) bannerReconnect.text = getString(R.string.reconnect_banner, e.reconnectCount)
+
+        // how an attempt ended, said once
+        for (s in e.sessions.values) if (s.notice != 0) {
+            Toast.makeText(this, getString(s.notice, e.registry[s.deviceId ?: ""]?.displayName ?: s.name), Toast.LENGTH_LONG).show()
+            s.notice = 0
+        }
 
         // auto-connect / pairing banner (§5): show each engine event once, 3 s
         if (e.lastAutoEventAtMs > lastShownAutoEventAt && e.lastAutoEventAtMs > 0) {
@@ -1029,12 +1197,16 @@ class MainActivity : Activity() {
         }
 
         // hero / overview
+        val asking = views.firstOrNull { it.asking }
+        (tvHeroEyebrow.parent as View).visibility = if (e.running) View.VISIBLE else View.GONE
         when {
             conn.isNotEmpty() -> {
                 tvHeroEyebrow.text = getString(R.string.hero_live_eyebrow)
                 tvHeroEyebrow.setTextColor(accent)
-                tvHeroTitle.text = getString(R.string.hero_connected_title, conn.size)
-                tvHeroSub.text = conn.joinToString(getString(R.string.list_separator)) { it.name }
+                val only = conn.singleOrNull()
+                tvHeroTitle.text = only?.name ?: resources.getQuantityString(R.plurals.pcs_connected, conn.size, conn.size)
+                tvHeroSub.text = if (only == null) conn.joinToString(getString(R.string.list_separator)) { it.name }
+                    else ((now - only.connectedSinceMs) / 1000).coerceAtLeast(0).let { getString(R.string.elapsed_streaming, it / 60, it % 60) }
             }
             e.userPaused -> {
                 tvHeroEyebrow.text = getString(R.string.state_paused)
@@ -1042,38 +1214,47 @@ class MainActivity : Activity() {
                 tvHeroTitle.text = getString(R.string.hero_paused_title)
                 tvHeroSub.text = getString(R.string.hero_paused_sub)
             }
+            asking != null -> {
+                tvHeroEyebrow.text = getString(R.string.hero_asking_eyebrow)
+                tvHeroEyebrow.setTextColor(warn)
+                tvHeroTitle.text = getString(R.string.hero_asking)
+                tvHeroSub.text = getString(if (asking.paired) R.string.hero_asking_connect else R.string.hero_asking_pair, asking.name)
+            }
             e.running -> {
-                tvHeroEyebrow.text = "SEARCHING"
+                tvHeroEyebrow.text = getString(R.string.hero_searching_eyebrow)
                 tvHeroEyebrow.setTextColor(warn)
                 tvHeroTitle.text = if (onlineCount > 0) getString(R.string.hero_online_not_streaming, onlineCount) else getString(R.string.status_searching_pc)
-                tvHeroSub.text = getString(R.string.hero_auto_hint)
+                tvHeroSub.text = troubleText() ?: getString(R.string.hero_auto_hint)
             }
             else -> {
-                tvHeroEyebrow.text = "LISTALK"
-                tvHeroEyebrow.setTextColor(text3)
                 tvHeroTitle.text = getString(R.string.hero_not_started)
-                tvHeroSub.text = getString(R.string.hero_not_started_sub)
+                tvHeroSub.text = getString(R.string.hero_hint_first_run)
             }
         }
 
         // latency badge = worst connected RTT (§1)
         val rtt = e.worstRttMs
+        tvLatencyBadge.visibility = if (conn.isEmpty()) View.GONE else View.VISIBLE
         when {
-            conn.isEmpty() -> { tvLatencyBadge.text = "-- ms"; tvLatencyBadge.setBackgroundResource(R.drawable.bg_badge_idle); tvLatencyBadge.setTextColor(text2) }
-            rtt < 0 -> { tvLatencyBadge.text = getString(R.string.latency_measuring); tvLatencyBadge.setBackgroundResource(R.drawable.bg_badge_idle); tvLatencyBadge.setTextColor(text2) }
-            rtt < 30 -> { tvLatencyBadge.text = getString(R.string.latency_good, rtt); tvLatencyBadge.setBackgroundResource(R.drawable.bg_badge_good); tvLatencyBadge.setTextColor(accent) }
-            rtt <= 80 -> { tvLatencyBadge.text = getString(R.string.latency_fair, rtt); tvLatencyBadge.setBackgroundResource(R.drawable.bg_badge_warn); tvLatencyBadge.setTextColor(warn) }
-            else -> { tvLatencyBadge.text = getString(R.string.latency_poor, rtt); tvLatencyBadge.setBackgroundResource(R.drawable.bg_badge_bad); tvLatencyBadge.setTextColor(error) }
+            conn.isEmpty() -> Unit
+            rtt < 0 -> badge(tvLatencyBadge, getString(R.string.latency_measuring), text2)
+            rtt < 30 -> badge(tvLatencyBadge, getString(R.string.latency_good, rtt), skin.okText)
+            rtt <= 80 -> badge(tvLatencyBadge, getString(R.string.latency_fair, rtt), warn)
+            else -> badge(tvLatencyBadge, getString(R.string.latency_poor, rtt), error)
         }
 
         val connVis = if (conn.isNotEmpty()) View.VISIBLE else View.GONE
         meterBlock.visibility = connVis
-        chipRow.visibility = connVis
-        tvStats.visibility = connVis
+        val statsVis = if (conn.isNotEmpty() && showStats) View.VISIBLE else View.GONE
+        chipRow.visibility = statsVis
+        tvStats.visibility = statsVis
+        btnStats.visibility = connVis
+        btnStats.text = getString(R.string.conn_details) + if (showStats) " ▴" else " ▾"
         channelSection.visibility = connVis
+        refreshCamera(conn.isNotEmpty())
         if (conn.isNotEmpty()) {
-            paintMeter(micSegs, e.micLevel, accent, e.micEnabled)
-            paintMeter(spkSegs, e.speakerLevel, sky, e.speakerEnabled)
+            paintMeter(micSegs, e.micLevel, skin.accent, e.micEnabled)
+            paintMeter(spkSegs, e.speakerLevel, skin.sky, e.speakerEnabled)
             tvMicDb.text = levelDb(e.micLevel)
             tvSpkDb.text = levelDb(e.speakerLevel)
             if (e.currentRateCode == Protocol.RATE_48K) {
@@ -1092,7 +1273,7 @@ class MainActivity : Activity() {
                 !e.micEnabled -> getString(R.string.state_paused)
                 e.uplinkCallPaused -> getString(R.string.mic_state_call_paused)
                 e.captureFaultActive -> "⚠ ${e.captureFaultText ?: getString(R.string.capture_fault_rebuilt)}"
-                else -> getString(R.string.mic_state_sending_rate, e.sampleRateHz / 1000)
+                else -> getString(R.string.mic_state_sending)
             }
             tvMicState.setTextColor(when {
                 !e.micEnabled -> text3
@@ -1100,25 +1281,13 @@ class MainActivity : Activity() {
                 e.captureFaultActive -> error
                 else -> accent
             })
-            // echo suppression status: REAL active layers (v2.1 — NLMS wired live)
-            val tvEcho = findViewById<TextView>(R.id.tvEchoStatus)
-            val echoText = echoStatusText()
-            tvEcho.text = echoText
-            tvEcho.setTextColor(when {
-                !e.echoSuppressionEnabled -> text3
-                e.nlmsActive || e.fxAecActive -> accent
-                else -> text2
-            })
-            if (overlaySettings.visibility == View.VISIBLE) {
-                findViewById<TextView>(R.id.tvEchoLayers).text = echoText
-                refreshSettingsStates() // keep the playout diagnostics line live
-            }
+            findViewById<TextView>(R.id.tvEchoStatus).text = echoStatusText()
             tvSpkState.text = when {
                 !e.speakerEnabled -> getString(R.string.state_paused)
                 e.downlinkFocusPaused -> getString(R.string.speaker_state_focus_paused)
                 e.playoutFaultActive -> "⚠ ${e.playoutFaultText ?: getString(R.string.playout_fault_default)}"
                 e.downlinkDucked -> getString(R.string.speaker_state_ducked)
-                else -> getString(R.string.speaker_state_playing_mix)
+                else -> getString(if (conn.size > 1) R.string.speaker_state_playing_mix else R.string.speaker_state_playing)
             }
             tvSpkState.setTextColor(when {
                 !e.speakerEnabled -> text3
@@ -1129,10 +1298,6 @@ class MainActivity : Activity() {
             })
             // loop-guard note (defect 5c): visible for a few seconds after a block
             tvLoopGuardNote.visibility = if (e.loopGuardNoteActive) View.VISIBLE else View.GONE
-            val elapsed = (now - connectedSinceMs) / 1000
-            tvElapsed.text = getString(R.string.elapsed_streaming, elapsed / 60, elapsed % 60)
-        } else {
-            tvElapsed.text = getString(R.string.elapsed_auto_hint)
         }
 
         // re-entry prompt banner (v2.1, mode=每次询问): engine holds the ask
@@ -1157,7 +1322,7 @@ class MainActivity : Activity() {
         // settings open: keep the device pickers + actual-route lines live
         if (overlaySettings.visibility == View.VISIBLE) {
             val sig = (e.commDevices().joinToString("|") { "${it.type}:${it.name}" }) +
-                "#" + e.outputRouteText + "#" + e.actualInputText()
+                "#" + e.outputRouteText + "#" + e.actualInputText() + "#" + e.echoSuppressionEnabled + e.headsetOutputActive
             if (sig != lastDeviceSignature) {
                 lastDeviceSignature = sig
                 buildDevicePickers()
@@ -1165,27 +1330,12 @@ class MainActivity : Activity() {
             }
         }
 
-        // primary button: start-service entry, or 全部停止 when >=2 streaming (§1)
-        when {
-            !e.running -> {
-                btnStart.visibility = View.VISIBLE
-                btnStart.text = getString(R.string.action_start_search)
-                btnStart.setBackgroundResource(R.drawable.btn_primary)
-                btnStart.setTextColor(onAccent)
-            }
-            e.userPaused -> {
-                btnStart.visibility = View.VISIBLE
-                btnStart.text = getString(R.string.btn_continue_connect)
-                btnStart.setBackgroundResource(R.drawable.btn_primary)
-                btnStart.setTextColor(onAccent)
-            }
-            else -> {
-                btnStart.visibility = View.VISIBLE
-                btnStart.text = getString(if (conn.size >= 2) R.string.btn_stop_all else R.string.btn_stop_service)
-                btnStart.setBackgroundResource(R.drawable.btn_stop)
-                btnStart.setTextColor(error)
-            }
-        }
+        // One button to get going; a quieter one at the end of the page to stop.
+        val idle = !e.running || e.userPaused
+        btnStart.visibility = if (idle) View.VISIBLE else View.GONE
+        btnStart.setText(if (e.running) R.string.btn_continue_connect else R.string.action_start_search)
+        btnStop.visibility = if (idle) View.GONE else View.VISIBLE
+        btnStop.setText(if (conn.isEmpty()) R.string.btn_stop_service else R.string.btn_stop_all)
 
         // FB-12: a device that just disconnected loses any manual
         // expansion, so it collapses back to a chip on its own (A.2.3).
@@ -1199,10 +1349,10 @@ class MainActivity : Activity() {
         // form, pin and connecting state are part of the signature so
         // density changes re-render in the same poll that causes them)
         val sig = views.joinToString("|") { v ->
-            "${v.deviceId}/${v.ip}/${v.paired}/${v.online}/${v.connected}/${(v.rttMs / 5).toInt()}/${v.autoConnect}/${v.micSend}/${v.speakerRecv}/${(v.speakerVolume * 20).toInt()}/${v.muted}/${v.autoPaused}/${v.justAutoConnected}/${v.name}/${formOf(v)}/${v.pinned}/${v.connecting}"
+            "${v.deviceId}/${v.ip}/${v.paired}/${v.online}/${v.connected}/${(v.rttMs / 5).toInt()}/${v.autoConnect}/${v.micSend}/${v.speakerRecv}/${(v.speakerVolume * 20).toInt()}/${v.muted}/${v.autoPaused}/${v.justAutoConnected}/${v.name}/${formOf(v)}/${v.pinned}/${v.connecting}/${v.asking}"
         } + "#flash$flashDeviceId"
         val cardsChanged = sig != lastCardSignature
-        if (cardsChanged && now >= listAnimUntilMs) {
+        if (cardsChanged && now >= listAnimUntilMs && !draggingVolume) {
             lastCardSignature = sig
             rebuildDeviceCards(views, now)
         }
@@ -1215,25 +1365,22 @@ class MainActivity : Activity() {
         }
 
         if (overlayDiscover.visibility == View.VISIBLE) refreshDiscoverSheet(views)
+        refreshPairAsk(now)
         pollPairingProgress(now)
     }
 
-    /** Honest echo-layer status, shared by the channel card and Settings. */
-    private fun echoStatusText(): String {
-        val e = AudioEngine
-        if (!e.echoSuppressionEnabled) return getString(R.string.echo_off)
-        val l1 = if (e.fxAecActive) getString(R.string.echo_aec_on) else getString(R.string.echo_aec_off)
-        val l2 = when {
-            e.nlmsActive -> getString(R.string.echo_nlms_locked_erle, e.nlmsErleDb)
-            e.nlmsBulkDelay >= 0 -> getString(R.string.echo_nlms_measuring)
-            else -> getString(R.string.echo_nlms_locking)
-        }
-        var s = "$l1 · $l2"
-        if (e.headsetOutputActive) s += getString(R.string.echo_headset_suffix)
-        if (e.doubleTalkActive) s += getString(R.string.echo_doubletalk_suffix)
-        if (e.echoDuckingActive) s += getString(R.string.echo_ducking_suffix)
-        if (e.howlGainDb < 0f) s += getString(R.string.echo_howl_suffix, e.howlGainDb.toInt())
-        return s
+    /** Shared by the channel card and Settings. How it is done stands in the connection log. */
+    private fun echoStatusText(): String = getString(when {
+        !AudioEngine.echoSuppressionEnabled -> R.string.echo_off
+        AudioEngine.headsetOutputActive -> R.string.echo_on_headset
+        else -> R.string.echo_on
+    })
+
+    /** Why no PC turns up or answers, once there is a likely reason. */
+    private fun troubleText(): String? = when (AudioEngine.currentVerdict) {
+        DiscoveryDiag.Verdict.VISIBLE_UNREACHABLE, DiscoveryDiag.Verdict.WRONG_NETWORK,
+        DiscoveryDiag.Verdict.SEND_NO_RECEIVE, DiscoveryDiag.Verdict.AUTO_PAUSED -> AudioEngine.statusText
+        else -> null
     }
 
     // ---------------- device cards ----------------
@@ -1262,8 +1409,44 @@ class MainActivity : Activity() {
             manualExpanded = v.deviceId != null && manualExpandedIds.contains(v.deviceId)))
 
     private fun isPairingTarget(v: AudioEngine.DeviceView): Boolean =
-        (awaitingIp != null && awaitingIp == v.ip) ||
-            (confirmShown && confirmIp != null && confirmIp == v.ip)
+        v.deviceId != null && (v.deviceId == awaitingId || (confirmShown && v.deviceId == confirmId))
+
+    private fun confirmSession(): AudioEngine.Session? = confirmId?.let { AudioEngine.sessionOf(it) }
+
+    /** Ask this PC to pair. The question appears on its screen; once someone agrees there,
+     * both screens show a code to compare. */
+    private fun requestPair(ip: String, deviceId: String?) {
+        withReadyBridge {
+            AudioEngine.pairAndConnect(ip, null)
+            awaitPairing(deviceId, R.string.pair_waiting)
+        }
+        if (overlayStack.current == InteractionPolicy.Overlay.DISCOVER) closeTopOverlay()
+    }
+
+    private fun awaitPairing(deviceId: String?, hint: Int) {
+        awaitingId = deviceId
+        awaitingHint = hint
+        lastCardSignature = ""
+    }
+
+    private fun cancelPairRequest(v: AudioEngine.DeviceView) {
+        AudioEngine.cancelPairing(v.deviceId?.let { AudioEngine.sessionOf(it) }?.ip ?: v.ip)
+        awaitingId = null
+        lastCardSignature = ""
+    }
+
+    /** Someone pressed "pair" for this phone on a PC. */
+    private fun refreshPairAsk(now: Long) {
+        val ask = AudioEngine.pairAsk ?: return
+        AudioEngine.pairAsk = null
+        if (now - ask.atMs > 120_000 || pairAskDialog?.isShowing == true || confirmShown || awaitingId != null) return
+        pairAskDialog = AlertDialog.Builder(this)
+            .setTitle(R.string.pair_ask_title)
+            .setMessage(getString(R.string.pair_ask_msg, ask.name))
+            .setPositiveButton(R.string.action_pair) { _, _ -> requestPair(ask.ip, AudioEngine.sessions[ask.ip]?.deviceId) }
+            .setNegativeButton(R.string.action_ignore, null)
+            .open()
+    }
 
     private fun rebuildDeviceCards(views: List<AudioEngine.DeviceView>, now: Long) {
         deviceContainer.removeAllViews()
@@ -1360,8 +1543,8 @@ class MainActivity : Activity() {
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER_VERTICAL
         row.tag = v.deviceId
-        val flash = flashDeviceId != null && v.deviceId == flashDeviceId && now < flashUntilMs
-        row.setBackgroundResource(if (flash) R.drawable.bg_card_highlight else R.drawable.bg_card)
+        row.setBackgroundResource(R.drawable.bg_card)
+        mark(row, v, now)
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54))
         lp.topMargin = dp(8)
         row.layoutParams = lp
@@ -1388,9 +1571,9 @@ class MainActivity : Activity() {
         val dot = View(this)
         dot.layoutParams = LinearLayout.LayoutParams(dp(7), dp(7))
         dot.setBackgroundResource(R.drawable.bg_dot)
-        dot.backgroundTintList = ColorStateList.valueOf(when {
+        dot.backgroundTintList = Skin.flat(when {
             v.autoPaused -> error
-            v.online -> accent
+            v.online -> skin.ok
             else -> text3
         })
         row.addView(dot)
@@ -1448,27 +1631,36 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun badgeView(text: String, bg: Int, color: Int): TextView {
-        val tv = TextView(this)
+    /** A pill in a paler shade of its text. */
+    private fun badge(tv: TextView, text: String, color: Int) {
         tv.text = text
-        tv.setBackgroundResource(bg)
         tv.setTextColor(color)
+        tv.backgroundTintList = Skin.flat(if (color == text2) getColor(R.color.surface_in) else skin.dim(color))
+    }
+
+    private fun badgeView(text: String, color: Int): TextView {
+        val tv = TextView(this)
+        tv.setBackgroundResource(R.drawable.bg_badge)
         tv.textSize = 12f
         tv.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        badge(tv, text, color)
         return tv
+    }
+
+    /** A PC that was just paired lights up; a connected one has a bar at its side. */
+    private fun mark(card: View, v: AudioEngine.DeviceView, now: Long) {
+        val flash = v.deviceId != null && v.deviceId == flashDeviceId && now < flashUntilMs
+        if (!flash && !v.connected) return
+        card.foreground = getDrawable(if (flash) R.drawable.fg_flash else R.drawable.fg_live)
+        card.foregroundTintList = Skin.flat(skin.accent)
     }
 
     private fun buildPairedCard(v: AudioEngine.DeviceView, now: Long): View {
         val card = LinearLayout(this)
         card.orientation = LinearLayout.VERTICAL
         card.tag = v.deviceId
-        val flash = flashDeviceId != null && v.deviceId == flashDeviceId && now < flashUntilMs
-        card.setBackgroundResource(when {
-            flash -> R.drawable.bg_card_highlight
-            v.connected -> R.drawable.bg_card_live
-            v.online -> R.drawable.bg_card_online
-            else -> R.drawable.bg_card
-        })
+        card.setBackgroundResource(if (v.online) R.drawable.bg_card_online else R.drawable.bg_card)
+        mark(card, v, now)
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         lp.topMargin = dp(10)
         card.layoutParams = lp
@@ -1481,7 +1673,7 @@ class MainActivity : Activity() {
         val dot = View(this)
         dot.layoutParams = LinearLayout.LayoutParams(dp(8), dp(8))
         dot.setBackgroundResource(R.drawable.bg_dot)
-        dot.backgroundTintList = ColorStateList.valueOf(if (v.online) accent else text3)
+        dot.backgroundTintList = Skin.flat(if (v.online) skin.ok else text3)
         nameRow.addView(dot)
         val nameTv = TextView(this)
         nameTv.text = "🖥  ${v.name}"
@@ -1490,20 +1682,29 @@ class MainActivity : Activity() {
         nameTv.layoutParams = nlp
         nameRow.addView(nameTv)
         when {
-            v.versionMismatch || partnerVersionDiffers(v) -> nameRow.addView(badgeView(getString(R.string.badge_pc_version_mismatch), R.drawable.bg_badge_bad, error))
+            v.versionMismatch || partnerVersionDiffers(v) -> nameRow.addView(badgeView(getString(R.string.badge_pc_version_mismatch), error))
             v.connected && v.rttMs >= 0 -> {
-                val (bg, col, word) = when {
-                    v.rttMs < 30 -> Triple(R.drawable.bg_badge_good, accent, getString(R.string.quality_good))
-                    v.rttMs <= 80 -> Triple(R.drawable.bg_badge_warn, warn, getString(R.string.quality_fair))
-                    else -> Triple(R.drawable.bg_badge_bad, error, getString(R.string.quality_poor))
+                val (col, word) = when {
+                    v.rttMs < 30 -> skin.okText to getString(R.string.quality_good)
+                    v.rttMs <= 80 -> warn to getString(R.string.quality_fair)
+                    else -> error to getString(R.string.quality_poor)
                 }
-                nameRow.addView(badgeView(String.format("%.0f ms · %s", v.rttMs, word), bg, col))
+                nameRow.addView(badgeView(String.format("%.0f ms · %s", v.rttMs, word), col))
             }
-            v.connected -> nameRow.addView(badgeView(getString(R.string.badge_connected), R.drawable.bg_badge_idle, text2))
-            v.autoPaused -> nameRow.addView(badgeView(getString(R.string.badge_auto_failed), R.drawable.bg_badge_bad, error))
-            v.online -> nameRow.addView(badgeView(getString(R.string.badge_online_not_connected), R.drawable.bg_badge_idle, text2))
-            else -> nameRow.addView(badgeView(getString(R.string.badge_offline), R.drawable.bg_chip, text2))
+            v.connected -> nameRow.addView(badgeView(getString(R.string.badge_connected), text2))
+            v.asking -> nameRow.addView(badgeView(getString(R.string.badge_asking), warn))
+            v.autoPaused -> nameRow.addView(badgeView(getString(R.string.badge_auto_failed), error))
+            v.connecting -> nameRow.addView(badgeView(getString(R.string.chip_connecting), text2))
+            v.online -> nameRow.addView(badgeView(getString(R.string.badge_online_not_connected), text2))
+            else -> nameRow.addView(badgeView(getString(R.string.badge_offline), text2))
         }
+        // Rename, forget and pin: a long press opens the same menu, but nothing shows that it does.
+        val more = TextView(this)
+        more.text = "⋮"; more.setTextColor(text2); more.textSize = 20f; more.gravity = Gravity.CENTER
+        more.minWidth = dp(40); more.minHeight = dp(40)
+        more.contentDescription = getString(R.string.action_more)
+        more.setOnClickListener { showDeviceMenu(it, v) }
+        nameRow.addView(more)
         header.addView(nameRow)
         val sub = TextView(this)
         sub.text = "${v.os.ifEmpty { getString(R.string.pc_default_name) }} · ${v.ip}" + if (v.pcAppVersion.isNotEmpty()) getString(R.string.card_sub_pc_version_suffix, v.pcAppVersion) else ""
@@ -1544,7 +1745,6 @@ class MainActivity : Activity() {
         autoLabel.layoutParams = allp
         autoRow.addView(autoLabel)
         val swAuto = Switch(this)
-        tintSwitch(swAuto, accent, accentDim)
         swAuto.isChecked = v.autoConnect
         swAuto.isEnabled = true
         swAuto.setOnCheckedChangeListener { _, checked ->
@@ -1558,29 +1758,32 @@ class MainActivity : Activity() {
         val channels = LinearLayout(this); channels.orientation = LinearLayout.VERTICAL; channels.alpha = dimAlpha
         val divider = View(this)
         divider.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { topMargin = dp(10); bottomMargin = dp(4) }
-        divider.setBackgroundColor(stroke)
+        divider.setBackgroundColor(getColor(R.color.stroke))
         channels.addView(divider)
 
-        fun switchRow(label: String, checked: Boolean, thumb: Int, track: Int, onChange: (Boolean) -> Unit): LinearLayout {
+        fun switchRow(label: String, checked: Boolean, role: String?, onChange: (Boolean) -> Unit): LinearLayout {
             val row = LinearLayout(this); row.orientation = LinearLayout.HORIZONTAL; row.gravity = Gravity.CENTER_VERTICAL
             val tv = TextView(this); tv.text = label; tv.setTextColor(text1); tv.textSize = 14f
             val tlp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT); tlp.weight = 1f
             tv.layoutParams = tlp
             row.addView(tv)
             val sw = Switch(this)
-            tintSwitch(sw, thumb, track)
+            sw.tag = role
             sw.isChecked = checked
             sw.isEnabled = v.online
             sw.setOnCheckedChangeListener { _, c -> onChange(c); lastCardSignature = "" }
             row.addView(sw)
             return row
         }
-        channels.addView(switchRow(getString(R.string.switch_mic_to_this_pc), v.micSend, accent, accentDim) { c ->
-            v.deviceId?.let { AudioEngine.setMicSend(it, c) }
-        })
-        channels.addView(switchRow(getString(R.string.switch_speaker_from_this_pc), v.speakerRecv, sky, skyDim) { c ->
-            v.deviceId?.let { AudioEngine.setSpeakerRecv(it, c) }
-        })
+        // With a single PC these repeat the two switches above, so they stay away unless one is off.
+        if (!v.connected || AudioEngine.connectedCount > 1 || !v.micSend || !v.speakerRecv) {
+            channels.addView(switchRow(getString(R.string.switch_mic_to_this_pc), v.micSend, null) { c ->
+                v.deviceId?.let { AudioEngine.setMicSend(it, c) }
+            })
+            channels.addView(switchRow(getString(R.string.switch_speaker_from_this_pc), v.speakerRecv, "sky") { c ->
+                v.deviceId?.let { AudioEngine.setSpeakerRecv(it, c) }
+            })
+        }
 
         // per-device volume + mute
         val volRow = LinearLayout(this); volRow.orientation = LinearLayout.HORIZONTAL; volRow.gravity = Gravity.CENTER_VERTICAL
@@ -1588,23 +1791,24 @@ class MainActivity : Activity() {
         volRow.layoutParams = vlp
         val volLabel = TextView(this); volLabel.text = getString(R.string.card_volume_label); volLabel.setTextColor(text2); volLabel.textSize = 13f
         volRow.addView(volLabel)
+        val volText = TextView(this)
         val seek = SeekBar(this)
         seek.max = 100
         seek.progress = Protocol.percentForGain(v.speakerVolume)
         seek.isEnabled = v.online && v.speakerRecv
-        seek.progressTintList = ColorStateList.valueOf(if (v.muted) text3 else sky)
-        seek.thumbTintList = ColorStateList.valueOf(if (v.muted) text3 else sky)
         val slp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT); slp.weight = 1f; slp.marginStart = dp(8)
         seek.layoutParams = slp
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (fromUser) v.deviceId?.let { AudioEngine.setSpeakerVolume(it, Protocol.gainForPercent(progress)) }
+                if (!fromUser) return
+                v.deviceId?.let { AudioEngine.setSpeakerVolume(it, Protocol.gainForPercent(progress)) }
+                if (!v.muted) volText.text = "$progress%"
             }
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) { lastCardSignature = "" }
+            // The card is rebuilt when a value changes, which would take the slider out from under the finger.
+            override fun onStartTrackingTouch(sb: SeekBar?) { draggingVolume = true }
+            override fun onStopTrackingTouch(sb: SeekBar?) { draggingVolume = false; lastCardSignature = "" }
         })
         volRow.addView(seek)
-        val volText = TextView(this)
         volText.text = if (v.muted) getString(R.string.muted_label) else "${Protocol.percentForGain(v.speakerVolume)}%"
         volText.setTextColor(if (v.muted) error else text2); volText.textSize = 12f; volText.typeface = android.graphics.Typeface.MONOSPACE
         volRow.addView(volText)
@@ -1636,6 +1840,12 @@ class MainActivity : Activity() {
                 b.setOnClickListener { AudioEngine.disconnectDevice(v.ip); lastCardSignature = "" }
                 footer.addView(b)
             }
+            v.connecting -> {
+                val b = Button(this)
+                b.text = getString(R.string.action_cancel); b.setTextColor(text1); b.setBackgroundResource(R.drawable.btn_secondary)
+                b.setOnClickListener { AudioEngine.disconnectDevice(v.ip); lastCardSignature = "" }
+                footer.addView(b)
+            }
             v.online -> {
                 val b = Button(this)
                 b.text = getString(R.string.action_connect); b.setTextColor(accent); b.setBackgroundResource(R.drawable.btn_secondary)
@@ -1658,6 +1868,8 @@ class MainActivity : Activity() {
             card.setOnClickListener { AudioEngine.retryAutoConnect(v.ip); lastCardSignature = "" }
         }
         wireDeviceLongPress(card, v)
+        skin.paint(card)
+        if (v.muted) { seek.progressTintList = Skin.flat(text3); seek.thumbTintList = Skin.flat(text3) }
         return card
     }
 
@@ -1666,9 +1878,11 @@ class MainActivity : Activity() {
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER_VERTICAL
         row.setBackgroundResource(R.drawable.bg_card_dashed)
-        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64))
+        row.minimumHeight = dp(64)
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         lp.topMargin = dp(10)
         row.layoutParams = lp
+        val waiting = isPairingTarget(v) || v.connecting
         val icon = TextView(this)
         icon.text = "🖥"
         icon.setBackgroundResource(R.drawable.bg_chip)
@@ -1679,16 +1893,20 @@ class MainActivity : Activity() {
         col.layoutParams = clp
         val nameTv = TextView(this); nameTv.text = v.name; nameTv.setTextColor(text1); nameTv.textSize = 14f; nameTv.typeface = android.graphics.Typeface.DEFAULT_BOLD
         col.addView(nameTv)
-        val sub = TextView(this); sub.text = getString(R.string.device_unpaired_sub, v.os.ifEmpty { getString(R.string.pc_default_name) }, v.ip); sub.setTextColor(text2); sub.textSize = 12f
+        val sub = TextView(this); sub.textSize = 12f
+        sub.text = if (waiting) getString(if (v.asking) R.string.pair_waiting else awaitingHint) else getString(R.string.device_unpaired_sub, v.os.ifEmpty { getString(R.string.pc_default_name) }, v.ip)
+        sub.setTextColor(if (waiting) warn else text2)
         col.addView(sub)
         row.addView(col)
         val pairBtn = Button(this)
-        pairBtn.text = getString(R.string.action_pair)
-        pairBtn.setTextColor(sky)
-        pairBtn.setBackgroundResource(R.drawable.bg_btn_outline_sky)
-        pairBtn.setOnClickListener { openScan(v) }
+        pairBtn.text = getString(if (waiting) R.string.action_cancel else R.string.action_pair)
+        pairBtn.setTextColor(text1)
+        pairBtn.setBackgroundResource(if (waiting) R.drawable.btn_secondary else R.drawable.btn_outline)
+        if (!waiting) pairBtn.tag = "outline"
+        pairBtn.setOnClickListener { if (waiting) cancelPairRequest(v) else requestPair(v.ip, v.deviceId) }
         row.addView(pairBtn)
-        row.setOnClickListener { openScan(v) }
+        skin.paint(row)
+        if (!waiting) row.setOnClickListener { requestPair(v.ip, v.deviceId) }
         return row
     }
 
@@ -1710,14 +1928,14 @@ class MainActivity : Activity() {
                         .setView(et)
                         .setPositiveButton(getString(R.string.action_save)) { _, _ -> AudioEngine.renameDevice(id, et.text.toString()); lastCardSignature = "" }
                         .setNegativeButton(getString(R.string.action_cancel), null)
-                        .show()
+                        .open()
                 }
                 2 -> {
                     AlertDialog.Builder(this)
                         .setTitle(getString(R.string.pairing_info_title))
                         .setMessage(AudioEngine.pairingInfo(id) ?: getString(R.string.pairing_info_none))
                         .setPositiveButton(getString(R.string.action_ok), null)
-                        .show()
+                        .open()
                 }
                 3 -> {
                     AlertDialog.Builder(this)
@@ -1730,7 +1948,7 @@ class MainActivity : Activity() {
                             lastCardSignature = ""
                         }
                         .setNegativeButton(getString(R.string.action_cancel), null)
-                        .show()
+                        .open()
                 }
                 4 -> {
                     // Pin/unpin only reorders the compact group (A.2.5).
@@ -1773,21 +1991,21 @@ class MainActivity : Activity() {
 
     // ---------------- pairing overlays ----------------
 
-    private fun openScan(target: AudioEngine.DeviceView?) {
-        pairTarget = target
+    private fun openScan() {
         showOverlay(InteractionPolicy.Overlay.SCAN)
-        tvScanHint.text = getString(R.string.scan_hint_aim)
-        tvScanHint.setTextColor(text1)
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             startScanner()
         } else {
-            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
             tvScanHint.text = getString(R.string.scan_need_camera_perm_long)
+            tvScanHint.setTextColor(getColor(R.color.scan_text))
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
         }
     }
 
     private fun startScanner() {
         qrScanner?.stop()
+        tvScanHint.text = getString(R.string.scan_hint_aim)
+        tvScanHint.setTextColor(getColor(R.color.scan_text))
         val texture = findViewById<android.view.TextureView>(R.id.textureScan)
         qrScanner = QrScanner(
             this, texture,
@@ -1795,7 +2013,7 @@ class MainActivity : Activity() {
             onError = { msg ->
                 runOnUiThread {
                     tvScanHint.text = msg
-                    tvScanHint.setTextColor(error)
+                    tvScanHint.setTextColor(getColor(R.color.scan_error))
                 }
             }
         )
@@ -1819,29 +2037,18 @@ class MainActivity : Activity() {
         val ip = o?.optString("ip") ?: ""
         if (o == null || o.optString("app") != "AirBridge" || deviceId.isEmpty() || token.isEmpty() || ip.isEmpty()) {
             tvScanHint.text = getString(R.string.scan_not_soundrelay_qr)
-            tvScanHint.setTextColor(error)
+            tvScanHint.setTextColor(getColor(R.color.scan_error))
             qrScanner?.resume()
             return
         }
         closeScan()
-        val target = pairTarget
         withReadyBridge {
-            pairScannedTarget(ip, deviceId, o.optString("name"), o.optString("os"), token, target)
+            AudioEngine.pairWithToken(ip, deviceId, o.optString("name"), o.optString("os"), token)
+            awaitPairing(deviceId, R.string.chip_connecting)
         }
     }
 
-    private fun pairScannedTarget(ip: String, deviceId: String, name: String, os: String, token: String, target: AudioEngine.DeviceView?) {
-        AudioEngine.pairWithToken(ip, deviceId, name, os, token)
-        awaitingIp = ip
-        pairSubmittedAtMs = System.currentTimeMillis()
-        // mismatch note (§4.1): scanned a different PC than the row tapped
-        if (target != null && target.deviceId != null && target.deviceId != deviceId) {
-            Toast.makeText(this, getString(R.string.scan_different_pc_toast), Toast.LENGTH_LONG).show()
-        }
-    }
-
-    private fun openCode(target: AudioEngine.DeviceView?) {
-        pairTarget = target
+    private fun openCode() {
         closeScan()
         showOverlay(InteractionPolicy.Overlay.CODE)
         tvCodeError.visibility = View.GONE
@@ -1853,26 +2060,18 @@ class MainActivity : Activity() {
     private fun submitCode() {
         val code = etPairCode.text.toString().trim()
         if (code.length != 6) return
-        val target = pairTarget
         withReadyBridge {
-            if (overlayStack.current == InteractionPolicy.Overlay.CODE && etPairCode.text.toString().trim() == code)
-                pairEnteredCode(code, target)
+            if (overlayStack.current != InteractionPolicy.Overlay.CODE || etPairCode.text.toString().trim() != code) return@withReadyBridge
+            pairSubmittedAtMs = System.currentTimeMillis()
+            AudioEngine.startCodePairing(code)
+            showCodeState(R.string.code_searching, text2)
         }
     }
 
-    private fun pairEnteredCode(code: String, target: AudioEngine.DeviceView?) {
-        tvCodeError.visibility = View.GONE
-        pairSubmittedAtMs = System.currentTimeMillis()
-        if (target != null) {
-            AudioEngine.pairAndConnect(target.ip, code)
-            awaitingIp = target.ip
-        } else {
-            AudioEngine.startCodePairing(code)
-            awaitingIp = null
-        }
+    private fun showCodeState(message: Int, color: Int) {
         tvCodeError.visibility = View.VISIBLE
-        tvCodeError.setTextColor(text2)
-        tvCodeError.text = getString(R.string.code_searching)
+        tvCodeError.setTextColor(color)
+        tvCodeError.setText(message)
     }
 
     private fun pollPairingProgress(now: Long) {
@@ -1881,16 +2080,15 @@ class MainActivity : Activity() {
         // VERIFY_OK_MS; a drop inside the window surfaces the error bar
         // (it used to stay GONE forever — audit R-A6) and offers a retry
         // instead of the old silent optimistic close.
-        val verifyIp = confirmVerifyIp
-        if (verifyIp != null && !confirmVerifyFailed) {
-            val sess = AudioEngine.sessions[verifyIp]
+        if (confirmVerifying && !confirmVerifyFailed) {
+            val sess = confirmSession()
             when (InteractionPolicy.verifyOutcome(
                 sessionExists = sess != null,
                 connected = sess?.connected == true,
                 reResolving = sess?.reResolving == true,
                 elapsedMs = now - confirmVerifyStartMs)) {
                 InteractionPolicy.VerifyOutcome.OK -> {
-                    confirmVerifyIp = null
+                    confirmVerifying = false
                     finishConfirmSuccess()
                 }
                 InteractionPolicy.VerifyOutcome.FAILED -> {
@@ -1907,49 +2105,45 @@ class MainActivity : Activity() {
             }
             return
         }
+        // Read before the pending pairing: the engine sets that first and then ends the search.
+        val searching = AudioEngine.codeSearch != null
         // a pending pair appeared -> verification confirm (§4.3)
         val pending = AudioEngine.pendingPairSession()
-        if (pending != null && !confirmShown) {
-            showConfirm(pending)
-            return
+        if (pending != null && !confirmShown) showConfirm(pending)
+        if (confirmShown) return
+        val waitingFor = awaitingId
+        if (waitingFor != null) {
+            val sess = AudioEngine.sessionOf(waitingFor)
+            if (sess?.connected == true) {
+                if (AudioEngine.registry.containsKey(waitingFor)) showAlreadyPaired()
+            } else if (sess?.wantConnect != true) awaitPairing(null, awaitingHint) // turned down, or nobody answered
         }
-        // already-paired device answered a code/scan attempt -> no confirm needed
-        val aIp = awaitingIp
-        if (aIp != null && !confirmShown) {
-            val sess = AudioEngine.sessions[aIp]
-            val did = sess?.deviceId
-            if (sess != null && sess.connected && did != null && AudioEngine.registry.containsKey(did)) {
-                awaitingIp = null
-                hideAllOverlays()
-                tvBannerAutoText.text = getString(R.string.already_paired_banner)
-                bannerIps = emptyList()
-                bannerAuto.visibility = View.VISIBLE
-                bannerShownAtMs = now
+        if (pairSubmittedAtMs > 0) {
+            if (!searching && AudioEngine.codeSearchFound) showAlreadyPaired()
+            else if (!searching || now - pairSubmittedAtMs > 18000) {
+                pairSubmittedAtMs = 0L
+                AudioEngine.cancelCodePairing()
+                showCodeState(R.string.code_invalid_error, error)
             }
         }
-        // timeout for code/scan attempts
-        if ((awaitingIp != null || AudioEngine.codeSearch != null) && pairSubmittedAtMs > 0 && now - pairSubmittedAtMs > 18000 && pending == null && !confirmShown) {
-            awaitingIp = null
-            AudioEngine.cancelCodePairing()
-            pairSubmittedAtMs = 0L
-            if (overlayStack.current == InteractionPolicy.Overlay.CODE) {
-                tvCodeError.visibility = View.VISIBLE
-                tvCodeError.setTextColor(error)
-                tvCodeError.text = getString(R.string.code_invalid_error)
-            } else {
-                Toast.makeText(this, getString(R.string.pair_timeout_toast), Toast.LENGTH_LONG).show()
-            }
-        }
-        if (AudioEngine.codeSearch == null && pairSubmittedAtMs > 0 && awaitingIp == null && pending == null && !confirmShown && overlayStack.current == InteractionPolicy.Overlay.CODE && now - pairSubmittedAtMs > 18000) {
-            pairSubmittedAtMs = 0L
-        }
+    }
+
+    /** The PC answered, and it knew this phone already: there is no code to compare. */
+    private fun showAlreadyPaired() {
+        awaitPairing(null, awaitingHint)
+        pairSubmittedAtMs = 0L
+        hideAllOverlays()
+        tvBannerAutoText.text = getString(R.string.already_paired_banner)
+        bannerIps = emptyList()
+        bannerAuto.visibility = View.VISIBLE
+        bannerShownAtMs = System.currentTimeMillis()
     }
 
     /** The pairing counts as done (verify watch OK): close the overlay
      *  and run the success banner + card flash, with the name/auto text
      *  captured at tap time. */
     private fun finishConfirmSuccess() {
-        val did = confirmIp?.let { AudioEngine.sessions[it]?.deviceId }
+        val did = confirmId
         confirmShown = false
         hideAllOverlays()
         if (did != null) { flashDeviceId = did; flashUntilMs = System.currentTimeMillis() + 1000 }
@@ -1967,10 +2161,12 @@ class MainActivity : Activity() {
 
     private fun showConfirm(s: AudioEngine.Session) {
         confirmShown = true
-        confirmIp = s.ip
+        confirmId = s.deviceId
+        awaitingId = null
+        pairSubmittedAtMs = 0L
         // Fresh confirm: reset the B-05 verify state and the button, and
         // clear any error a previous failed attempt left behind.
-        confirmVerifyIp = null
+        confirmVerifying = false
         confirmVerifyFailed = false
         val btnPair = findViewById<Button>(R.id.btnConfirmPair)
         btnPair.isEnabled = true
@@ -1986,14 +2182,15 @@ class MainActivity : Activity() {
 
     private fun wirePairingOverlays() {
         findViewById<TextView>(R.id.btnScanBack).setOnClickListener { closeTopOverlay() }
-        findViewById<TextView>(R.id.btnScanToCode).setOnClickListener { openCode(pairTarget) }
+        findViewById<TextView>(R.id.btnScanToCode).setOnClickListener { openCode() }
         findViewById<TextView>(R.id.btnTorch).setOnClickListener { v ->
             val on = !(qrScanner?.torchOn ?: false)
             qrScanner?.setTorch(on)
-            (v as TextView).setTextColor(if (on) accent else text2)
+            (v as TextView).setTextColor(getColor(if (on) R.color.scan_text else R.color.scan_text2))
+            v.setTypeface(null, if (on) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
         }
         findViewById<TextView>(R.id.btnCodeBack).setOnClickListener { closeTopOverlay() }
-        findViewById<TextView>(R.id.btnCodeToScan).setOnClickListener { openScan(pairTarget) }
+        findViewById<TextView>(R.id.btnCodeToScan).setOnClickListener { openScan() }
         etPairCode.addTextChangedListener(object : TextWatcher {
             override fun afterTextChanged(s: Editable?) {
                 val full = (s?.length ?: 0) == 6
@@ -2007,13 +2204,14 @@ class MainActivity : Activity() {
         btnCodeSubmit.setOnClickListener { submitCode() }
         findViewById<Button>(R.id.btnConfirmPair).setOnClickListener { clicked ->
             val btn = clicked as Button
-            val ip = confirmIp ?: return@setOnClickListener
+            val sess = confirmSession()
             val errorBar = findViewById<TextView>(R.id.tvConfirmError)
-            if (confirmVerifyIp == ip && confirmVerifyFailed) {
+            if (confirmVerifying) {
+                if (!confirmVerifyFailed) return@setOnClickListener // already verifying
                 // Retry after a failed verification: the registration
                 // already landed — re-drive the connection and watch
                 // the session prove itself again.
-                AudioEngine.connectDevice(ip)
+                sess?.let { AudioEngine.connectDevice(it.ip) }
                 confirmVerifyFailed = false
                 confirmVerifyStartMs = System.currentTimeMillis()
                 errorBar.visibility = View.GONE
@@ -2021,12 +2219,10 @@ class MainActivity : Activity() {
                 btn.text = getString(R.string.confirm_verifying)
                 return@setOnClickListener
             }
-            if (confirmVerifyIp != null) return@setOnClickListener // already verifying
             val auto = findViewById<Switch>(R.id.swAutoConfirm).isChecked
-            val sess = AudioEngine.sessions[ip]
             confirmVerifyName = sess?.name ?: getString(R.string.pc_default_name)
             confirmVerifyAuto = auto
-            if (!AudioEngine.confirmPairing(ip, auto)) {
+            if (sess == null || !AudioEngine.confirmPairing(sess.ip, auto)) {
                 // B-05: nothing was registered (session/token gone) —
                 // surface it on the error bar instead of the old fake
                 // success close.
@@ -2036,12 +2232,10 @@ class MainActivity : Activity() {
                 }
                 return@setOnClickListener
             }
-            awaitingIp = null
-            pairSubmittedAtMs = 0L
             // Enter the verifying state — pollPairingProgress's watch
             // closes via finishConfirmSuccess once the session has
             // stayed up for VERIFY_OK_MS, or flips to the failed state.
-            confirmVerifyIp = ip
+            confirmVerifying = true
             confirmVerifyStartMs = System.currentTimeMillis()
             confirmVerifyFailed = false
             errorBar.visibility = View.GONE
@@ -2074,12 +2268,7 @@ class MainActivity : Activity() {
         val fb = e.routeFallbackNote
         findViewById<TextView>(R.id.tvOutputRouteState).text =
             getString(R.string.output_state_format, e.outputRouteText) +
-                (if (e.headsetOutputActive) getString(R.string.output_headset_suffix) else "") +
-                (if (fb != null) " · $fb" else "") +
-                getString(R.string.playout_diag_prefix, e.playoutDiagText) +
-                (if (e.routePinFailed) getString(R.string.output_route_pin_failed_suffix) else "") +
-                getString(R.string.loopguard_count_suffix, e.loopGuard.detectionCount) +
-                (if (e.loopGuard.cappedReleaseCount > 0) getString(R.string.loopguard_capped_suffix, e.loopGuard.cappedReleaseCount) else "")
+                (if (fb != null) " · $fb" else "")
         findViewById<TextView>(R.id.tvInputDeviceState).text = getString(R.string.input_state_format, e.actualInputText())
     }
 
@@ -2126,11 +2315,13 @@ class MainActivity : Activity() {
         rb.setTextColor(text1)
         rb.textSize = 13f
         rb.isChecked = checked
+        skin.paint(rb)
         group.addView(rb)
     }
 
     private fun wireSettingsUi() {
         findViewById<TextView>(R.id.btnSettingsBack).setOnClickListener { closeTopOverlay() }
+        wireAppearance()
         val p = AppSettings.prefs(this)
         // language radios (board item #2): "" = follow system / zh / en
         val rgLang = findViewById<android.widget.RadioGroup>(R.id.rgLanguage)
@@ -2173,7 +2364,6 @@ class MainActivity : Activity() {
         }
         // background service toggle
         val swBg = findViewById<Switch>(R.id.swBgService)
-        tintSwitch(swBg, accent, accentDim)
         swBg.isChecked = p.getBoolean(AppSettings.KEY_BG_SERVICE, true)
         swBg.setOnCheckedChangeListener { _, checked ->
             p.edit().putBoolean(AppSettings.KEY_BG_SERVICE, checked).apply()
@@ -2206,12 +2396,10 @@ class MainActivity : Activity() {
         }
         // echo toggle (settings copy; channel-card copy stays in sync via setEchoEnabled)
         val swEchoS = findViewById<Switch>(R.id.swEchoSettings)
-        tintSwitch(swEchoS, accent, accentDim)
         swEchoS.isChecked = p.getBoolean(AppSettings.KEY_ECHO, true)
         swEchoS.setOnCheckedChangeListener { _, checked -> setEchoEnabled(checked) }
         // notifications toggle
         val swNotif = findViewById<Switch>(R.id.swNotifications)
-        tintSwitch(swNotif, accent, accentDim)
         swNotif.isChecked = p.getBoolean(AppSettings.KEY_NOTIFICATIONS, true)
         swNotif.setOnCheckedChangeListener { _, checked ->
             p.edit().putBoolean(AppSettings.KEY_NOTIFICATIONS, checked).apply()
@@ -2272,6 +2460,92 @@ class MainActivity : Activity() {
         findViewById<TextView>(R.id.btnHeadsetDismiss).setOnClickListener { AudioEngine.dismissHeadsetOffer() }
     }
 
+    // ---------------- settings: colours ----------------
+
+    private fun wireAppearance() {
+        val modes = mapOf(R.id.rbAppearanceSystem to "", R.id.rbAppearanceLight to "light", R.id.rbAppearanceDark to "dark")
+        val group = findViewById<android.widget.RadioGroup>(R.id.rgAppearance)
+        val now = AppSettings.appearance(this)
+        group.check(modes.entries.firstOrNull { it.value == now }?.key ?: R.id.rbAppearanceSystem)
+        group.setOnCheckedChangeListener { _, id ->
+            AppSettings.prefs(this).edit().putString(AppSettings.KEY_APPEARANCE, modes[id] ?: "").apply()
+            // From Android 12 the system restarts this screen itself when the colours change.
+            if (Build.VERSION.SDK_INT >= 31) Skin.tellSystem(this) else recreate()
+        }
+        showAccents()
+    }
+
+    /** The phone's own colour, the presets, and any other: one row of dots. */
+    private fun showAccents() {
+        val row = findViewById<LinearLayout>(R.id.rowAccent)
+        val note = findViewById<TextView>(R.id.tvAccentNote)
+        val now = AppSettings.accent(this)
+        row.removeAllViews()
+        fun add(color: Int?, name: String, used: Boolean, letter: String = "", tapped: () -> Unit) {
+            val dot = Swatch(this, color, letter)
+            dot.isSelected = used
+            dot.contentDescription = name
+            dot.setOnClickListener { tapped() }
+            row.addView(dot, LinearLayout.LayoutParams(0, dp(48), 1f))
+            if (used) note.text = if (now == "system") getString(R.string.accent_phone_note) else name
+        }
+        add(Skin.colorOf(this, "system"), getString(R.string.accent_phone), now == "system", "A") { setAccent("system") }
+        val names = resources.getStringArray(R.array.accent_names)
+        Skin.PRESETS.forEachIndexed { i, c -> add(Skin.colorOf(this, c), names[i], now == c) { setAccent(c) } }
+        val own = now != "system" && now !in Skin.PRESETS
+        add(if (own) Skin.colorOf(this, now) else null, getString(R.string.accent_own), own) { pickAccent() }
+    }
+
+    private fun setAccent(value: String) {
+        AppSettings.prefs(this).edit().putString(AppSettings.KEY_ACCENT, value).apply()
+        skin = Skin(this)
+        skin.paint(findViewById(android.R.id.content))
+        showAccents()
+        lastCardSignature = ""; lastDiscoverSignature = ""
+        refreshUi()
+    }
+
+    /** Drag along all colours, or type the code of one, for instance the one used on the PC. */
+    private fun pickAccent() {
+        val sample = Button(this).apply { setBackgroundResource(R.drawable.btn_primary); tag = "fill"; setText(R.string.accent_sample); isClickable = false }
+        val bar = HueBar(this)
+        val code = EditText(this).apply {
+            hint = "#RRGGBB"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            filters = arrayOf(android.text.InputFilter.LengthFilter(7))
+            typeface = android.graphics.Typeface.MONOSPACE
+        }
+        val hint = TextView(this).apply { setText(R.string.accent_own_hint); setTextColor(text2); textSize = 12f }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(16), dp(24), 0) }
+        for ((v, h) in listOf(sample to dp(48), bar to dp(56), code to ViewGroup.LayoutParams.WRAP_CONTENT, hint to ViewGroup.LayoutParams.WRAP_CONTENT))
+            box.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h))
+        val dialog = AlertDialog.Builder(this).setTitle(R.string.accent_own).setView(box)
+            .setPositiveButton(R.string.action_ok) { _, _ -> setAccent(Skin.codeOf(code.text.toString()) ?: AppSettings.accent(this)) }
+            .setNegativeButton(R.string.action_cancel, null)
+            .open()
+        var dragging = false
+        code.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable) {
+                val value = Skin.codeOf(s.toString())
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = value != null
+                if (value == null) return
+                Skin(this@MainActivity, value).paint(sample)
+                if (!dragging) bar.color = Color.parseColor(value)
+            }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) { dragging = true; code.setText(Skin.codeOf(bar.color)); dragging = false }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+        code.setText(Skin.codeOf(Skin.colorOf(this, AppSettings.accent(this))))
+    }
+
     // ---------------- nearby discovery sheet (v2.1, PRIMARY pairing entry) ----------------
 
     private fun openDiscover() {
@@ -2298,7 +2572,7 @@ class MainActivity : Activity() {
     }
 
     private fun wireDiscoverUi() {
-        findViewById<Button>(R.id.btnConnectionLog).setOnClickListener {
+        findViewById<View>(R.id.btnConnectionLog).setOnClickListener {
             val report = AudioEngine.connectionReport()
             AlertDialog.Builder(this)
                 .setTitle(R.string.connection_log)
@@ -2308,19 +2582,18 @@ class MainActivity : Activity() {
                     val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     cm.setPrimaryClip(android.content.ClipData.newPlainText("LisTalk", report))
                     Toast.makeText(this, R.string.connection_log_copied, Toast.LENGTH_SHORT).show()
-                }.show()
+                }.open()
         }
         findViewById<TextView>(R.id.btnDiscoverBack).setOnClickListener { closeTopOverlay() }
-        findViewById<TextView>(R.id.btnDiscoverScan).setOnClickListener { openScan(null) }
-        findViewById<TextView>(R.id.btnDiscoverCode).setOnClickListener { openCode(null) }
+        findViewById<TextView>(R.id.btnDiscoverScan).setOnClickListener { openScan() }
+        findViewById<TextView>(R.id.btnDiscoverCode).setOnClickListener { openCode() }
         findViewById<TextView>(R.id.btnDiscoverManual).setOnClickListener { closeTopOverlay(); showManualIpDialog() }
     }
 
     private fun refreshDiscoverSheet(views: List<AudioEngine.DeviceView>) {
         val e = AudioEngine
         val nearby = e.nearbyDevices()
-        tvDiscoverStatus.text = getString(R.string.discover_status_format, e.mdnsStatusText, e.bleStatusText) +
-            "\n" + e.discoveryDiagText()
+        tvDiscoverStatus.text = troubleText() ?: getString(if (nearby.isEmpty()) R.string.discover_searching else R.string.discover_found)
         tvDiscoverEmpty.visibility = if (nearby.isEmpty()) View.VISIBLE else View.GONE
         val sig = nearby.joinToString("|") { n ->
             "${n.key}/${n.deviceId}/${n.ip}/${n.rssi}/${n.sources}/${views.firstOrNull { v -> v.deviceId == n.deviceId || v.ip == n.ip }?.connected}"
@@ -2351,49 +2624,35 @@ class MainActivity : Activity() {
         col.layoutParams = clp
         val nameTv = TextView(this); nameTv.text = "🖥  $name"; nameTv.setTextColor(text1); nameTv.textSize = 15f; nameTv.typeface = android.graphics.Typeface.DEFAULT_BOLD
         col.addView(nameTv)
-        val srcText = n.sources.joinToString(" · ") { s ->
-            when (s) { "LAN" -> getString(R.string.source_lan); "MDNS" -> "mDNS"; "BLE" -> getString(R.string.source_ble); else -> s }
-        }
-        val prox = n.rssi?.let { r -> when { r >= -60 -> getString(R.string.proximity_close); r >= -75 -> getString(R.string.proximity_near); else -> getString(R.string.proximity_far) } }
         val sub = TextView(this)
-        sub.text = buildString {
-            append(view?.os ?: n.os.ifEmpty { getString(R.string.pc_default_name) })
-            append(" · ")
-            append(n.ip ?: getString(R.string.nearby_ble_waiting_ip))
-            append(" · ").append(srcText)
-            if (prox != null) append(" · ").append(prox)
+        sub.text = if (n.ip == null) getString(R.string.nearby_no_network) else buildString {
+            append(view?.os?.ifEmpty { null } ?: n.os.ifEmpty { getString(R.string.pc_default_name) })
+            append(" · ").append(n.ip)
             if (paired) append(getString(R.string.nearby_paired_suffix))
         }
         sub.setTextColor(text2); sub.textSize = 12f
         col.addView(sub)
         row.addView(col)
+        val ip = n.ip ?: return row
+        if (connected) { row.addView(badgeView(getString(R.string.badge_connected), skin.okText)); return row }
         val btn = Button(this)
-        when {
-            connected -> { btn.text = getString(R.string.badge_connected); btn.isEnabled = false }
-            n.ip == null -> { btn.text = getString(R.string.btn_waiting_address); btn.isEnabled = false }
-            paired -> {
-                btn.text = getString(R.string.action_connect)
-                btn.setTextColor(accent); btn.setBackgroundResource(R.drawable.btn_secondary)
-                btn.setOnClickListener { AudioEngine.connectDevice(n.ip!!); closeTopOverlay() }
-            }
-            else -> {
-                btn.text = getString(R.string.action_pair)
-                btn.setTextColor(sky); btn.setBackgroundResource(R.drawable.bg_btn_outline_sky)
-                btn.setOnClickListener {
-                    pairTarget = null
-                    AudioEngine.pairAndConnect(n.ip!!, null)
-                    awaitingIp = n.ip
-                    pairSubmittedAtMs = System.currentTimeMillis()
-                    closeTopOverlay()
-                }
-            }
+        btn.setText(if (paired) R.string.action_connect else R.string.action_pair)
+        btn.setBackgroundResource(R.drawable.btn_outline)
+        btn.tag = "outline"
+        btn.setOnClickListener {
+            if (paired) { AudioEngine.connectDevice(ip); closeTopOverlay() } else requestPair(ip, n.deviceId)
         }
-        if (!connected && n.ip != null) { /* styling set above */ }
         row.addView(btn)
+        skin.paint(row)
         return row
     }
 
     companion object {
+        // Said once while the app runs, not again after the screen was rebuilt in other colours.
+        private var updateChecked = false
+        private val shownVersionWarnings = HashSet<String>()
+        private var lastShownAutoEventAt = 0L
+
         private const val REQ_AUDIO = 42
         private const val REQ_CAMERA = 43
         private const val REQ_BLE = 44

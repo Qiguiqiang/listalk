@@ -1,7 +1,11 @@
 package com.qi.phoneaudiobridge
 
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.ImageFormat
+import android.graphics.Matrix
+import android.graphics.Path
+import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
@@ -10,9 +14,12 @@ import android.hardware.camera2.CaptureRequest
 import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
+import android.util.AttributeSet
 import android.util.Log
+import android.util.Size
 import android.view.Surface
 import android.view.TextureView
+import android.view.View
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
@@ -57,6 +64,9 @@ class QrScanner(
     @Volatile private var stopped = true
     @Volatile private var delivered = false
     @Volatile private var lastDecodeMs = 0L
+    private var previewSize = Size(1280, 720)
+    private var sensorTurn = 90
+    private var shownTurn = -1
     @Volatile var torchOn = false
         private set
 
@@ -65,19 +75,39 @@ class QrScanner(
         delivered = false
         cameraThread = HandlerThread("qr-cam").also { it.start() }
         cameraHandler = Handler(cameraThread!!.looper)
-        if (textureView.isAvailable) {
-            openCamera()
-        } else {
-            textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) = openCamera()
-                override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {}
-                override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture) = true
-                override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
-            }
+        textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) = openCamera()
+            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = fitPreview()
+            override fun onSurfaceTextureDestroyed(st: SurfaceTexture) = true
+            // Turning the phone from one side straight to the other changes no size.
+            override fun onSurfaceTextureUpdated(st: SurfaceTexture) { if (screenTurn() != shownTurn) fitPreview() }
         }
+        if (textureView.isAvailable) openCamera()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun screenTurn(): Int = (textureView.display?.rotation ?: Surface.ROTATION_0) * 90
+
+    /** A TextureView stretches the picture over its whole area, which squeezes it on every
+     * screen that is not exactly 16:9. Undo that, and fill the area by cropping instead. */
+    private fun fitPreview() {
+        val w = textureView.width.toFloat(); val h = textureView.height.toFloat()
+        if (w == 0f || h == 0f) return
+        shownTurn = screenTurn()
+        // The picture arrives upright for the way the phone is normally held.
+        val upright = sensorTurn % 180 != 0
+        val pw = (if (upright) previewSize.height else previewSize.width).toFloat()
+        val ph = (if (upright) previewSize.width else previewSize.height).toFloat()
+        val sideways = shownTurn % 180 != 0
+        val fill = maxOf(w / (if (sideways) ph else pw), h / (if (sideways) pw else ph))
+        textureView.setTransform(Matrix().apply {
+            setScale(pw / w * fill, ph / h * fill, w / 2, h / 2)
+            postRotate(-shownTurn.toFloat(), w / 2, h / 2)
+        })
     }
 
     private fun openCamera() {
+        if (stopped) return
         try {
             val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
             val id = cm.cameraIdList.firstOrNull { cid ->
@@ -87,7 +117,12 @@ class QrScanner(
                 return
             }
             val chars = cm.getCameraCharacteristics(id)
-            imageReader = ImageReader.newInstance(1280, 720, ImageFormat.YUV_420_888, 2).apply {
+            // A size the camera does not offer would be swapped for another one, with other proportions.
+            val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+            previewSize = map?.getOutputSizes(SurfaceTexture::class.java)?.let { ConsentCamera.pickSize(it, true) } ?: previewSize
+            val decodeSize = map?.getOutputSizes(ImageFormat.YUV_420_888)?.let { ConsentCamera.pickSize(it, true) } ?: previewSize
+            sensorTurn = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+            imageReader = ImageReader.newInstance(decodeSize.width, decodeSize.height, ImageFormat.YUV_420_888, 2).apply {
                 setOnImageAvailableListener({ r ->
                     val image = try { r.acquireLatestImage() } catch (_: Exception) { null } ?: return@setOnImageAvailableListener
                     try {
@@ -106,7 +141,8 @@ class QrScanner(
                 onError(context.getString(R.string.qr_preview_not_ready))
                 return
             }
-            texture.setDefaultBufferSize(1280, 720)
+            texture.setDefaultBufferSize(previewSize.width, previewSize.height)
+            fitPreview()
             val previewSurface = Surface(texture)
             @Suppress("MissingPermission")
             cm.openCamera(id, object : CameraDevice.StateCallback() {
@@ -224,6 +260,7 @@ class QrScanner(
 
     fun stop() {
         stopped = true
+        textureView.surfaceTextureListener = null
         try { session?.close() } catch (_: Exception) {}
         try { cameraDevice?.close() } catch (_: Exception) {}
         try { imageReader?.close() } catch (_: Exception) {}
@@ -234,5 +271,23 @@ class QrScanner(
 
     companion object {
         private const val DECODE_INTERVAL_MS = 120L
+    }
+}
+
+/** Darkens the camera picture around the scan window, so that the text over it can
+ * be read whatever the camera happens to see. */
+class ScanMask(context: Context, attrs: AttributeSet?) : View(context, attrs) {
+    private val window = Path()
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        val half = 124 * resources.displayMetrics.density // bg_qr_frame, drawn on top, is 248dp
+        val radius = 24 * resources.displayMetrics.density
+        window.reset()
+        window.addRoundRect(w / 2f - half, h / 2f - half, w / 2f + half, h / 2f + half, radius, radius, Path.Direction.CW)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        canvas.clipOutPath(window)
+        canvas.drawColor(0xC00B0E13.toInt())
     }
 }

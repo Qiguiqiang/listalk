@@ -30,4 +30,13 @@
   <ItemGroup>
     <AvaloniaResource Include="airbridge.ico" />
   </ItemGroup>
+  <!-- "LisTalk Camera", built by windows-native/DirectShowCamera/build.ps1. Inside the exe, so
+       installer and updates need to carry nothing extra. Without it everything else still works. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\DirectShowCamera\bin\LisTalkCamera*.dll" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Target Name="CameraDllCheck" BeforeTargets="CoreCompile">
+    <Warning Condition="!Exists('..\DirectShowCamera\bin\LisTalkCamera64.dll') Or !Exists('..\DirectShowCamera\bin\LisTalkCamera32.dll')"
+             Text="Camera DLLs not built: other apps will not get a LisTalk Camera. Run windows-native/DirectShowCamera/build.ps1 first." />
+  </Target>
 </Project>

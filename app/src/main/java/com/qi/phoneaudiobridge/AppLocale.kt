@@ -3,6 +3,7 @@ package com.qi.phoneaudiobridge
 import android.app.LocaleManager
 import android.content.Context
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.os.Build
 import android.os.LocaleList
 import java.util.Locale
@@ -13,8 +14,7 @@ import java.util.Locale
  * mechanisms — no AndroidX in this project:
  * - API 33+: the framework per-app locale service (LocaleManager).
  *   setApplicationLocales persists the choice system-side and recreates
- *   running activities; contexts pick it up automatically, so [wrap]
- *   is a pass-through.
+ *   running activities; contexts pick it up automatically.
  * - API 26–32: attachBaseContext wrap — MainActivity / BridgeService
  *   wrap their base context with a Configuration carrying the chosen
  *   locale; changing the setting persists it and the caller recreates
@@ -22,14 +22,16 @@ import java.util.Locale
  */
 object AppLocale {
 
-    /** Wrap a base context for the persisted language (pre-33 path;
-     * no-op on 33+ and when following the system). Safe to call before
-     * attachBaseContext completes: reads SharedPreferences off [base]. */
+    /** Wrap a base context for the persisted language (on 33+ the system
+     * does that). Safe to call before attachBaseContext completes: reads
+     * SharedPreferences off [base]. */
     fun wrap(base: Context): Context {
-        if (Build.VERSION.SDK_INT >= 33) return base
-        val lang = AppSettings.language(base)
-        if (lang.isEmpty()) return base
-        val config = Configuration(base.resources.configuration)
+        val chosen = if (Build.VERSION.SDK_INT >= 33) "" else AppSettings.language(base)
+        val phone = Resources.getSystem().configuration.locales[0].language
+        // There is one Chinese text. Readers of traditional Chinese get that rather than English.
+        val lang = chosen.ifEmpty { if (phone == "zh") "zh" else return base }
+        // Only the language: whatever is set here no longer follows the phone (rotation, dark mode).
+        val config = Configuration()
         config.setLocale(Locale.forLanguageTag(lang))
         return base.createConfigurationContext(config)
     }
@@ -45,5 +47,12 @@ object AppLocale {
                 if (lang.isEmpty()) LocaleList.getEmptyLocaleList()
                 else LocaleList.forLanguageTags(lang)
         }
+    }
+
+    /** Resolve a string in the language selected right now. Long-lived
+     * objects use this instead of holding on to a finished string. */
+    fun text(context: Context, resId: Int, arg: Any? = null): String {
+        val c = wrap(context.applicationContext ?: context)
+        return if (arg == null) c.getString(resId) else c.getString(resId, arg)
     }
 }

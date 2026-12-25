@@ -141,7 +141,7 @@ public sealed class AudioService : IDisposable
     /// the phone-mic render: capture runs but NOTHING is sent to the phone
     /// until the user picks a clean source (defect 5b).</summary>
     public bool CaptureBlocked { get; private set; }
-    public string? RoutingWarning { get; private set; }
+    public string? RoutingWarning => CaptureBlocked ? RoutingConflict(CurrentInput!, CurrentOutput!) : null;
 
     /// <summary>
     /// Structural loop check (defect 5b): does capturing from [input]
@@ -236,8 +236,7 @@ public sealed class AudioService : IDisposable
         // Defect 5b enforcement: a capture source that contains the mic
         // render is blocked from sending (with a loud warning), never
         // silently looped back to the phone.
-        RoutingWarning = RoutingConflict(input, output);
-        CaptureBlocked = RoutingWarning is not null;
+        CaptureBlocked = RoutingConflict(input, output) is not null;
         if (CaptureBlocked)
             Log?.Invoke($"[路由警告] {RoutingWarning}。已阻止把该采集源发给手机，请改选采集设备（例如扬声器环回）。");
         int rateCode = _engine.RateCode;
@@ -359,7 +358,7 @@ public sealed class AudioService : IDisposable
         try { _playout?.Dispose(); } catch { }
         _playout = null;
         _resampler = null;
-        CaptureBlocked = false; RoutingWarning = null;
+        CaptureBlocked = false;
     }
 
     public void Stop() { lock (_lifecycle) { StopInternal(); Status = Loc.Tr("已停止"); } }

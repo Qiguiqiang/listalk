@@ -74,6 +74,9 @@ jobs:
           $env:PYTHONUTF8 = "1"
           python release/stage_version.py "$env:NEXT" "$env:CODE"
           if ($LASTEXITCODE -ne 0) { throw "Source version check failed" }
+          # The camera DLLs become part of the exe, so they are built (and self-tested) first.
+          powershell -NoProfile -ExecutionPolicy Bypass -File windows-native/DirectShowCamera/build.ps1
+          if ($LASTEXITCODE -ne 0) { throw "Camera DLL build failed" }
           dotnet publish windows-native/AirBridge/AirBridge.csproj -c Release -r win-x64 -o candidate
           if ($LASTEXITCODE -ne 0) { throw "Build failed" }
           $v = (Get-Item candidate/AirBridge.exe).VersionInfo.ProductVersion

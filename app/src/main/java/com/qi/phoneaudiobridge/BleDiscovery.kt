@@ -28,8 +28,9 @@ class BleDiscovery(
     private val context: Context,
     private val onSighting: (deviceIdHint: String?, address: String, rssi: Int) -> Unit
 ) {
-    @Volatile var statusText: String = context.getString(R.string.ble_status_not_started)
-        private set
+    // A resource, not a finished string: the text follows a language switch.
+    @Volatile private var status: Pair<Int, Int?> = R.string.ble_status_not_started to null
+    val statusText: String get() = status.let { (id, arg) -> AppLocale.text(context, id, arg) }
     @Volatile var scanning: Boolean = false
         private set
 
@@ -50,11 +51,11 @@ class BleDiscovery(
         if (scanning) return
         val bm = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         val adapter = bm?.adapter
-        if (adapter == null) { statusText = context.getString(R.string.ble_unsupported); return }
-        if (!adapter.isEnabled) { statusText = context.getString(R.string.ble_off); return }
-        if (!hasPermission()) { statusText = context.getString(R.string.ble_need_permission); return }
+        if (adapter == null) { status = R.string.ble_unsupported to null; return }
+        if (!adapter.isEnabled) { status = R.string.ble_off to null; return }
+        if (!hasPermission()) { status = R.string.ble_need_permission to null; return }
         val scanner = adapter.bluetoothLeScanner
-        if (scanner == null) { statusText = context.getString(R.string.ble_scanner_unavailable); return }
+        if (scanner == null) { status = R.string.ble_scanner_unavailable to null; return }
         val filter = ScanFilter.Builder()
             .setServiceUuid(ParcelUuid.fromString(Protocol.BLE_SERVICE_UUID))
             .build()
@@ -69,7 +70,7 @@ class BleDiscovery(
                 for (r in results) handle(r)
             }
             override fun onScanFailed(errorCode: Int) {
-                statusText = context.getString(R.string.ble_scan_failed, errorCode)
+                status = R.string.ble_scan_failed to errorCode
                 scanning = false
                 Log.w("BleDiscovery", "scan failed: $errorCode")
             }
@@ -78,9 +79,9 @@ class BleDiscovery(
         try {
             scanner.startScan(listOf(filter), settings, cb)
             scanning = true
-            statusText = context.getString(R.string.ble_on)
+            status = R.string.ble_on to null
         } catch (e: Exception) {
-            statusText = context.getString(R.string.ble_start_failed)
+            status = R.string.ble_start_failed to null
             Log.w("BleDiscovery", "startScan failed: ${e.message}")
         }
     }
@@ -109,6 +110,6 @@ class BleDiscovery(
         } catch (_: Exception) {}
         scanning = false
         callback = null
-        statusText = context.getString(R.string.ble_stopped)
+        status = R.string.ble_stopped to null
     }
 }

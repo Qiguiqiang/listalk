@@ -57,11 +57,11 @@
     </Border>
 
     <!-- ===== body ===== -->
-    <Grid Grid.Row="1" ColumnDefinitions="232,*">
+    <Grid Grid.Row="1" ColumnDefinitions="232,*" RowDefinitions="Auto,*">
 
       <!-- ===== sidebar ===== -->
-      <Border Background="{StaticResource SidebarBg}" BorderBrush="{StaticResource Stroke}" BorderThickness="0,0,1,0">
-        <DockPanel Margin="12,18,12,14">
+      <Border Grid.RowSpan="2" Background="{StaticResource SidebarBg}" BorderBrush="{StaticResource Stroke}" BorderThickness="0,0,1,0">
+        <DockPanel Margin="12,18,12,14" LastChildFill="False">
           <StackPanel DockPanel.Dock="Top">
             <Grid ColumnDefinitions="Auto,*" Margin="8,2,8,0">
               <Border Width="38" Height="38" CornerRadius="10" Background="{StaticResource LogoTileGradient}"
@@ -75,8 +75,8 @@
                 </StackPanel>
               </Border>
               <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
-                <TextBlock Text="听说" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text1}"/>
-                <TextBlock Text="LISTALK" FontSize="10.5" Foreground="{StaticResource Text3}" Margin="0,2,0,0"/>
+                <TextBlock Text="听说 LisTalk" FontSize="15" FontWeight="Bold" Foreground="{StaticResource Text1}"/>
+                <TextBlock Text="麦克风 · 扬声器 · 摄像头" FontSize="10.5" Foreground="{StaticResource Text3}" Margin="0,2,0,0"/>
               </StackPanel>
             </Grid>
             <Border Height="1" Background="{StaticResource Stroke}" Margin="8,16,8,14"/>
@@ -86,6 +86,13 @@
                   <Border Name="navDeviceBar" Width="3" CornerRadius="1.5" Background="{StaticResource Accent}" Margin="-10,1,7,1"/>
                   <Path Grid.Column="1" Classes="icon" Data="{StaticResource IconPhone}" Stroke="{Binding $parent[Button].Foreground}" Width="17" Height="17" VerticalAlignment="Center"/>
                   <TextBlock Grid.Column="2" Text="设备" Margin="11,0,0,0" VerticalAlignment="Center"/>
+                </Grid>
+              </Button>
+              <Button Name="navPair" Classes="nav">
+                <Grid ColumnDefinitions="3,Auto,*,Auto">
+                  <Border Name="navPairBar" Width="3" CornerRadius="1.5" Background="{StaticResource Accent}" Margin="-10,1,7,1" IsVisible="False"/>
+                  <Path Grid.Column="1" Classes="icon" Data="{StaticResource IconAdd}" Stroke="{Binding $parent[Button].Foreground}" Width="17" Height="17" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="2" Text="添加手机" Margin="11,0,0,0" VerticalAlignment="Center"/>
                 </Grid>
               </Button>
               <Button Name="navSettings" Classes="nav">
@@ -118,11 +125,12 @@
             <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Stroke}" BorderThickness="1"
                     CornerRadius="11" Padding="12,10" Margin="2,0,2,12">
               <StackPanel>
-                <StackPanel Orientation="Horizontal" Spacing="7">
+                <Grid ColumnDefinitions="Auto,*">
                   <local:PulseDot Name="sidePulse" Width="16" Height="16" VerticalAlignment="Center"/>
-                  <TextBlock Name="sideConnTitle" Text="未连接" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Text1}" VerticalAlignment="Center"/>
-                </StackPanel>
-                <TextBlock Name="sideConnSub" Text="等待手机连接" Classes="mono" FontSize="11.5" Foreground="{StaticResource Text2}" Margin="0,4,0,0"/>
+                  <TextBlock Name="sideConnTitle" Grid.Column="1" Text="未连接" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Text1}"
+                             TextTrimming="CharacterEllipsis" Margin="7,0,0,0" VerticalAlignment="Center"/>
+                </Grid>
+                <TextBlock Name="sideConnSub" Text="等待手机连接" FontSize="11.5" Foreground="{StaticResource Text2}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/>
               </StackPanel>
             </Border>
             <Grid Margin="6,0,0,0">
@@ -136,12 +144,30 @@
         </DockPanel>
       </Border>
 
+      <!-- ===== what needs an answer or a look, whatever page is open ===== -->
+      <StackPanel Grid.Column="1">
+        <Border Name="bannerAsk" Background="{StaticResource AccentDim}" BorderBrush="{StaticResource Stroke}" BorderThickness="0,0,0,1" Padding="22,10" IsVisible="False">
+          <Grid ColumnDefinitions="*,Auto,Auto">
+            <TextBlock Name="tvAsk" Text="" FontSize="13" FontWeight="Bold" Foreground="{StaticResource Text1}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+            <Button Name="btnAskYes" Grid.Column="1" Classes="btn sm pri" Margin="14,0,0,0"/>
+            <Button Name="btnAskNo" Grid.Column="2" Classes="btn sm" Margin="8,0,0,0"/>
+          </Grid>
+        </Border>
+        <Border Name="verifyBar" Background="{StaticResource AccentDim}" BorderBrush="{StaticResource Stroke}" BorderThickness="0,0,0,1" Padding="22,10" IsVisible="False">
+          <Grid ColumnDefinitions="Auto,*,Auto">
+            <TextBlock Name="tvVerifyCode" Text="" Classes="mono" FontSize="24" FontWeight="Bold" Foreground="{StaticResource AccentText}" Margin="0,0,16,0" VerticalAlignment="Center"/>
+            <TextBlock Name="tvVerify" Grid.Column="1" Text="" FontSize="13" Foreground="{StaticResource Text1}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+            <Button Name="btnVerifyOk" Grid.Column="2" Classes="btn sm" Content="知道了" Margin="14,0,0,0"/>
+          </Grid>
+        </Border>
+      </StackPanel>
+
       <!-- ===== main area: pages ===== -->
-      <Panel Grid.Column="1">
+      <Panel Grid.Column="1" Grid.Row="1">
 
         <!-- ========== PAGE: DEVICE ========== -->
         <Grid Name="pageDevice" RowDefinitions="46,Auto,*">
-          <Border Background="#73151B24" BorderBrush="{StaticResource Stroke}" BorderThickness="0,0,0,1">
+          <Border Background="{StaticResource HeaderBg}" BorderBrush="{StaticResource Stroke}" BorderThickness="0,0,0,1">
             <Grid Margin="22,0">
               <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                 <StackPanel Orientation="Horizontal" Spacing="8">
@@ -149,29 +175,29 @@
                   <TextBlock Name="devStatusWord" Text="未连接" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Text1}" VerticalAlignment="Center"/>
                 </StackPanel>
                 <Border Width="1" Height="18" Background="{StaticResource Stroke}"/>
-                <TextBlock Name="devStatusInfo1" Text="" Classes="mono" FontSize="12" Foreground="{StaticResource Text2}" VerticalAlignment="Center"/>
+                <TextBlock Name="devStatusInfo1" Text="" FontSize="12" Foreground="{StaticResource Text2}" VerticalAlignment="Center"/>
                 <Border Width="1" Height="18" Background="{StaticResource Stroke}"/>
-                <TextBlock Name="devStatusInfo2" Text="断线会自动重连" Classes="mono" FontSize="12" Foreground="{StaticResource Text2}" VerticalAlignment="Center"/>
+                <TextBlock Name="devStatusInfo2" Text="断线会自动重连" FontSize="12" Foreground="{StaticResource Text2}" VerticalAlignment="Center"/>
               </StackPanel>
               <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" VerticalAlignment="Center">
                 <Border Classes="chip">
-                  <TextBlock Classes="mono" FontSize="11.5" Foreground="{StaticResource Text2}"><Run Text="UDP · "/><Run Text="10 ms" FontWeight="Bold" Foreground="{StaticResource Text1}"/><Run Text=" 帧"/></TextBlock>
+                  <TextBlock FontSize="11.5" Foreground="{StaticResource Text2}"><Run Text="UDP · "/><Run Text="10 ms" FontWeight="Bold" Foreground="{StaticResource Text1}"/><Run Text=" 帧"/></TextBlock>
                 </Border>
                 <Border Classes="chip">
-                  <TextBlock Classes="mono" FontSize="11.5" Foreground="{StaticResource Text2}"><Run Text="端口 "/><Run Name="tbPortRun" Text="47731" FontWeight="Bold" Foreground="{StaticResource Text1}"/></TextBlock>
+                  <TextBlock FontSize="11.5" Foreground="{StaticResource Text2}"><Run Text="端口 "/><Run Name="tbPortRun" Text="47731" FontWeight="Bold" Foreground="{StaticResource Text1}"/></TextBlock>
                 </Border>
               </StackPanel>
             </Grid>
           </Border>
 
           <StackPanel Grid.Row="1" Margin="22,10,22,0" Spacing="8">
-            <Border Name="bannerInfo" Background="{StaticResource AccentDim}" CornerRadius="9" Padding="12,8" IsVisible="False">
-              <TextBlock Name="tvBanner" Text="" FontSize="13" Foreground="{StaticResource Accent}"/>
+            <Border Name="bannerInfo" Background="{StaticResource AccentDim}" CornerRadius="9" Padding="12,8" IsVisible="False" Cursor="Hand">
+              <TextBlock Name="tvBanner" Text="" FontSize="13" Foreground="{StaticResource AccentText}" TextWrapping="Wrap"/>
             </Border>
             <Border Name="bannerLoop" Background="{StaticResource ErrorDim}" CornerRadius="9" Padding="12,8" IsVisible="False">
               <TextBlock Name="tvLoopWarn" Text="" FontSize="13" Foreground="{StaticResource Warn}" TextWrapping="Wrap"/>
             </Border>
-            <Border Name="bannerVersion" Background="#1FFFB224" CornerRadius="9" Padding="12,8" IsVisible="False">
+            <Border Name="bannerVersion" Background="{StaticResource WarnDim}" CornerRadius="9" Padding="12,8" IsVisible="False">
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Name="tvVersionWarn" Text="" FontSize="13" FontWeight="Bold" Foreground="{StaticResource Warn}" TextWrapping="Wrap" VerticalAlignment="Center"/>
                 <Button Name="btnVersionUpdate" Grid.Column="1" Classes="btn sm" Content="打开更新检查" Margin="10,0,0,0"/>
@@ -198,34 +224,31 @@
                     <Path Classes="icon" Data="{StaticResource IconPhone}" Stroke="{StaticResource Text2}" Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                   </Border>
                   <StackPanel Grid.Column="1" Margin="20,0,0,0">
-                    <TextBlock Name="heroEyebrow" Text="● LIVE · 已连接手机" Classes="eyebrow" Foreground="{StaticResource Accent}"/>
+                    <TextBlock Name="heroEyebrow" Text="● 已连接手机" Classes="eyebrow" Foreground="{StaticResource AccentText}"/>
                     <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
-                      <TextBlock Name="heroName" Text="" Classes="h19"/>
+                      <TextBlock Name="heroName" Text="" Classes="h19" MaxWidth="380" TextTrimming="CharacterEllipsis"/>
                       <Border Name="latBadge" CornerRadius="999" Padding="12,4" Margin="12,0,0,0" VerticalAlignment="Center"
-                              Background="{StaticResource AccentDim}" BorderBrush="#592CE8A5" BorderThickness="1">
+                              Background="{StaticResource AccentDim}" BorderBrush="{StaticResource AccentBorder}" BorderThickness="1">
                         <StackPanel Orientation="Horizontal">
-                          <TextBlock Name="latNum" Text="--" Classes="mono" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Accent}"/>
-                          <TextBlock Name="latWord" Text=" ms" FontSize="11" Foreground="{StaticResource Accent}" VerticalAlignment="Bottom" Margin="4,0,0,1"/>
+                          <TextBlock Name="latNum" Text="--" Classes="mono" FontSize="16" FontWeight="Bold" Foreground="{StaticResource AccentText}"/>
+                          <TextBlock Name="latWord" Text=" ms" FontSize="11" Foreground="{StaticResource AccentText}" VerticalAlignment="Bottom" Margin="4,0,0,1"/>
                         </StackPanel>
                       </Border>
                     </StackPanel>
-                    <TextBlock Name="heroSub" Text="" Classes="mono" FontSize="12.5" Foreground="{StaticResource Text2}" Margin="0,5,0,0"/>
+                    <TextBlock Name="heroSub" Text="" FontSize="12.5" Foreground="{StaticResource Text2}" Margin="0,5,0,0"/>
                     <WrapPanel Margin="0,13,0,0">
                       <Border Classes="chip" Margin="0,0,8,0">
-                        <TextBlock Classes="mono" FontSize="11.5" Foreground="{StaticResource Text2}"><Run Text="采样率 "/><Run Name="tbChipRate" Text="48 kHz" FontWeight="Bold" Foreground="{StaticResource Text1}"/></TextBlock>
+                        <TextBlock FontSize="11.5" Foreground="{StaticResource Text2}"><Run Text="采样率 "/><Run Name="tbChipRate" Text="48 kHz" FontWeight="Bold" Foreground="{StaticResource Text1}"/></TextBlock>
                       </Border>
                       <Border Classes="chip" Margin="0,0,8,0">
-                        <TextBlock Classes="mono" FontSize="11.5" Foreground="{StaticResource Text2}"><Run Text="回声消除 "/><Run Text="手机端" FontWeight="Bold" Foreground="{StaticResource Text1}"/></TextBlock>
+                        <TextBlock FontSize="11.5" Foreground="{StaticResource Text2}"><Run Text="回声消除 "/><Run Text="手机端" FontWeight="Bold" Foreground="{StaticResource Text1}"/></TextBlock>
                       </Border>
                       <Border Name="chipMismatch" Classes="chip" IsVisible="False">
-                        <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource Warn}" Text="版本不一致 · 请先更新手机端"/>
+                        <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource Warn}" Text="两端版本不一致"/>
                       </Border>
                     </WrapPanel>
                   </StackPanel>
-                  <StackPanel Grid.Column="2" VerticalAlignment="Top" Spacing="8">
-                    <Button Name="btnPhoneCamera" Classes="btn" Content="手机摄像头"/>
-                    <Button Name="btnDisconnect" Classes="btn disc" Content="断开连接"/>
-                  </StackPanel>
+                  <Button Name="btnDisconnect" Grid.Column="2" Classes="btn disc" Content="断开连接" VerticalAlignment="Top"/>
                 </Grid>
               </Border>
               <!-- hero: empty state -->
@@ -236,22 +259,50 @@
                   </Border>
                   <StackPanel Grid.Column="1" Margin="20,0,0,0">
                     <TextBlock Name="heroEmptyTitle" Text="等待手机连接" Classes="h19"/>
-                    <TextBlock Name="heroEmptyDesc" Text="在手机上打开听说即可自动找到这台电脑" Classes="desc" FontSize="12.5" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                    <TextBlock Name="heroEmptyDesc" Text="在手机上打开 LisTalk 即可自动找到这台电脑" Classes="desc" FontSize="12.5" TextWrapping="Wrap" Margin="0,5,0,0"/>
                   </StackPanel>
                   <StackPanel Grid.Column="2" Spacing="8">
-                    <Button Name="btnGotoDiscover" Classes="btn pri" Content="查看附近设备"/>
+                    <Button Name="btnReconnect" Classes="btn pri" HorizontalAlignment="Stretch" IsVisible="False"/>
+                    <Button Name="btnGotoDiscover" Classes="btn pri" HorizontalAlignment="Stretch" Content="添加手机"/>
                     <Button Name="btnStartService" Classes="btn" Content="启动服务" IsVisible="False"/>
                   </StackPanel>
                 </Grid>
               </Border>
 
-              <!-- channels -->
-              <Grid Margin="2,22,2,12">
-                <StackPanel Orientation="Horizontal" Spacing="10">
-                  <TextBlock Text="音频通道" FontSize="14" FontWeight="Bold" Foreground="{StaticResource Text1}"/>
+              <!-- camera: one row while off; the picture and how to pick it in other apps while on -->
+              <Border Name="cardCam" Classes="card" Padding="18,16" Margin="0,14,0,0">
+                <StackPanel>
+                  <Grid ColumnDefinitions="Auto,*,Auto">
+                    <Border Width="34" Height="34" CornerRadius="9" Background="{StaticResource AccentDim}" VerticalAlignment="Center">
+                      <Path Classes="icon" Data="{StaticResource IconCamera}" Stroke="{StaticResource AccentText}" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <StackPanel Grid.Column="1" Margin="10,0,14,0" VerticalAlignment="Center">
+                      <TextBlock Text="手机摄像头 → 电脑" Classes="cardt"/>
+                      <TextBlock Name="camStatus" Text="" Classes="desc115" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                    </StackPanel>
+                    <Button Name="btnCam" Grid.Column="2" Classes="btn sm" VerticalAlignment="Center"/>
+                  </Grid>
+                  <Grid Name="camBody" ColumnDefinitions="Auto,*" Margin="0,14,0,0" IsVisible="False">
+                    <Border Width="304" Height="171" CornerRadius="9" ClipToBounds="True" Background="{StaticResource SurfaceIn}">
+                      <Panel>
+                        <local:Spinner Name="camSpinner" Width="34" Height="34" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <local:CameraView Name="camView"/>
+                      </Panel>
+                    </Border>
+                    <StackPanel Grid.Column="1" Margin="18,0,0,0" VerticalAlignment="Center">
+                      <TextBlock Text="在会议、直播软件里使用" Classes="t135"/>
+                      <TextBlock Name="camHowTo" Text="" Classes="desc" FontSize="12.5" LineHeight="19" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                      <Button Name="btnCamWindow" Classes="btn sm" Content="单独窗口显示" Margin="0,12,0,0"/>
+                    </StackPanel>
+                  </Grid>
                 </StackPanel>
-                <TextBlock Text="两条通道可独立开关" FontSize="11.5" Foreground="{StaticResource Text3}" HorizontalAlignment="Right"/>
-                <Border Height="1" Background="{StaticResource Stroke}" Margin="86,0,150,0" VerticalAlignment="Center"/>
+              </Border>
+
+              <!-- channels -->
+              <Grid Margin="2,22,2,12" ColumnDefinitions="Auto,*,Auto">
+                <TextBlock Text="音频通道" FontSize="14" FontWeight="Bold" Foreground="{StaticResource Text1}"/>
+                <Border Grid.Column="1" Height="1" Background="{StaticResource Stroke}" Margin="14,0" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="2" Text="两条通道可独立开关" FontSize="11.5" Foreground="{StaticResource Text3}" VerticalAlignment="Center"/>
               </Grid>
               <Grid Name="chanGrid" ColumnDefinitions="*,*">
                 <!-- mic channel -->
@@ -259,7 +310,7 @@
                   <StackPanel>
                     <Grid ColumnDefinitions="Auto,*,Auto">
                       <Border Width="34" Height="34" CornerRadius="9" Background="{StaticResource AccentDim}">
-                        <Path Classes="icon" Data="{StaticResource IconMic}" Stroke="{StaticResource Accent}" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Path Classes="icon" Data="{StaticResource IconMic}" Stroke="{StaticResource AccentText}" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                       </Border>
                       <StackPanel Grid.Column="1" Margin="10,0,0,0">
                         <TextBlock Text="麦克风 → 电脑" Classes="cardt"/>
@@ -268,17 +319,17 @@
                       <local:SwitchControl Name="swMic" Grid.Column="2" Width="42" Height="24" VerticalAlignment="Center"/>
                     </Grid>
                     <Grid Margin="0,14,0,0">
-                      <TextBlock Text="MIC LEVEL" Classes="eyebrow"/>
+                      <TextBlock Text="麦克风音量" Classes="eyebrow"/>
                       <TextBlock Name="dbMic" Text="— dB" Classes="mono" FontSize="11.5" Foreground="{StaticResource Text2}" HorizontalAlignment="Right"/>
                     </Grid>
                     <local:SegmentMeter Name="meterMic" Height="16" Margin="0,6,0,0" ChannelBrush="{StaticResource Accent}"/>
-                    <TextBlock Text="输出到电脑的设备（软件在这里选手机麦克风）" FontSize="11" Foreground="{StaticResource Text3}" Margin="0,14,0,5"/>
+                    <TextBlock Text="手机的声音送到哪个设备" FontSize="11" Foreground="{StaticResource Text3}" Margin="0,14,0,5"/>
                     <Button Name="pickOutBtn" Background="{StaticResource SurfaceIn}" BorderBrush="{StaticResource Stroke}" BorderThickness="1"
-                            CornerRadius="9" Padding="11,8" HorizontalContentAlignment="Stretch">
+                            CornerRadius="9" Padding="11,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                       <Grid ColumnDefinitions="*,Auto,Auto">
                         <TextBlock Name="pickOutName" Text="—" FontSize="12.5" Foreground="{StaticResource Text1}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                         <Border Name="pickOutTag" Grid.Column="1" CornerRadius="999" Padding="8,2" Background="{StaticResource AccentDim}" Margin="8,0,0,0">
-                          <TextBlock Name="pickOutTagText" Text="听说设备" FontSize="10.5" Foreground="{StaticResource Accent}"/>
+                          <TextBlock Name="pickOutTagText" Text="LisTalk 设备" FontSize="10.5" Foreground="{StaticResource AccentText}"/>
                         </Border>
                         <Path Grid.Column="2" Data="{StaticResource IconChevron}" Stroke="{StaticResource Text2}" StrokeThickness="1.5" Width="12" Height="12" Stretch="Uniform" Margin="6,0,0,0" VerticalAlignment="Center"/>
                       </Grid>
@@ -296,7 +347,7 @@
                   <StackPanel>
                     <Grid ColumnDefinitions="Auto,*,Auto">
                       <Border Width="34" Height="34" CornerRadius="9" Background="{StaticResource SkyDim}">
-                        <Path Classes="icon" Data="{StaticResource IconSpeaker}" Stroke="{StaticResource Sky}" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Path Classes="icon" Data="{StaticResource IconSpeaker}" Stroke="{StaticResource SkyText}" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                       </Border>
                       <StackPanel Grid.Column="1" Margin="10,0,0,0">
                         <TextBlock Text="电脑 → 扬声器" Classes="cardt"/>
@@ -305,17 +356,17 @@
                       <local:SwitchControl Name="swSpk" Grid.Column="2" Width="42" Height="24" Variant="Sky" VerticalAlignment="Center"/>
                     </Grid>
                     <Grid Margin="0,14,0,0">
-                      <TextBlock Text="SPEAKER LEVEL" Classes="eyebrow"/>
+                      <TextBlock Text="电脑声音音量" Classes="eyebrow"/>
                       <TextBlock Name="dbSpk" Text="— dB" Classes="mono" FontSize="11.5" Foreground="{StaticResource Text2}" HorizontalAlignment="Right"/>
                     </Grid>
                     <local:SegmentMeter Name="meterSpk" Height="16" Margin="0,6,0,0" ChannelBrush="{StaticResource Sky}"/>
-                    <TextBlock Text="采集电脑上的哪个声音送到手机" FontSize="11" Foreground="{StaticResource Text3}" Margin="0,14,0,5"/>
+                    <TextBlock Text="把电脑上哪里的声音送到手机" FontSize="11" Foreground="{StaticResource Text3}" Margin="0,14,0,5"/>
                     <Button Name="pickInBtn" Background="{StaticResource SurfaceIn}" BorderBrush="{StaticResource Stroke}" BorderThickness="1"
-                            CornerRadius="9" Padding="11,8" HorizontalContentAlignment="Stretch">
+                            CornerRadius="9" Padding="11,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                       <Grid ColumnDefinitions="*,Auto,Auto">
                         <TextBlock Name="pickInName" Text="—" FontSize="12.5" Foreground="{StaticResource Text1}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                         <Border Name="pickInTag" Grid.Column="1" CornerRadius="999" Padding="8,2" Background="{StaticResource SkyDim}" Margin="8,0,0,0">
-                          <TextBlock Name="pickInTagText" Text="听说设备" FontSize="10.5" Foreground="{StaticResource Sky}"/>
+                          <TextBlock Name="pickInTagText" Text="LisTalk 设备" FontSize="10.5" Foreground="{StaticResource SkyText}"/>
                         </Border>
                         <Path Grid.Column="2" Data="{StaticResource IconChevron}" Stroke="{StaticResource Text2}" StrokeThickness="1.5" Width="12" Height="12" Stretch="Uniform" Margin="6,0,0,0" VerticalAlignment="Center"/>
                       </Grid>
@@ -328,7 +379,16 @@
                     <TextBlock Name="tvInBadge" Text="" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap"/>
                     <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,13,0,0">
                       <TextBlock Text="手机音量" FontSize="11" Foreground="{StaticResource Text3}" VerticalAlignment="Center"/>
-                      <Slider Name="volSlider" Grid.Column="1" Classes="volslider" Minimum="0" Maximum="100" Margin="10,0" VerticalAlignment="Center"/>
+                      <Slider Name="volSlider" Grid.Column="1" Minimum="0" Maximum="100" Margin="10,0" VerticalAlignment="Center">
+                        <Slider.Resources>
+                          <StaticResource x:Key="SliderTrackValueFill" ResourceKey="Sky"/>
+                          <StaticResource x:Key="SliderTrackValueFillPointerOver" ResourceKey="Sky"/>
+                          <StaticResource x:Key="SliderTrackValueFillPressed" ResourceKey="Sky"/>
+                          <StaticResource x:Key="SliderThumbBackground" ResourceKey="Sky"/>
+                          <StaticResource x:Key="SliderThumbBackgroundPointerOver" ResourceKey="Sky"/>
+                          <StaticResource x:Key="SliderThumbBackgroundPressed" ResourceKey="Sky"/>
+                        </Slider.Resources>
+                      </Slider>
                       <TextBlock Name="volVal" Grid.Column="2" Text="70%" Classes="mono" FontSize="11.5" Foreground="{StaticResource Text2}" Width="34" TextAlignment="Right" VerticalAlignment="Center"/>
                     </Grid>
                   </StackPanel>
@@ -391,7 +451,7 @@
                     <StackPanel>
                       <Grid>
                         <TextBlock Text="延迟 · 近 60 秒" FontSize="11" Foreground="{StaticResource Text3}"/>
-                        <TextBlock Name="sparkNow" Text="当前 -- ms" Classes="mono" FontSize="11" Foreground="{StaticResource Text3}" HorizontalAlignment="Right"/>
+                        <TextBlock Name="sparkNow" Text="当前 -- ms" FontSize="11" Foreground="{StaticResource Text3}" HorizontalAlignment="Right"/>
                       </Grid>
                       <local:Sparkline Name="spark" Height="44" Margin="0,4,0,0"/>
                     </StackPanel>
@@ -399,7 +459,7 @@
 
                 </StackPanel>
               </Expander>
-              <TextBlock Text="关闭窗口将最小化到系统托盘，推流不会中断 · 在手机上也能断开这台电脑"
+              <TextBlock Name="tvTrayHint" Text="关闭窗口将最小化到系统托盘，传输不会中断 · 在手机上也能断开这台电脑"
                          FontSize="11.5" Foreground="{StaticResource Text3}" TextAlignment="Center" Margin="0,14,0,0"/>
             </StackPanel>
           </ScrollViewer>
@@ -407,15 +467,15 @@
 
         <!-- ========== PAGE: DISCOVER ========== -->
         <Grid Name="pageDiscover" RowDefinitions="46,*" IsVisible="False">
-          <Border Background="#73151B24" BorderBrush="{StaticResource Stroke}" BorderThickness="0,0,0,1">
+          <Border Background="{StaticResource HeaderBg}" BorderBrush="{StaticResource Stroke}" BorderThickness="0,0,0,1">
             <Grid Margin="22,0">
               <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                   <Ellipse Width="8" Height="8" Fill="{StaticResource Text3}" VerticalAlignment="Center"/>
-                  <TextBlock Text="设备发现" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Text2}" VerticalAlignment="Center"/>
+                  <TextBlock Text="添加手机" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Text2}" VerticalAlignment="Center"/>
                 </StackPanel>
                 <Border Width="1" Height="18" Background="{StaticResource Stroke}"/>
-                <TextBlock Text="同一局域网内自动发现，无需输 IP" Classes="mono" FontSize="12" Foreground="{StaticResource Text2}" VerticalAlignment="Center"/>
+                <TextBlock Text="手机和电脑连同一个 Wi-Fi，自动找到，不用输 IP" FontSize="12" Foreground="{StaticResource Text2}" VerticalAlignment="Center"/>
               </StackPanel>
               <Button Name="btnRescan" Classes="btn sm ghost" Content="重新扫描" HorizontalAlignment="Right" VerticalAlignment="Center"/>
             </Grid>
@@ -429,44 +489,40 @@
                   <local:Spinner Width="34" Height="34" VerticalAlignment="Center"/>
                   <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
                     <TextBlock Text="正在扫描附近的手机…" Classes="t135"/>
-                    <TextBlock Name="tbScanInfo" Text="通过局域网广播、mDNS 与蓝牙近感三路并行查找" Classes="desc115" Margin="0,2,0,0"/>
+                    <TextBlock Name="tbScanInfo" Text="在手机上打开 LisTalk，它就会出现在下面" Classes="desc115" Margin="0,2,0,0"/>
                   </StackPanel>
                   <Border Grid.Column="2" Classes="chip" VerticalAlignment="Center">
-                    <TextBlock Name="tbLocalChip" Text="本机" Classes="mono" FontSize="11.5" Foreground="{StaticResource Text2}"/>
+                    <TextBlock Name="tbLocalChip" Text="本机" FontSize="11.5" Foreground="{StaticResource Text2}"/>
                   </Border>
                 </Grid>
               </Grid>
 
-              <Border Name="verifyBar" Background="{StaticResource AccentDim}" CornerRadius="9" Padding="12,8" Margin="0,12,0,0" IsVisible="False">
-                <TextBlock Name="tvVerify" Text="" FontSize="13" Foreground="{StaticResource Accent}" TextWrapping="Wrap"/>
-              </Border>
-
               <Grid Margin="2,18,2,12">
                 <TextBlock Text="已配对设备" FontSize="14" FontWeight="Bold" Foreground="{StaticResource Text1}"/>
-                <TextBlock Text="配对过一次，之后自动识别" FontSize="11.5" Foreground="{StaticResource Text3}" HorizontalAlignment="Right"/>
+                <TextBlock Text="配对过一次，之后自动识别 · 是否自动连接，在「设置」里改" FontSize="11.5" Foreground="{StaticResource Text3}" HorizontalAlignment="Right"/>
               </Grid>
               <StackPanel Name="pairedList" Spacing="10"/>
-              <TextBlock Name="pairedEmpty" Text="（暂无已配对手机）" Classes="desc" IsVisible="False"/>
+              <TextBlock Name="pairedEmpty" Text="还没有配对过的手机" Classes="desc" IsVisible="False"/>
 
               <Grid Margin="2,22,2,12">
                 <TextBlock Text="附近的新设备" FontSize="14" FontWeight="Bold" Foreground="{StaticResource Text1}"/>
               </Grid>
               <StackPanel Name="nearbyList" Spacing="10"/>
-              <TextBlock Name="nearbyEmpty" Text="暂无新设备 · 让手机打开听说并连上同一 WiFi" Classes="desc" IsVisible="False"/>
+              <TextBlock Name="nearbyEmpty" Text="还没有发现新手机" Classes="desc" IsVisible="False"/>
 
               <Border Classes="card" Padding="16" Margin="0,16,0,0">
                 <Grid ColumnDefinitions="Auto,*">
                   <Image Name="imgQr" Width="140" Height="140"/>
                   <StackPanel Grid.Column="1" Margin="16,0,0,0">
-                    <TextBlock Text="其他配对方式（次选）" Classes="cardt"/>
-                    <TextBlock Text="扫码或在手机上输入配对码 —— 附近发现是主路径，这两个是兜底。" Classes="desc" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                    <TextBlock Text="手机没有出现？" Classes="cardt"/>
+                    <TextBlock Text="在手机的 LisTalk 里点「扫码配对」扫这个二维码，或者点「输入配对码」。" Classes="desc" TextWrapping="Wrap" Margin="0,4,0,0"/>
                     <TextBlock Text="配对码" Classes="desc" Margin="0,10,0,0"/>
-                    <TextBlock Name="tvPairCode" Text="------" Classes="mono" FontSize="26" FontWeight="Bold" Foreground="{StaticResource Accent}"/>
+                    <TextBlock Name="tvPairCode" Text="------" Classes="mono" FontSize="26" FontWeight="Bold" Foreground="{StaticResource AccentText}"/>
                     <TextBlock Name="tvPairCountdown" Text="" Classes="desc" Margin="0,2,0,0"/>
                   </StackPanel>
                 </Grid>
               </Border>
-              <TextBlock Text="配对时手机上会弹出确认，核对两端显示的 6 位配对码一致即可 · 扫码与手动输入 IP 在手机端「其他方式」里"
+              <TextBlock Text="配对时两边会显示同一个 6 位验证码，核对一致后在手机上确认"
                          FontSize="11.5" Foreground="{StaticResource Text3}" TextAlignment="Center" Margin="0,14,0,0"/>
             </StackPanel>
           </ScrollViewer>
@@ -474,20 +530,38 @@
 
         <!-- ========== PAGE: SETTINGS ========== -->
         <Grid Name="pageSettings" RowDefinitions="46,*" IsVisible="False">
-          <Border Background="#73151B24" BorderBrush="{StaticResource Stroke}" BorderThickness="0,0,0,1">
+          <Border Background="{StaticResource HeaderBg}" BorderBrush="{StaticResource Stroke}" BorderThickness="0,0,0,1">
             <StackPanel Orientation="Horizontal" Spacing="12" Margin="22,0" VerticalAlignment="Center">
               <TextBlock Text="设置" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Text2}" VerticalAlignment="Center"/>
               <Border Width="1" Height="18" Background="{StaticResource Stroke}"/>
-              <TextBlock Text="修改即时生效，无需重启" Classes="mono" FontSize="12" Foreground="{StaticResource Text2}" VerticalAlignment="Center"/>
+              <TextBlock Text="修改即时生效，无需重启" FontSize="12" Foreground="{StaticResource Text2}" VerticalAlignment="Center"/>
             </StackPanel>
           </Border>
           <ScrollViewer Grid.Row="1">
             <StackPanel Margin="22,20,22,22">
-              <!-- group: language (board item #2) -->
+              <!-- group: appearance and language -->
               <Border Classes="card" Margin="0,0,0,14">
                 <StackPanel>
-                  <TextBlock Text="语言" Classes="grouphead" Margin="18,13,18,4"/>
-                  <Border BorderBrush="#8C26303F" BorderThickness="0" Padding="18,12">
+                  <TextBlock Text="外观与语言" Classes="grouphead" Margin="18,13,18,4"/>
+                  <Border Padding="18,12">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <StackPanel Margin="0,0,14,0">
+                        <TextBlock Text="深色与浅色" Classes="t135"/>
+                        <TextBlock Text="跟随系统时，Windows 切换深浅色，这里也一起变" Classes="desc115" LineHeight="17" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                      </StackPanel>
+                      <local:SegmentedControl Name="segAppearance" Grid.Column="1" VerticalAlignment="Center"/>
+                    </Grid>
+                  </Border>
+                  <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="18,12">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <StackPanel Margin="0,0,14,0">
+                        <TextBlock Text="主题色" Classes="t135"/>
+                        <TextBlock Text="按钮、开关和提示的颜色。跟随系统时用 Windows 的强调色" Classes="desc115" LineHeight="17" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                      </StackPanel>
+                      <local:AccentPicker Name="accentPicker" Grid.Column="1" VerticalAlignment="Center"/>
+                    </Grid>
+                  </Border>
+                  <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="18,12">
                     <Grid ColumnDefinitions="*,Auto">
                       <StackPanel Margin="0,0,14,0">
                         <TextBlock Text="界面语言" Classes="t135"/>
@@ -502,16 +576,16 @@
               <Border Classes="card" Margin="0,0,0,14">
                 <StackPanel>
                   <TextBlock Text="连接与重连" Classes="grouphead" Margin="18,13,18,4"/>
-                  <Border BorderBrush="#8C26303F" BorderThickness="0" Padding="18,12">
+                  <Border BorderBrush="{StaticResource Divider}" BorderThickness="0" Padding="18,12">
                     <Grid ColumnDefinitions="*,Auto">
                       <StackPanel Margin="0,0,14,0">
                         <TextBlock Text="手机回到附近时" Classes="t135"/>
-                        <TextBlock Text="离开超过 10 分钟再回来时的处理方式；短暂掉线（60 秒内）始终自动续连，不受此项影响" Classes="desc115" LineHeight="17" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        <TextBlock Text="短暂掉线（60 秒内）总会自动续连，不受此项影响" Classes="desc115" LineHeight="17" TextWrapping="Wrap" Margin="0,2,0,0"/>
                       </StackPanel>
                       <local:SegmentedControl Name="segReconnect" Grid.Column="1" VerticalAlignment="Center"/>
                     </Grid>
                   </Border>
-                  <Border BorderBrush="#8C26303F" BorderThickness="0,1,0,0" Padding="18,12">
+                  <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="18,12">
                     <Grid ColumnDefinitions="*,Auto">
                       <StackPanel Margin="0,0,14,0">
                         <TextBlock Text="开机自动启动" Classes="t135"/>
@@ -520,16 +594,16 @@
                       <local:SwitchControl Name="swAutoStart" Grid.Column="1" Width="38" Height="22" Small="True" VerticalAlignment="Center"/>
                     </Grid>
                   </Border>
-                  <Border BorderBrush="#8C26303F" BorderThickness="0,1,0,0" Padding="18,12">
+                  <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="18,12">
                     <Grid ColumnDefinitions="*,Auto">
                       <StackPanel Margin="0,0,14,0">
                         <TextBlock Text="关闭窗口时最小化到托盘" Classes="t135"/>
-                        <TextBlock Text="关掉窗口不退出，服务和推流继续；从托盘菜单可彻底退出" Classes="desc115" LineHeight="17" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        <TextBlock Text="关掉窗口不退出，服务和传输继续；从托盘菜单可彻底退出" Classes="desc115" LineHeight="17" TextWrapping="Wrap" Margin="0,2,0,0"/>
                       </StackPanel>
                       <local:SwitchControl Name="swCloseToTray" Grid.Column="1" Width="38" Height="22" Small="True" VerticalAlignment="Center"/>
                     </Grid>
                   </Border>
-                  <Border BorderBrush="#8C26303F" BorderThickness="0,1,0,0" Padding="18,12">
+                  <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="18,12">
                     <Grid ColumnDefinitions="*,Auto">
                       <StackPanel Margin="0,0,14,0">
                         <TextBlock Text="跨网段发现" Classes="t135"/>
@@ -540,22 +614,37 @@
                   </Border>
                 </StackPanel>
               </Border>
+              <!-- group: camera -->
+              <Border Name="groupCam" Classes="card" Margin="0,0,0,14">
+                <StackPanel>
+                  <TextBlock Text="摄像头" Classes="grouphead" Margin="18,13,18,4"/>
+                  <Border BorderBrush="{StaticResource Divider}" BorderThickness="0" Padding="18,12">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <StackPanel Margin="0,0,14,0">
+                        <TextBlock Text="给其他软件当摄像头用" Classes="t135"/>
+                        <TextBlock Text="第一次打开手机摄像头后，会议、直播软件的摄像头列表里会多出「LisTalk Camera」。关掉这一项会把它从列表里移除，画面只在 LisTalk 里显示。Windows 自带的「相机」和以管理员身份运行的软件看不到它" Classes="desc115" LineHeight="17" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                      </StackPanel>
+                      <local:SwitchControl Name="swDesktopCam" Grid.Column="1" Width="38" Height="22" Small="True" VerticalAlignment="Center"/>
+                    </Grid>
+                  </Border>
+                </StackPanel>
+              </Border>
               <!-- group: audio -->
               <Border Classes="card" Margin="0,0,0,14">
                 <StackPanel>
                   <TextBlock Text="音频" Classes="grouphead" Margin="18,13,18,4"/>
-                  <Border BorderBrush="#8C26303F" BorderThickness="0" Padding="18,12">
+                  <Border BorderBrush="{StaticResource Divider}" BorderThickness="0" Padding="18,12">
                     <Grid ColumnDefinitions="*,Auto">
                       <StackPanel Margin="0,0,14,0">
                         <TextBlock Text="回声消除" Classes="t135"/>
                         <TextBlock Text="手机外放电脑声音时，消除被手机麦克风收回去的回声（手机端处理）" Classes="desc115" LineHeight="17" TextWrapping="Wrap" Margin="0,2,0,0"/>
                       </StackPanel>
                       <Border Grid.Column="1" CornerRadius="999" Padding="9,2.5" Background="{StaticResource AccentDim}" VerticalAlignment="Center">
-                        <TextBlock Text="手机端处理 · 已启用" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource Accent}"/>
+                        <TextBlock Text="手机端处理 · 已启用" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource AccentText}"/>
                       </Border>
                     </Grid>
                   </Border>
-                  <Border BorderBrush="#8C26303F" BorderThickness="0,1,0,0" Padding="18,12">
+                  <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="18,12">
                     <Grid ColumnDefinitions="*,Auto">
                       <StackPanel Margin="0,0,14,0">
                         <TextBlock Text="采样率策略" Classes="t135"/>
@@ -564,14 +653,14 @@
                       <local:SegmentedControl Name="segRate" Grid.Column="1" VerticalAlignment="Center"/>
                     </Grid>
                   </Border>
-                  <Border BorderBrush="#8C26303F" BorderThickness="0,1,0,0" Padding="18,12">
+                  <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="18,12">
                     <Grid ColumnDefinitions="*,Auto">
                       <StackPanel Margin="0,0,14,0">
-                        <TextBlock Text="听说虚拟音频设备" Classes="t135"/>
+                        <TextBlock Text="LisTalk 虚拟音频设备" Classes="t135"/>
                         <TextBlock Name="tvVdevDesc" Text="正在检测…" Classes="desc115" LineHeight="17" TextWrapping="Wrap" Margin="0,2,0,0"/>
                       </StackPanel>
                       <Border Name="pillVdev" Grid.Column="1" CornerRadius="999" Padding="9,2.5" Background="{StaticResource AccentDim}" VerticalAlignment="Center">
-                        <TextBlock Name="pillVdevText" Text="检测中" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource Accent}"/>
+                        <TextBlock Name="pillVdevText" Text="检测中" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource AccentText}"/>
                       </Border>
                     </Grid>
                   </Border>
@@ -581,7 +670,7 @@
               <Border Classes="card" Margin="0,0,0,14">
                 <StackPanel>
                   <TextBlock Text="更新" Classes="grouphead" Margin="18,13,18,4"/>
-                  <Border BorderBrush="#8C26303F" BorderThickness="0" Padding="18,12">
+                  <Border BorderBrush="{StaticResource Divider}" BorderThickness="0" Padding="18,12">
                     <Grid ColumnDefinitions="*,Auto">
                       <StackPanel Margin="0,0,14,0">
                         <TextBlock Text="自动检查更新" Classes="t135"/>
@@ -593,7 +682,7 @@
                       </StackPanel>
                     </Grid>
                   </Border>
-                  <Border BorderBrush="#8C26303F" BorderThickness="0,1,0,0" Padding="18,12">
+                  <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="18,12">
                     <Grid ColumnDefinitions="*,Auto">
                       <StackPanel Margin="0,0,14,0">
                         <TextBlock Text="更新状态" Classes="t135"/>
@@ -601,14 +690,14 @@
                       </StackPanel>
                     </Grid>
                   </Border>
-                  <Border BorderBrush="#8C26303F" BorderThickness="0,1,0,0" Padding="18,12">
+                  <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="18,12">
                     <Grid ColumnDefinitions="*,Auto">
                       <StackPanel Margin="0,0,14,0">
                         <TextBlock Text="手机与电脑版本一致性" Classes="t135"/>
-                        <TextBlock Text="两端同版本成套更新；版本不一致时连接会明确提示先更新哪一端，不会静默失败" Classes="desc115" LineHeight="17" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        <TextBlock Text="手机和电脑最好用同一个版本，不一致时会提示先更新哪一端" Classes="desc115" LineHeight="17" TextWrapping="Wrap" Margin="0,2,0,0"/>
                       </StackPanel>
                       <Border Name="pillVersions" Grid.Column="1" CornerRadius="999" Padding="9,2.5" Background="{StaticResource AccentDim}" VerticalAlignment="Center">
-                        <TextBlock Name="pillVersionsText" Text="未连接" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource Accent}"/>
+                        <TextBlock Name="pillVersionsText" Text="未连接" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource AccentText}"/>
                       </Border>
                     </Grid>
                   </Border>
@@ -618,7 +707,7 @@
               <Border Classes="card" Margin="0,0,0,14">
                 <StackPanel>
                   <TextBlock Text="通知" Classes="grouphead" Margin="18,13,18,4"/>
-                  <Border BorderBrush="#8C26303F" BorderThickness="0" Padding="18,12">
+                  <Border BorderBrush="{StaticResource Divider}" BorderThickness="0" Padding="18,12">
                     <Grid ColumnDefinitions="*,Auto">
                       <StackPanel Margin="0,0,14,0">
                         <TextBlock Text="连接状态通知" Classes="t135"/>
@@ -627,11 +716,11 @@
                       <local:SwitchControl Name="swNotifications" Grid.Column="1" Width="38" Height="22" Small="True" VerticalAlignment="Center"/>
                     </Grid>
                   </Border>
-                  <Border BorderBrush="#8C26303F" BorderThickness="0,1,0,0" Padding="18,12">
+                  <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="18,12">
                     <Grid ColumnDefinitions="*,Auto">
                       <StackPanel Margin="0,0,14,0">
-                        <TextBlock Text="回归询问通知" Classes="t135"/>
-                        <TextBlock Text="手机离开后重新出现时，弹通知询问是否连接（跟随上方重连模式）" Classes="desc115" LineHeight="17" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        <TextBlock Text="手机想连接时显示窗口" Classes="t135"/>
+                        <TextBlock Text="「手机回到附近时」选了每次询问、窗口又收在托盘里时，自动显示窗口来询问" Classes="desc115" LineHeight="17" TextWrapping="Wrap" Margin="0,2,0,0"/>
                       </StackPanel>
                       <local:SwitchControl Name="swReturnAsk" Grid.Column="1" Width="38" Height="22" Small="True" VerticalAlignment="Center"/>
                     </Grid>
@@ -642,22 +731,22 @@
               <Border Classes="card" Margin="0,0,0,14">
                 <StackPanel>
                   <TextBlock Text="诊断" Classes="grouphead" Margin="18,13,18,4"/>
-                  <Border BorderBrush="#8C26303F" BorderThickness="0" Padding="18,12">
+                  <Border BorderBrush="{StaticResource Divider}" BorderThickness="0" Padding="18,12">
                     <Grid ColumnDefinitions="*,Auto">
                       <StackPanel Margin="0,0,14,0">
-                        <TextBlock Text="桥接服务" Classes="t135"/>
+                        <TextBlock Text="LisTalk 服务" Classes="t135"/>
                         <TextBlock Name="tvSvcDesc" Text="服务运行中 · 关闭窗口将最小化到托盘（可在设置里关掉）" Classes="desc115" LineHeight="17" TextWrapping="Wrap" Margin="0,2,0,0"/>
                       </StackPanel>
                       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                        <Button Name="btnPause" Classes="btn sm" Content="暂停桥接"/>
+                        <Button Name="btnPause" Classes="btn sm" Content="暂停传输"/>
                         <Button Name="btnToggleService" Classes="btn sm" Content="停止服务"/>
                       </StackPanel>
                     </Grid>
                   </Border>
-                  <Border BorderBrush="#8C26303F" BorderThickness="0,1,0,0" Padding="18,12">
+                  <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="18,12">
                     <Grid ColumnDefinitions="*,Auto">
                       <StackPanel Margin="0,0,14,0">
-                        <TextBlock Text="发现层状态" Classes="t135"/>
+                        <TextBlock Text="查找手机的状态" Classes="t135"/>
                         <TextBlock Name="tvDiscoveryStatus" Text="" Classes="desc115" LineHeight="17" TextWrapping="Wrap" Margin="0,2,0,0"/>
                       </StackPanel>
                       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -666,7 +755,7 @@
                       </StackPanel>
                     </Grid>
                   </Border>
-                  <Border BorderBrush="#8C26303F" BorderThickness="0,1,0,0" Padding="18,12">
+                  <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="18,12">
                     <StackPanel>
                       <Grid ColumnDefinitions="*,Auto">
                         <TextBlock Text="运行日志" Classes="t135" VerticalAlignment="Center"/>
@@ -685,7 +774,7 @@
 
         <!-- ========== PAGE: ABOUT ========== -->
         <Grid Name="pageAbout" RowDefinitions="46,*" IsVisible="False">
-          <Border Background="#73151B24" BorderBrush="{StaticResource Stroke}" BorderThickness="0,0,0,1">
+          <Border Background="{StaticResource HeaderBg}" BorderBrush="{StaticResource Stroke}" BorderThickness="0,0,0,1">
             <StackPanel Orientation="Horizontal" Spacing="12" Margin="22,0" VerticalAlignment="Center">
               <TextBlock Text="关于" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Text2}" VerticalAlignment="Center"/>
             </StackPanel>
@@ -706,23 +795,23 @@
                   </Border>
                   <StackPanel Grid.Column="1" Margin="16,0,0,0">
                     <TextBlock Text="听说 LisTalk" Classes="h19"/>
-                    <TextBlock Text="让影音在电脑、手机和耳机之间自由接力" Classes="desc" FontSize="12.5" Margin="0,5,0,0"/>
-                    <TextBlock Name="tbAboutVer" Text="版本 v2.3.2 · Windows 版" Classes="mono" FontSize="12" Foreground="{StaticResource Text3}" Margin="0,6,0,0"/>
+                    <TextBlock Text="手机和电脑共用麦克风、扬声器和摄像头" Classes="desc" FontSize="12.5" Margin="0,5,0,0"/>
+                    <TextBlock Name="tbAboutVer" Text="版本 v2.3.2 · Windows 版" FontSize="12" Foreground="{StaticResource Text3}" Margin="0,6,0,0"/>
                   </StackPanel>
                 </Grid>
               </Border>
               <Border Classes="card" Margin="0,14,0,0">
                 <StackPanel>
-                  <Border BorderBrush="#8C26303F" BorderThickness="0" Padding="18,12">
+                  <Border BorderBrush="{StaticResource Divider}" BorderThickness="0" Padding="18,12">
                     <Grid ColumnDefinitions="*,Auto">
                       <StackPanel Margin="0,0,14,0">
                         <TextBlock Text="传输协议" Classes="t135"/>
                         <TextBlock Text="局域网 UDP 直连，不经任何服务器，声音数据不出本地网络" Classes="desc115" LineHeight="17" TextWrapping="Wrap" Margin="0,2,0,0"/>
                       </StackPanel>
-                      <TextBlock Name="tbAboutProto" Text="UDP · 47731 · PCM16 · 协议 v2" Classes="mono" FontSize="12" Foreground="{StaticResource Text2}" VerticalAlignment="Center"/>
+                      <TextBlock Name="tbAboutProto" Grid.Column="1" Text="UDP · 47731 · PCM16 · 协议 v2" FontSize="12" Foreground="{StaticResource Text2}" VerticalAlignment="Center"/>
                     </Grid>
                   </Border>
-                  <Border BorderBrush="#8C26303F" BorderThickness="0,1,0,0" Padding="18,12">
+                  <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="18,12">
                     <Grid ColumnDefinitions="*,Auto">
                       <StackPanel Margin="0,0,14,0">
                         <TextBlock Text="虚拟音频设备" Classes="t135"/>
@@ -730,7 +819,7 @@
                       </StackPanel>
                     </Grid>
                   </Border>
-                  <Border BorderBrush="#8C26303F" BorderThickness="0,1,0,0" Padding="18,12">
+                  <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="18,12">
                     <Grid ColumnDefinitions="*,Auto">
                       <StackPanel Margin="0,0,14,0">
                         <TextBlock Text="本机" Classes="t135"/>
@@ -738,13 +827,13 @@
                       </StackPanel>
                     </Grid>
                   </Border>
-                  <Border BorderBrush="#8C26303F" BorderThickness="0,1,0,0" Padding="18,12">
+                  <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="18,12">
                     <Grid ColumnDefinitions="*,Auto">
                       <StackPanel Margin="0,0,14,0">
                         <TextBlock Text="开源许可" Classes="t135"/>
                         <TextBlock Text="Apache License 2.0 · 免费供所有人使用" Classes="desc115" LineHeight="17" TextWrapping="Wrap" Margin="0,2,0,0"/>
                       </StackPanel>
-                      <TextBlock Text="github.com/Qiguiqiang/listalk" Classes="mono" FontSize="12" Foreground="{StaticResource Text2}" VerticalAlignment="Center"/>
+                      <TextBlock Grid.Column="1" Text="github.com/Qiguiqiang/listalk" FontSize="12" Foreground="{StaticResource Text2}" VerticalAlignment="Center"/>
                     </Grid>
                   </Border>
                 </StackPanel>
@@ -756,13 +845,13 @@
     </Grid>
 
     <!-- ===== update modal overlay ===== -->
-    <Border Name="updateScrim" Grid.RowSpan="2" Background="#A804060A" IsVisible="False">
+    <Border Name="updateScrim" Grid.RowSpan="2" Background="{StaticResource Scrim}" IsVisible="False">
       <Border Width="440" Background="{StaticResource ModalBg}" BorderBrush="{StaticResource StrokeHi}" BorderThickness="1"
               CornerRadius="16" Padding="26,24" HorizontalAlignment="Center" VerticalAlignment="Center">
         <StackPanel>
           <Grid ColumnDefinitions="Auto,*">
             <Border Width="42" Height="42" CornerRadius="11" Background="{StaticResource AccentDim}">
-              <Path Classes="icon" Data="{StaticResource IconDownload}" Stroke="{StaticResource Accent}" Width="21" Height="21" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              <Path Classes="icon" Data="{StaticResource IconDownload}" Stroke="{StaticResource AccentText}" Width="21" Height="21" HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <StackPanel Grid.Column="1" Margin="12,0,0,0">
               <TextBlock Name="modalTitle" Text="发现新版本" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text1}"/>

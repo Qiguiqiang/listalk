@@ -5,9 +5,8 @@
       <ResourceDictionary.MergedDictionaries>
         <!-- The setters below reference the design tokens via StaticResource
              and evaluate while this Styles object is populated (during
-             App.Initialize, before Application.Resources exists). The tokens
-             must therefore live in this resource scope too — Tokens.axaml is
-             the single source, merged here and in App.axaml. -->
+             App.Initialize, before Application.Resources exists), so the
+             tokens have to live in this resource scope. -->
         <ResourceInclude Source="avares://AirBridge/Tokens.axaml"/>
       </ResourceDictionary.MergedDictionaries>
     <!-- Line icons (24 viewBox, stroke style) traced from the prototype's inline SVGs -->
@@ -19,6 +18,8 @@
     <StreamGeometry x:Key="IconSpeaker">M4,9.5 L4,14.5 L7.5,14.5 L12,18.5 L12,5.5 L7.5,9.5 Z M15.5,9.5 A4,4 0 0 1 15.5,14.5 M18,7 A7.5,7.5 0 0 1 18,17</StreamGeometry>
     <StreamGeometry x:Key="IconChevron">M2.5,4.5 L6,8 L9.5,4.5</StreamGeometry>
     <StreamGeometry x:Key="IconTablet">M7,4 L17,4 A2,2 0 0 1 19,6 L19,18 A2,2 0 0 1 17,20 L7,20 A2,2 0 0 1 5,18 L5,6 A2,2 0 0 1 7,4 Z M10,17.5 L14,17.5</StreamGeometry>
+    <StreamGeometry x:Key="IconAdd">M12,3 A9,9 0 1 1 11.9,3 M12,8 L12,16 M8,12 L16,12</StreamGeometry>
+    <StreamGeometry x:Key="IconCamera">M4,7 L14,7 A2,2 0 0 1 16,9 L16,15 A2,2 0 0 1 14,17 L4,17 A2,2 0 0 1 2,15 L2,9 A2,2 0 0 1 4,7 Z M16,10.5 L21,7.5 L21,16.5 L16,13.5</StreamGeometry>
     </ResourceDictionary>
   </Styles.Resources>
 
@@ -45,6 +46,7 @@
     <Setter Property="FontSize" Value="13.5"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
     <Setter Property="Foreground" Value="{StaticResource Text1}"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
   </Style>
   <Style Selector="TextBlock.desc">
     <Setter Property="FontSize" Value="12"/>
@@ -97,12 +99,12 @@
   <Style Selector="Button.btn.disc">
     <Setter Property="Background" Value="{StaticResource ErrorDim}"/>
     <Setter Property="Foreground" Value="{StaticResource Error}"/>
-    <Setter Property="BorderBrush" Value="#66FF5C5C"/>
+    <Setter Property="BorderBrush" Value="{StaticResource ErrorBorder}"/>
     <Setter Property="CornerRadius" Value="11"/>
     <Setter Property="Padding" Value="18,10"/>
   </Style>
   <Style Selector="Button.btn.disc:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="#46232A"/>
+    <Setter Property="Background" Value="{StaticResource ErrorHover}"/>
     <Setter Property="BorderBrush" Value="{StaticResource Error}"/>
   </Style>
   <!-- sidebar nav -->
@@ -112,6 +114,7 @@
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="9"/>
     <Setter Property="Padding" Value="10,8"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
     <Setter Property="Foreground" Value="{StaticResource Text2}"/>
     <Setter Property="FontSize" Value="13.5"/>
@@ -140,7 +143,7 @@
     <Setter Property="VerticalContentAlignment" Value="Center"/>
   </Style>
   <Style Selector="Button.wctl:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="#1E2836"/>
+    <Setter Property="Background" Value="{StaticResource Hover}"/>
     <Setter Property="TextElement.Foreground" Value="{StaticResource Text1}"/>
   </Style>
   <Style Selector="Button.wctl.close:pointerover /template/ ContentPresenter">
@@ -153,6 +156,7 @@
     <Setter Property="BorderThickness" Value="0"/>
     <Setter Property="CornerRadius" Value="7"/>
     <Setter Property="Padding" Value="10,8"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
     <Setter Property="Foreground" Value="{StaticResource Text2}"/>
     <Setter Property="FontSize" Value="12.5"/>
@@ -182,6 +186,17 @@
     <Setter Property="BorderBrush" Value="{StaticResource Stroke}"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="14"/>
+  </Style>
+  <Style Selector="Expander /template/ ToggleButton#ExpanderHeader">
+    <Setter Property="Background" Value="{StaticResource Surface}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource Stroke}"/>
+    <Setter Property="CornerRadius" Value="12"/>
+  </Style>
+  <!-- :expanded only for its priority: a plain style loses against the theme's template -->
+  <Style Selector="Expander:expanded /template/ Border#ExpanderContent">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Padding" Value="0"/>
   </Style>
   <Style Selector="Border.hero">
     <Setter Property="Background" Value="{StaticResource HeroGradient}"/>
@@ -221,8 +236,5 @@
     <Setter Property="FontFamily" Value="Consolas, JetBrains Mono"/>
     <Setter Property="FontSize" Value="11"/>
     <Setter Property="Foreground" Value="{StaticResource Text2}"/>
-  </Style>
-  <Style Selector="Slider.volslider">
-    <Setter Property="Foreground" Value="{StaticResource Sky}"/>
   </Style>
 </Styles>

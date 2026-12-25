@@ -205,10 +205,12 @@ public static class AutoStart
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string ValueName = "AirBridge";
+    /// <summary>Start without showing the window.</summary>
+    public const string TrayArg = "--tray";
 
     public static void Apply(bool enabled)
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows() || AppConfig.IsTestProfile) return;
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
@@ -216,7 +218,7 @@ public static class AutoStart
             if (enabled)
             {
                 string exe = Environment.ProcessPath ?? "";
-                if (exe.Length > 0) key.SetValue(ValueName, $"\"{exe}\"");
+                if (exe.Length > 0) key.SetValue(ValueName, $"\"{exe}\" {TrayArg}");
             }
             else key.DeleteValue(ValueName, throwOnMissingValue: false);
         }
