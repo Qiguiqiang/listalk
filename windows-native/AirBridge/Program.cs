@@ -45,7 +45,7 @@ internal static class Program
             try
             {
                 if (!OperatingSystem.IsWindows() || !Environment.Is64BitProcess ||
-                    typeof(Program).Assembly.GetName().Version != new Version(3,1,0,0) ||
+                    typeof(Program).Assembly.GetName().Version != new Version(3,2,0,0) ||
                     Protocol.AppVersion != UpdateChecker.CurrentVersion || UpdateChecker.UpdateManifestUrl.Length != 0)
                     return 2;
                 BuildAvaloniaApp().SetupWithoutStarting();

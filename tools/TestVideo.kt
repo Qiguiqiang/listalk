@@ -34,7 +34,7 @@ fun main() {
         Protocol.TYPE_VIDEO_CTRL, Protocol.TYPE_VIDEO_KEYFRAME_REQ
     )
     expect(allTypes.distinct().size == allTypes.size, "all 16 packet type constants are distinct")
-    expect(Protocol.PROTO_VERSION == 2, "PROTO_VERSION still 2 (video negotiates via caps, never a version bump)")
+    expect(Protocol.PROTO_VERSION == 3, "PROTO_VERSION 3 (encrypted; video still negotiates via caps)")
 
     // ---- size budget (plan §B.2: datagram total <= 1200 B) ----
     expect(VideoPackets.MAX_DATAGRAM_BYTES == 1200, "MAX_DATAGRAM_BYTES == 1200")
