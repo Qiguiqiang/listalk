@@ -3,14 +3,13 @@ import com.qi.phoneaudiobridge.VideoPackets
 import com.qi.phoneaudiobridge.VideoReassembler
 
 /**
- * JVM tests for the Wave-4 camera-relay wire layer (design:
- * work-v2/android-interaction-and-camera-plan.md §B.2): packet types
+ * JVM tests for the camera wire layer: packet types
  * 12–15, the 10-byte VIDEO_DATA fragmentation subheader, packetize /
  * depacketize round-trip, and the reassembler's in-order delivery,
  * 200 ms loss deadline and keyframe-needed signalling. The C# mirror
  * (VideoPackets.cs) is pinned to the same golden subheader bytes by the
  * SmokeTest video stage; the type numbers are pinned across Kotlin /
- * PC Python / C# by tools/check_protocol_consistency.py.
+ * PC Python / C# by tools/check_protocol.py.
  */
 fun main() {
     var checks = 0

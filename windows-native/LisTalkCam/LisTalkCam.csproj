@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>listalkcam.ico</ApplicationIcon>
+    <Product>LisTalkCam</Product>
+    <Company>Gray</Company>
+    <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Win32 and Skia only: no Linux desktop, D-Bus or macOS backends in the package. -->
+    <PackageReference Include="Avalonia" Version="11.2.0" />
+    <PackageReference Include="Avalonia.Win32" Version="11.2.0" />
+    <PackageReference Include="Avalonia.Skia" Version="11.2.0" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.0" />
+    <PackageReference Include="NAudio" Version="2.2.1" />
+    <PackageReference Include="QRCoder" Version="1.6.0" />
+    <PackageReference Include="Makaretu.Dns.Multicast" Version="0.27.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <AvaloniaResource Include="listalkcam.ico" />
+  </ItemGroup>
+  <!-- The virtual camera, built by windows-native/DirectShowCamera/build.ps1. Inside the exe, so
+       the package needs to carry nothing extra. Without it everything else still works. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\DirectShowCamera\bin\LisTalkCamera*.dll" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Target Name="CameraDllCheck" BeforeTargets="CoreCompile">
+    <Warning Condition="!Exists('..\DirectShowCamera\bin\LisTalkCamera64.dll') Or !Exists('..\DirectShowCamera\bin\LisTalkCamera32.dll')"
+             Text="Camera DLLs not built: other apps will not get the virtual camera. Run windows-native/DirectShowCamera/build.ps1 first." />
+  </Target>
+</Project>

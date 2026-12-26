@@ -26,10 +26,10 @@ class FakeSoundDevice:
     # Same labels the bundled Linux setup uses, deliberately in the least
     # favourable enumeration order. An entry is not interchangeable by name.
     entries = [
-        ("PhoneAudioBridge-Speaker", 0, 1),
-        ("Monitor of PhoneAudioBridge-Mic", 1, 0),
-        ("PhoneAudioBridge-Mic", 0, 1),
-        ("Monitor of PhoneAudioBridge-Speaker", 1, 0),
+        ("LisTalkCam-Speaker", 0, 1),
+        ("Monitor of LisTalkCam-Mic", 1, 0),
+        ("LisTalkCam-Mic", 0, 1),
+        ("Monitor of LisTalkCam-Speaker", 1, 0),
     ]
     default = SimpleNamespace(device=(1, 0))
 

@@ -1,123 +1,89 @@
 [English](README.md) | **简体中文**
 
-# 听说看 LisTalkCam
+# 听说看
 
 **把闲置的安卓手机变成电脑的摄像头、麦克风和扬声器。**
 
-手机的画面会变成电脑上的虚拟摄像头 **LisTalkCam**，会议和直播软件都能选。麦克风和扬声器可以同时用，手机不会把自己放出来的声音又收进去。一台手机可以同时连多台电脑。
+**[下载最新版](https://github.com/Qiguiqiang/listalk/releases/latest)**：手机用的 APK 和 Windows 用的 ZIP 在同一个发布里，两端请用同一个版本。
 
-[下载最新版](https://github.com/Qiguiqiang/listalk/releases/latest) · [通信协议](PROTOCOL.md) · [系统架构](docs/ARCHITECTURE.md)
+- **摄像头。** 手机的画面在电脑上是一个名叫 LisTalkCam 的摄像头，会议、直播软件都能选。
+- **麦克风和扬声器同时用。** 手机会把自己喇叭放出来的声音从麦克风里去掉，对方听不到回声。
+- **一台手机，多台电脑。** 每台电脑都能听到麦克风；各台电脑的声音混在一起播放，音量分开调。
+- **两端怎么连网都行。** Wi-Fi、mesh 组网、网线、USB 网络共享，或者 OpenVPN、WireGuard、Tailscale 这类 VPN。
+- **全程加密，不经过服务器。** 手机和电脑直接连接。
+- 中英文界面，深色浅色，主题色可以跟随手机或电脑，也可以自己选。
 
-**3.2.0 版：** [安卓 APK](https://github.com/Qiguiqiang/listalk/releases/tag/android-v3.2.0) · [Windows 便携版](https://github.com/Qiguiqiang/listalk/releases/tag/windows-portable-v3.2.0)。用摄像头需要两端都是 3.2.0。手机新版和 2.x 可以并存，先停掉旧版，再重新配对电脑。Windows 版没有签名，运行时系统可能会先询问。 3.2.0 起声音、画面和控制全部加密，两端都要更新，旧版连不上，手机需要重新配对一次。
+## 开始使用
 
-## 主要功能
+需要 Android 8.0 以上，电脑是 64 位 Windows 11。
 
-- **双向音频：** 全双工 PCM，每帧 10 ms，包含系统及软件回声消除、双讲保护与反馈抑制。
-- **一台手机连接多台电脑：** 麦克风扇出、独立会话、多路返听混音，每台电脑独立音量和静音。
-- **发现与配对：** 局域网广播和 mDNS，支持设备上的 BLE 辅助近感；可通过二维码、六位配对码或手动 IP 配对。
-- **自适应：** 独立抖动缓冲、48/24/16 kHz 采样率调整、已配对设备重连。
-- **设备路由：** 手机扬声器、听筒、蓝牙或有线耳机；Windows WASAPI 与虚拟音频设备。
-- **后台运行：** Android 前台服务、Windows 系统托盘，实际效果取决于手机权限和电池策略。
-- **更新及语言：** Android 与 Windows 支持在线更新和中英双语界面，默认跟随系统语言；更新下载按清单中的 SHA-256 校验。
+1. **手机：** 安装 APK，打开听说看。安卓会先请求安装权限，之后再请求麦克风和相机权限。
+2. **电脑：** 把 ZIP 解压到单独的文件夹，运行 `LisTalkCam.exe`，不用安装。程序没有发布者签名，Windows 可能会先询问。
+3. **配对：** 在手机的列表里点这台电脑，也可以扫电脑上的二维码，或输入六位配对码。核对两边屏幕上的验证码，两边都点确认。
 
-蓝牙用于耳机与手机的连接，以及辅助近感发现；手机直接通过蓝牙向电脑传输音频不是当前已发布功能。USB 网络共享可承载同一局域网协议。
+电脑提示防火墙没有放行手机时，在那条提示上点**「放行」**。
 
-## 手机当摄像头
+### 从旧版本过来
 
-连接后，在手机上打开 **「摄像头 → 电脑」**，或在电脑上点「打开摄像头」再到手机上允许，然后在会议或直播软件里选 **LisTalkCam**。它是 DirectShow 摄像头，Windows 自带的「相机」和以管理员身份运行的软件看不到它。共享时手机上的听说看要留在屏幕上。详见[使用说明](docs/PHONE-CAMERA-zh.md)。
+- **3.0 或 3.1：** 手机没法在应用里升到 3.2，请下载一次 APK 直接覆盖安装；电脑换用新的 ZIP；然后重新配对一次。以后的版本可以在应用里更新。
+- **2.x：** 新版会和它并存，请把两端的旧版退出并卸载。当时如果装过音频驱动，请[删除它留下的证书](driver/README.zh-CN.md#如果-2x-版本在电脑上装过驱动)。
 
-## 组网：局域网、mesh、VPN、隧道
+## 摄像头
 
-- 同一个 Wi-Fi、mesh 组网、网线、USB 网络共享：自动发现。
-- 家里分了多个网段：在「设置 → 跨网段查找」填一次电脑所在的网段。
-- OpenVPN、WireGuard、Tailscale 等：手机保留 Wi-Fi 连接，同时在 VPN 里另开一条。配对后会记住电脑的全部地址，在家、在外都能找到。第一次没出现在列表里时，用「手动输入 IP」填电脑的 VPN 地址，或者扫电脑上的二维码。
-- VPN 要允许两台设备互相访问 UDP 47731（OpenVPN 是 client-to-client），并且没有把听说看排除在外。Windows 常把 VPN 网卡算作「公用网络」，防火墙可能拦住进来的数据；电脑端会提示一键放行。
+手机上打开**「摄像头 → 电脑」**，再到别的软件的摄像头列表里选 **LisTalkCam**。详见[把手机当摄像头用](docs/CAMERA.zh-CN.md)。
 
-## 快速开始
+## 在别的软件里当麦克风
 
-### Android 与 Windows
+Windows 上要有对应的声卡，别的软件才能选到这个麦克风。请装一个虚拟声卡，例如 [VB-CABLE](https://vb-audio.com/Cable/)，再在听说看里把它选为手机麦克风的输出，听说看会告诉你在别的软件里该选哪一项。不装也能从选定的输出设备听到手机的声音，电脑的声音也照样能在手机上播放。
 
-1. 如使用两端均为 2.x 的版本，在 [Releases](https://github.com/Qiguiqiang/listalk/releases/tag/v2.3.2) 下载同版本 Android APK 和 Windows 安装包。Android 需要允许安装 APK，并授予麦克风权限。
-2. 安装并启动两端，将电脑和手机连接到同一个可信 WiFi 网络，或者使用 USB 网络共享。
-3. 手机点击「配对新电脑」，选择附近电脑或通过配对二维码/配对码连接，核对两端验证码一致后确认。
-4. 手机作为麦克风时，在电脑会议或录制软件中选择对应虚拟麦克风；电脑声音回手机时，在电脑端选择相应声音采集源，手机端选择期望的输出设备。
-5. 分别检测两个方向，再播放电脑音频并对手机说话检查回声消除。连接第二台电脑即可测试混音与扇出。
+## 网络
 
-Windows 安装包在包含驱动组件时，提供可选的听说虚拟音频驱动。该驱动是测试签名版，对 Windows 安全模式有前置要求，暂非正式签名驱动。一般使用场景可用已安装的 VB-CABLE 作为替代。详见[驱动文档](driver/README.md)。仅枚举到虚拟设备不代表音频通路已验证，仍应实际测试录放音；安装包本身未签名也可能触发 Windows SmartScreen。
+- **同一个 Wi-Fi、mesh 组网、网线、USB 网络共享：** 自动找到。
+- **家里分了多个网段：** 在**「设置 → 跨网段查找」**里填一次。
+- **VPN 或隧道：** 配对过后，手机记得电脑的全部地址，在家在外都能找到。第一次请扫二维码，或手动输入电脑的 VPN 地址。VPN 要允许两台设备互相访问 UDP 47731（OpenVPN 里是 `client-to-client`）。
 
-### Linux（参考实现）
+### 连不上时
 
-Python 版是以源码提供的 Linux 工具及参考端，不是现行 Windows 原生客户端，功能并不完全一致。需 Python、PortAudio 与兼容 PulseAudio 的音频服务（PulseAudio 或启用 `pipewire-pulse` 的 PipeWire）。在仓库根目录运行：
+先看手机列表下面的状态，那里会写最可能的原因。再对照两边的日志：手机点列表下面的**「找不到电脑？查看连接日志」**，电脑在**「设置 → 诊断 → 打开日志文件夹」**。
 
-```bash
-bash pc/setup_linux_virtual.sh    # 可选：创建虚拟音频设备
-bash pc/start_linux.sh --gui
-```
-
-`bash pc/start_linux.sh --list-devices` 可列举音频设备，不加 `--gui` 为控制台模式。详见 [Linux 启动脚本](pc/start_linux.sh)和[虚拟音频配置](pc/setup_linux_virtual.sh)。
-
-### 电脑和手机偶发连不上时
-
-安卓打开「添加电脑／附近设备 → 连接日志」，在失败后点「复制」。Windows 打开「设置 → 诊断 → 打开日志文件夹」，对照同次尝试的 `engine.log`。安卓仅在本机保留最近 120 条，时间为 UTC；Windows 使用本地时间。日志含局域网地址，分享前请检查。
-
-- `HELLO_NOT_SENT` 或 `HELLO_SEND_FAILED`：手机未成功发出握手，先查手机网络、套接字，不要直接认定是电脑防火墙。
-- `HELLO_SENT` 后没有 `HELLO_ACK`：对照电脑日志。`HELLO_REJECTED` 说明请求已抵达电脑，可在电脑重新点选手机或明确重新配对；`HELLO_ACK_SENT` 仅表示电脑已发回，不等于手机收到。
-- `BIND_FAILED`：检查是不是另一个实例或辅助程序正占用 UDP 47731。不要直接关闭系统防火墙。
-
-## 系统架构
-
-```text
-Android 手机                         PC 1 / PC 2 / ...
-麦克风 ── 独立会话 ─────────────────▶ 虚拟麦克风
-扬声器 ◀─ 多路电脑音频混音 ─────────── WASAPI / 音频采集
-               UDP 47731（10 ms PCM16 单声道帧）
-```
-
-发现、配对、音频及保活共用 UDP 47731；手机全部会话统一调整采样率，各会话独立抖动缓冲。回声处理使用最终播放混音作为参考信号。包格式见 [PROTOCOL.md](PROTOCOL.md)，实现概述见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
-
-## 源码构建
-
-| 组件 | 源码与工具 |
+| 日志里的内容 | 意思 |
 | --- | --- |
-| Android | [`app/`](app/) — Kotlin、原生 Android 框架，无 Gradle 或 AndroidX；JDK 17、Kotlin 1.9.24、Android SDK platform/build-tools 34 |
-| Windows | [`windows-native/AirBridge/`](windows-native/AirBridge/) — .NET 8、Avalonia、NAudio；win-x64，NSIS 安装包 |
-| Linux | [`pc/`](pc/) — Python + sounddevice |
-| 虚拟音频驱动 | [`driver/`](driver/) — VS 2022 + WDK，测试签名 |
-| 虚拟摄像头 | [`windows-native/VirtualCamera/`](windows-native/VirtualCamera/) — Windows Media Foundation 开发源码 |
-| 测试 | [`tools/`](tools/) 和 [`pc/test_protocol.py`](pc/test_protocol.py) |
+| `HELLO_NOT_SENT`、`HELLO_SEND_FAILED` | 手机没发出去，检查手机的网络或 VPN |
+| 有 `HELLO_SENT`，没有 `HELLO_ACK` | 没有收到回应。电脑的日志里也没有记录时，多半是被防火墙或路由器拦住了 |
+| 电脑上有 `HELLO_REJECTED` | 电脑拒绝了这台手机，请重新配对 |
+| 电脑上有 `BIND_FAILED` | 别的程序占用了 UDP 47731，常见的是旧版本还在运行 |
 
-Android：按 `build-android.sh` 配置 SDK 与编译器路径，然后运行：
+日志里有网络地址，发给别人之前请先看一遍。
+
+## 目前的限制
+
+- 共享摄像头时，手机上的听说看要留在屏幕上。
+- Windows 自带的「相机」和以管理员身份运行的软件，看不到这个虚拟摄像头。
+- 设备名和地址在网络里是可见的。加密用的是标准算法（P-256、AES-256-GCM），但没有经过项目以外的人审查。
+- 回声消除、VPN 选路和摄像头目前在仿真和模拟器上测试过，还没有在很多真机上测试。界面上的延迟是网络延迟，不是从麦克风到喇叭的全程延迟。
+- 手机和电脑之间不支持用蓝牙传声音；手机连蓝牙耳机没有问题。
+
+遇到问题请[反馈](https://github.com/Qiguiqiang/listalk/issues)，写上手机型号、两端版本和网络类型。
+
+## 给开发者
+
+| 目录 | 内容 |
+| --- | --- |
+| [`app/`](app/) | 安卓应用，Kotlin，不用 Gradle 和 AndroidX |
+| [`windows-native/`](windows-native/) | Windows 应用（.NET 10、Avalonia、NAudio）、它的虚拟摄像头（C++、DirectShow）和测试 |
+| [`pc/`](pc/README.md) | 电脑端的 Python 参考实现，用于测试和 Linux |
+| [`driver/`](driver/README.zh-CN.md) | 未完成的虚拟声卡驱动，不在任何发布里 |
+| [`tools/`](tools/)、[`release/`](release/README.md)、[`distribution/`](distribution/) | 测试、签名和打包 |
+
+[架构](docs/ARCHITECTURE.zh-CN.md) · [协议（英文）](PROTOCOL.md) · [发布流程（英文）](release/README.md)
 
 ```bash
-bash build-android.sh
+bash build-android.sh                                       # JDK 17、Kotlin 1.9.24、Android SDK 34
+dotnet publish windows-native/LisTalkCam -c Release -o out  # 在 Windows 上，.NET 10 SDK
 ```
 
-脚本以 aapt2、Kotlin、d8、zipalign、apksigner 构建；本地生成的调试密钥仅供开发，不能替代已有发布签名密钥进行覆盖升级。
-
-Windows：在 Windows 上使用 .NET 8 构建/发布 [AirBridge 项目](windows-native/AirBridge/AirBridge.csproj)，再通过 [installer.nsi](installer.nsi) 打包。可选驱动需另行构建，参考[安装包集成说明](driver/INTEGRATION-IN-SETUP.md)。
-
-在仓库根目录运行不依赖音频硬件的测试：
-
-```bash
-python3 pc/test_protocol.py
-bash tools/run_jvm_tests.sh
-python3 tools/check_protocol_consistency.py
-```
-
-JVM 测试需 Java 和 Kotlin。源码仓库不包含 APK 或 EXE；发布前应对实际构建产物执行 `python3 tools/check_protocol_consistency.py --require-release-artifacts --artifact-dir releases`，通过后再更新 `update.json`。
-
-## 当前状态与限制
-
-当前版本是 **3.2.0**；2.x 的更新渠道停在 **v2.3.2**。实际延迟、回声消除和音频路由因手机、耳机、系统和网络而异；低延迟是设计目标，界面延迟徽章显示网络往返时间，而非完整音频链路延迟。
-
-- 手机和电脑之间的声音、画面和控制已加密（P-256 密钥交换、AES-256-GCM）。设备名和地址在网络里仍然可见；加密部分没有经过第三方审查。
-- Android 音频焦点、采集、设备切换与 Mesh 漫游仍需真机验证。
-- 回声消除、VPN 选路和摄像头目前只在仿真和模拟器上验证过，还没有在多种真机上测试。
-- 手机电脑间蓝牙直接传音频、非网络 USB 音频直连、Opus 压缩仍属未来功能，协议预留字段不代表已经实现。
-- Windows 驱动正式签名以及跨平台可复现发布构建仍是开发目标。
-
-反馈问题时请提供设备型号、操作系统/应用版本、网络与受影响的音频方向：[Issues](https://github.com/Qiguiqiang/listalk/issues)。
+第二条之前先运行 `windows-native/DirectShowCamera/build.ps1`，否则应用没有虚拟摄像头。全部测试见 [`checks.yml`](.github/workflows/checks.yml)。
 
 ## 许可证
 
-[Apache License 2.0](LICENSE)。
+[Apache License 2.0](LICENSE)

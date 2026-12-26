@@ -1,108 +1,203 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 rem ============================================================================
-rem  SoundRelay Virtual Audio Driver - INSTALL (Route A, TEST ONLY)
-rem  MUST be run as Administrator.
-rem  Pass 1 (test signing off): imports the test certificate, turns Test Mode
-rem          ON, then tells you to REBOOT and run install.bat again.
-rem  Pass 2 (test signing on) : creates the device and installs the driver.
+rem  LisTalkCam virtual audio driver - build, sign for this PC only, install
+rem
+rem  The driver is unfinished and carries no sound yet. See README.md first.
+rem  Double-click this file. It does EVERYTHING by itself:
+rem    check Secure Boot -> build + sign driver -> import test certificate ->
+rem    turn on Test Mode -> (ONE restart) -> install device -> verify.
+rem  The script is STATE-DRIVEN: every run looks at what is already done
+rem  and continues from there. If the auto-continue after the restart does
+rem  not pop up for any reason, just double-click this file again.
+rem
+rem  Plain ASCII only: cmd.exe reads .bat files in the old OEM code page.
 rem ============================================================================
+title LisTalkCam Driver Setup
 cd /d "%~dp0"
 
-rem --- admin check / self-elevate ---
+rem --- ask for Administrator rights (a UAC prompt appears: click YES) ---
 net session >nul 2>&1
 if errorlevel 1 (
-  echo Requesting Administrator rights ...
+  echo Asking Windows for Administrator rights - click YES on the prompt...
   powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
   exit /b
 )
 
 set "CER=%~dp0cert\driver-test-cert.cer"
 set "PKG=%~dp0build-output"
+set "INF=%PKG%\SimpleAudioSample.inf"
+set "SYS=%PKG%\simpleaudiosample.sys"
+set "CAT=%PKG%\SimpleAudioSample.cat"
 set "HWID=ROOT\SimpleAudioSample"
+set "RO_KEY=HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce"
+set "RO_NAME=LisTalkCamDriverSetup"
 
-echo === SoundRelay virtual audio driver install (TEST-SIGNED, self-use only) ===
+echo ================================================================
+echo  LisTalkCam virtual audio driver - test setup
+echo  Everything is automatic. Do NOT close this window.
+echo ================================================================
 echo.
 
-rem --- Secure Boot check (Test Mode cannot take effect with Secure Boot ON) ---
+rem ---------------------------------------------------------------------------
+rem  Check: Secure Boot must be OFF. Windows refuses test-signed drivers
+rem  and blocks TESTSIGNING while Secure Boot policy is active.
+rem ---------------------------------------------------------------------------
 set "SB="
 for /f "usebackq tokens=*" %%i in (`powershell -NoProfile -Command "try { Confirm-SecureBootUEFI } catch { 'UNKNOWN' }"`) do set "SB=%%i"
 if /i "%SB%"=="True" (
-  echo ****************************************************************************
-  echo  WARNING: Secure Boot is ENABLED on this machine.
-  echo  Windows will NOT load test-signed drivers and TESTSIGNING cannot be set
-  echo  while Secure Boot policy protects it.
+  echo ****************************************************************
+  echo  STOP: Secure Boot is ON on this computer.
+  echo  Windows cannot load a test-signed driver while it is on.
   echo.
-  echo  Do this first: reboot into UEFI/BIOS setup, set Secure Boot = Disabled,
-  echo  save, boot back into Windows, then run install.bat again.
-  echo ****************************************************************************
+  echo  Do this ONE thing, then double-click this file again:
+  echo    1. Restart and enter UEFI/BIOS setup.
+  echo    2. Set  Secure Boot = Disabled.
+  echo    3. Save, exit, boot back into Windows.
+  echo ****************************************************************
   pause
   exit /b 1
 )
-if /i "%SB%"=="UNKNOWN" echo NOTE: Secure Boot state could not be read (legacy BIOS?). Continuing.
+if /i "%SB%"=="UNKNOWN" echo NOTE: Secure Boot state unreadable (legacy BIOS?). Continuing.
 
-rem --- is test signing already on? ---
+rem ---------------------------------------------------------------------------
+rem  Step 1: build + test-sign the driver, only if the signed package is
+rem  not there yet. Reuses build-and-sign.bat; its "pause" prompts are
+rem  neutralised by feeding it an empty stdin.
+rem ---------------------------------------------------------------------------
+if exist "%INF%" if exist "%SYS%" if exist "%CAT%" goto :pkg_ready
+echo [Step 1 of 4] Building the driver - first run only, a few minutes...
+call "%~dp0build-and-sign.bat" <nul
+if errorlevel 1 (
+  echo.
+  echo ERROR: build failed. Most common cause: Visual Studio 2022 with
+  echo the C++ workload, or the WDK, is not installed on this computer.
+  echo Scroll up for the exact error, fix it, then run this file again.
+  pause
+  exit /b 1
+)
+if not exist "%INF%" (
+  echo ERROR: build finished but the driver package is incomplete.
+  pause
+  exit /b 1
+)
+if not exist "%SYS%" (
+  echo ERROR: build finished but the driver package is incomplete.
+  pause
+  exit /b 1
+)
+if not exist "%CAT%" (
+  echo ERROR: build finished but the driver package is incomplete.
+  pause
+  exit /b 1
+)
+:pkg_ready
+echo [Step 1 of 4] Driver package ready.
+
+rem ---------------------------------------------------------------------------
+rem  Step 2: import the TEST certificate (safe to repeat).
+rem ---------------------------------------------------------------------------
+echo [Step 2 of 4] Installing the test certificate...
+certutil -addstore -f Root "%CER%" >nul
+if errorlevel 1 ( echo ERROR: certificate import failed - Root store. & pause & exit /b 1 )
+certutil -addstore -f TrustedPublisher "%CER%" >nul
+if errorlevel 1 ( echo ERROR: certificate import failed - TrustedPublisher store. & pause & exit /b 1 )
+
+rem ---------------------------------------------------------------------------
+rem  Step 3: Test Mode. If it is not active yet: arm it, register an
+rem  auto-continue entry for the next logon, then restart.
+rem ---------------------------------------------------------------------------
 set "TS="
 for /f "tokens=1,2" %%a in ('bcdedit /enum {current} 2^>nul ^| findstr /i "testsigning"') do set "TS=%%b"
-if /i not "%TS%"=="Yes" (
-  echo [Pass 1] Importing test certificate ...
-  certutil -addstore -f Root "%CER%" >nul
-  if errorlevel 1 ( echo ERROR: importing cert into Root store failed. & pause & exit /b 1 )
-  certutil -addstore -f TrustedPublisher "%CER%" >nul
-  if errorlevel 1 ( echo ERROR: importing cert into TrustedPublisher store failed. & pause & exit /b 1 )
-  echo [Pass 1] Enabling Test Mode ...
-  bcdedit /set testsigning on
-  if errorlevel 1 (
-    echo ERROR: bcdedit failed. Secure Boot may still be on, or BitLocker needs suspending.
-    pause & exit /b 1
-  )
-  echo.
-  echo ****************************************************************************
-  echo  Test Mode is now armed. REBOOT the machine now.
-  echo  After reboot you should see a "Test Mode" watermark at the bottom-right
-  echo  of the desktop. Then run install.bat AGAIN to finish the installation.
-  echo ****************************************************************************
-  pause
-  exit /b 0
-)
+if /i "%TS%"=="Yes" goto :install_device
 
-echo [Pass 2] Test Mode is ON. Installing driver ...
-if not exist "%PKG%\SimpleAudioSample.inf" (
-  echo ERROR: signed package not found in build-output\.
-  echo Run build-and-sign.bat first.
-  pause & exit /b 1
+echo [Step 3 of 4] Turning ON Test Mode...
+bcdedit /set testsigning on
+if errorlevel 1 (
+  echo ERROR: could not turn on Test Mode.
+  echo Secure Boot may still be on, or BitLocker protection is in the way.
+  echo See README.md, then run this file again.
+  pause
+  exit /b 1
 )
-certutil -addstore -f Root "%CER%" >nul
-certutil -addstore -f TrustedPublisher "%CER%" >nul
+reg add "%RO_KEY%" /v "%RO_NAME%" /t REG_SZ /d "\"%~f0\"" /f >nul
+if errorlevel 1 (
+  echo NOTE: the auto-continue entry could not be registered.
+  echo No problem: after the restart, double-click this file once more.
+)
+echo.
+echo ****************************************************************
+echo  NOW THE COMPUTER MUST RESTART - this is the only restart.
+echo  After the restart, log in and this setup continues BY ITSELF.
+echo  (If nothing pops up, just double-click this file again.)
+echo  A "Test Mode" watermark at the desktop corner is expected.
+echo  If Windows asks for a BitLocker recovery key, type it in.
+echo ****************************************************************
+choice /c YN /m "Restart now"
+if errorlevel 2 goto :restart_later
+shutdown /r /t 5 /c "LisTalkCam driver setup"
+exit /b 0
+:restart_later
+echo.
+echo OK - restart by hand whenever ready; setup continues after logon.
+pause
+exit /b 0
+
+rem ---------------------------------------------------------------------------
+rem  Step 4: Test Mode is active - create the device, install the driver,
+rem  then verify it is actually present AND running.
+rem ---------------------------------------------------------------------------
+:install_device
+echo [Step 4 of 4] Installing the virtual audio device...
 
 rem --- the device node is created by devnode.exe, a small SetupAPI helper
-rem --- bundled in the driver package (build-output). It replaces the WDK
-rem --- devcon.exe, which user machines do not have.
+rem --- bundled in the driver package. It replaces the WDK devcon.exe,
+rem --- which user machines do not have - that is why this step used to
+rem --- stage the package and give up without creating any device.
 set "HELPER=%PKG%\devnode.exe"
 if not exist "%HELPER%" (
-  echo devnode.exe not found in build-output\.
-  echo Staging the package with pnputil only - the device node cannot
-  echo be created without the bundled helper:
-  pnputil /add-driver "%PKG%\SimpleAudioSample.inf"
+  echo devnode.exe is missing from the driver package - staging the driver only.
+  pnputil /add-driver "%INF%"
   echo.
-  echo Rebuild the package with build-and-sign.bat (it also produces
-  echo devnode.exe), then run install.bat again.
-  pause & exit /b 1
+  echo ERROR: the bundled device helper (devnode.exe) is missing, so the
+  echo device node could not be created. Reinstall the driver package,
+  echo then run this file again.
+  pause
+  exit /b 1
 )
-echo     helper: %HELPER%
 
 "%HELPER%" remove "%HWID%" >nul 2>&1
-"%HELPER%" install "%PKG%\SimpleAudioSample.inf" "%HWID%"
-if errorlevel 1 ( echo ERROR: device install failed. See the devnode output above. & pause & exit /b 1 )
+"%HELPER%" install "%INF%" "%HWID%"
+if errorlevel 1 (
+  echo ERROR: device install failed. See the devnode output above.
+  pause
+  exit /b 1
+)
+
+rem --- verify: device present AND its driver running ---
+set "STAT=%TEMP%\listalkcam-devstatus.txt"
+"%HELPER%" status "%HWID%" > "%STAT%" 2>&1
+type "%STAT%"
+findstr /i /c:"Driver is running" "%STAT%" >nul
+if errorlevel 1 (
+  echo.
+  echo ERROR: the device exists but its driver is NOT running.
+  echo Usual causes: Test Mode did not really activate - check for
+  echo the watermark on the desktop - or the signature is wrong.
+  pause
+  exit /b 1
+)
+del "%STAT%" >nul 2>&1
+reg delete "%RO_KEY%" /v "%RO_NAME%" /f >nul 2>&1
 
 echo.
-echo --- Device status ---
-"%HELPER%" status "%HWID%"
+echo ================================================================
+echo  SUCCESS - all done, nothing else to do.
 echo.
-echo Done. Check Settings ^> Sound - you should now see:
-echo     Output: Speakers (AirBridge Wave Speaker)
-echo     Input : Microphone (AirBridge Wave Microphone)
-echo Device Manager should list the adapter under "Sound, video and game
-echo controllers" with the branded device name (Chinese + AirBridge).
+echo  Open:  Settings ^> System ^> Sound
+echo  Two NEW devices are now in the lists:
+echo    Output:  Speakers    ( LisTalkCam )
+echo    Input :  Microphone  ( LisTalkCam )
+echo ================================================================
 pause
 exit /b 0

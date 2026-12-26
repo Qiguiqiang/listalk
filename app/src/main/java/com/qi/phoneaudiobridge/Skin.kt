@@ -22,7 +22,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * The colours that follow the theme colour: LisTalk green, the phone's own, or any other. Skin.cs
+ * The colours that follow the theme colour: our green, the phone's own, or any other. Skin.cs
  * does the same on the PC; keep the two in step. All other colours are resources, light in values
  * and dark in values-night.
  */
@@ -103,7 +103,7 @@ class Skin(private val context: Context, setting: String = AppSettings.accent(co
         fun isDark(context: Context): Boolean =
             context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
-        /** What the setting stands for: "" is LisTalk green, "system" the phone's own colour. */
+        /** What the setting stands for: "" is our green, "system" the phone's own colour. */
         fun colorOf(context: Context, setting: String): Int = when (setting) {
             "" -> GREEN
             "system" -> phoneAccent(context)

@@ -4,20 +4,19 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Camera-relay wire layer (wave 4, plan §B.2): VIDEO_DATA fragmentation
- * and reassembly. Pure logic — no Android imports — so the JVM harness
+ * Camera wire layer: VIDEO_DATA fragmentation and reassembly. Pure logic — no Android imports — so the JVM harness
  * (tools/TestVideo.kt) pins the exact byte layout and loss behaviour;
  * VideoPackets.cs mirrors this file semantics-for-semantics.
  *
  * A VIDEO_DATA payload is a 10-byte subheader + up to [MAX_FRAG_DATA]
- * bytes of one H.264 access unit:
+ * bytes of one picture:
  *
  *   offset 0, 4 B: frameId (per stream, starts at 0, +1 per frame)
  *   offset 4, 2 B: fragIndex (0-based)
  *   offset 6, 2 B: fragCount
  *   offset 8, 1 B: flags — bit0 keyframe, bit1 last frag of the frame
- *   offset 9, 1 B: codec (0 = h264; the protocol header's audio codec
- *                  bits are NOT used for video types)
+ *   offset 9, 1 B: codec (1 = JPEG, the only one sent; the protocol
+ *                  header's audio codec bits are NOT used for video types)
  *
  * The whole datagram (16-byte protocol header included) never exceeds
  * [MAX_DATAGRAM_BYTES], staying clear of path-MTU fragmentation and far

@@ -1,4 +1,10 @@
 {
+  "version": "3.1.0",
+  "androidSha256": "5a3b459fdc9eb4c8b6ed2a4cfd9413136282e594293416761a096a078443f319",
+  "notes": {
+    "zh": "改名为听说看。手机画面可以当电脑摄像头用，电脑端也请更新到 3.1.0；重做回声消除；支持经 VPN、mesh 找到电脑；可选主题色；修复扫码画面压窄和中英文切换。",
+    "en": "Now called LisTalkCam. Use the phone as the PC's webcam (update the PC app to 3.1.0 too), rebuilt echo removal, VPN and mesh support, theme colours, fixes for the scanner picture and the language switch."
+  },
   "channel": "listalk-android-v3",
   "packageName": "com.qiguiqiang.listalk",
   "state": "published",

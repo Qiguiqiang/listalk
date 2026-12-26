@@ -51,11 +51,9 @@ import kotlin.math.log10
 import kotlin.math.roundToInt
 
 /**
- * 听说 LisTalk — multi-PC home (UI_SPEC.md + UI_SPEC_MULTIDEVICE.md):
- * overview hero, one card per PC (three states, per-device toggles,
- * auto-connect switch that stays live on offline cards), unpaired rows,
- * add-a-PC card, and the pairing overlays (QR scan / 6-digit code /
- * verification confirm) — all in this single Activity.
+ * The one screen of the app: an overview, one card per PC (three states, per-device toggles,
+ * auto-connect switch that stays live on offline cards), unpaired rows, the add-a-PC card, the
+ * pairing overlays (QR scan, 6-digit code, comparing the codes) and the settings.
  */
 class MainActivity : Activity() {
 
@@ -293,7 +291,7 @@ class MainActivity : Activity() {
                 v.translationX = 0f
             }
         }
-        syncBackCallbackRegistration()
+        overlayChanged()
     }
 
     /** Close every overlay immediately (success paths that already ran
@@ -308,7 +306,7 @@ class MainActivity : Activity() {
             v.alpha = 1f
             v.translationX = 0f
         }
-        syncBackCallbackRegistration()
+        overlayChanged()
     }
 
     /** Cards and banners come and go softly, and what is below them glides instead of jumping. */
@@ -354,7 +352,7 @@ class MainActivity : Activity() {
                 }
             }
             .start()
-        syncBackCallbackRegistration()
+        overlayChanged()
     }
 
     /** What "leaving this overlay via Back" means for each overlay.
@@ -411,12 +409,14 @@ class MainActivity : Activity() {
         handleBack()
     }
 
-    /** Keep the API 33+ back callbacks registered exactly while an
-     *  overlay is open (plan A.1.2): at home the system default —
-     *  including its own predictive animation — stays in charge. */
-    private fun syncBackCallbackRegistration() {
-        if (Build.VERSION.SDK_INT < 33) return
+    /** An overlay opened or closed. A screen reader leaves out the home page underneath, and the
+     *  API 33+ back callbacks are registered exactly while one is open: at home the system default,
+     *  with its own predictive animation, stays in charge. */
+    private fun overlayChanged() {
         val want = overlayStack.current != null
+        homeScroll.importantForAccessibility =
+            if (want) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        if (Build.VERSION.SDK_INT < 33) return
         if (want == (backInvokedCallback != null)) return
         if (want) {
             val cb = if (Build.VERSION.SDK_INT >= 34) newBackAnimationCallback()
@@ -557,33 +557,14 @@ class MainActivity : Activity() {
         tvPullRefresh.translationY = 0f
     }
 
-    // ---------------- online update (v2) ----------------
-
-    private fun updatePrefs() = getSharedPreferences("airbridge_settings", Context.MODE_PRIVATE)
-
-    // FB-10/FB-7: the update address is no longer user-editable — checks
-    // always use UpdateChecker.DEFAULT_UPDATE_MANIFEST_URL. The old
-    // persisted "update_url" value (an old version pre-filled the field
-    // and saved it back on every check, self-perpetuating the stale
-    // Muse-hosted default) is wiped once here and never read again.
-    private fun wipeStaleUpdateUrl() {
-        if (updatePrefs().contains("update_url")) {
-            updatePrefs().edit().remove("update_url").apply()
-        }
-    }
+    // ---------------- updates ----------------
 
     private fun wireUpdateUi() {
-        // Inject localized templates into the (resource-free) update
-        // checker: it must also run on the JVM harness, so it cannot read
-        // R.string itself. Locale comes from values / values-zh.
         UpdateChecker.strings = UpdateChecker.Strings(
-            summaryFailed = { getString(R.string.update_summary_failed, it) },
-            summaryNone = getString(R.string.update_summary_none),
-            errorHttp = { getString(R.string.update_error_http, it) },
-            errorInvalidManifest = getString(R.string.update_manifest_invalid),
-            errorNetwork = { getString(R.string.update_error_network, it) }
+            http = { getString(R.string.update_error_http, it) },
+            invalid = getString(R.string.update_manifest_invalid),
+            network = getString(R.string.update_error_network)
         )
-        wipeStaleUpdateUrl()
         findViewById<TextView>(R.id.tvUpdateInfo).text = getString(R.string.update_current_version, UpdateChecker.APP_VERSION)
         findViewById<Button>(R.id.btnCheckUpdate).setOnClickListener {
             checkUpdate(manual = true)
@@ -591,34 +572,25 @@ class MainActivity : Activity() {
     }
 
     private fun checkUpdate(manual: Boolean) {
-        val url = UpdateChecker.DEFAULT_UPDATE_MANIFEST_URL
         val tvInfo = findViewById<TextView>(R.id.tvUpdateInfo)
         // v2.2 defect B: a click must be VISIBLE immediately — never a
         // silent no-op. The card then lands on exactly one outcome:
         // 已是最新版本 / 发现新版本 / 检查失败：<plain reason>.
         if (manual) tvInfo.text = getString(R.string.update_checking, UpdateChecker.APP_VERSION)
         Thread {
-            val report = UpdateChecker.fetchManifestReport(url)
-            if (report.partnerVersion != null) {
-                updatePrefs().edit().putString("partner_latest_version", report.partnerVersion).apply()
-            }
+            val report = UpdateChecker.check()
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 val info = report.info
                 when {
-                    report.unpublished -> {
-                        tvInfo.text = getString(R.string.update_unpublished_v3)
-                        if (manual) Toast.makeText(this, R.string.update_unpublished_v3, Toast.LENGTH_SHORT).show()
-                    }
-                    report.error != null || info == null -> {
-                        // Nobody asked for the check made at start, so only a tap hears that it failed.
-                        if (manual) tvInfo.text = getString(R.string.update_check_failed_card, report.error ?: getString(R.string.update_manifest_invalid))
-                    }
+                    // Nobody asked for the check made at start, so only a tap hears that it failed.
+                    info == null -> if (manual) tvInfo.text = getString(R.string.update_check_failed_card, report.error)
                     UpdateChecker.isNewer(info.version) -> {
+                        val notes = if (resources.configuration.locales[0].language == "zh") info.notesZh else info.notesEn
                         tvInfo.text = getString(R.string.update_found_card, info.version, UpdateChecker.APP_VERSION)
                         AlertDialog.Builder(this)
                             .setTitle(getString(R.string.update_found_title, info.version))
-                            .setMessage(info.notes.ifEmpty { getString(R.string.update_found_default_notes) })
+                            .setMessage(notes.ifEmpty { getString(R.string.update_found_default_notes) })
                             .setPositiveButton(getString(R.string.update_download_install)) { _, _ -> downloadUpdate(info) }
                             .setNegativeButton(getString(R.string.action_later), null)
                             .open()
@@ -637,9 +609,9 @@ class MainActivity : Activity() {
         tvInfo.text = getString(R.string.update_downloading_card, info.version)
         Toast.makeText(this, getString(R.string.update_downloading_toast), Toast.LENGTH_SHORT).show()
         Thread {
-            val dest = File(cacheDir, "listalk-update-${java.util.UUID.randomUUID()}.apk")
-            val okDownload = UpdateChecker.downloadTo(info.url, dest)
-            // Tamper gate: SHA-256 must match the manifest or we abort.
+            cacheDir.listFiles { f -> f.name.startsWith("update-") }?.forEach { it.delete() }
+            val dest = File(cacheDir, "update-${java.util.UUID.randomUUID()}.apk")
+            val okDownload = UpdateChecker.download(info.version, dest)
             val okVerify = okDownload && UpdateChecker.verify(dest, info.sha256) &&
                 UpdateChecker.isUpgradeOfThisApp(this, dest, info.version)
             runOnUiThread {
@@ -684,7 +656,7 @@ class MainActivity : Activity() {
             return
         }
         try {
-            startActivity(UpdateInstaller.installIntent(this, apk))
+            startActivity(UpdateInstaller.installIntent(apk))
         } catch (e: Exception) {
             Toast.makeText(this, getString(R.string.installer_failed_toast, e.message.toString()), Toast.LENGTH_LONG).show()
         }
@@ -973,7 +945,7 @@ class MainActivity : Activity() {
     private fun refreshCamera(connected: Boolean) {
         val e = AudioEngine
         val on = e.cameraRelayActive
-        // Sharing ends when LisTalk leaves the screen, so the screen must not time out.
+        // Sharing ends when the app leaves the screen, so the screen must not time out.
         if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         cardCamera.visibility = if (connected) View.VISIBLE else View.GONE
@@ -1704,7 +1676,7 @@ class MainActivity : Activity() {
         nameTv.layoutParams = nlp
         nameRow.addView(nameTv)
         when {
-            v.versionMismatch || partnerVersionDiffers(v) -> nameRow.addView(badgeView(getString(R.string.badge_pc_version_mismatch), error))
+            v.versionMismatch -> nameRow.addView(badgeView(getString(R.string.badge_pc_version_mismatch), error))
             v.connected && v.rttMs >= 0 -> {
                 val (col, word) = when {
                     v.rttMs < 30 -> skin.okText to getString(R.string.quality_good)
@@ -1983,19 +1955,6 @@ class MainActivity : Activity() {
         menu.show()
     }
 
-    /** True when the card PC's version differs (major.minor) from the newest
-     *  windows version recorded by the last update-manifest fetch. */
-    private fun partnerVersionDiffers(v: AudioEngine.DeviceView): Boolean {
-        if (v.pcAppVersion.isEmpty()) return false
-        val latest = updatePrefs().getString("partner_latest_version", "") ?: ""
-        if (latest.isEmpty()) return false
-        fun mm(x: String): Pair<Int, Int> {
-            val parts = x.split(".")
-            return (parts.getOrNull(0)?.toIntOrNull() ?: 0) to (parts.getOrNull(1)?.toIntOrNull() ?: 0)
-        }
-        return mm(v.pcAppVersion) != mm(latest)
-    }
-
     private fun formatLastSeen(ms: Long): String {
         if (ms <= 0) return getString(R.string.last_seen_never)
         val then = Calendar.getInstance().apply { timeInMillis = ms }
@@ -2049,7 +2008,7 @@ class MainActivity : Activity() {
         overlayScan.visibility = View.GONE
         overlayScan.alpha = 1f
         overlayScan.translationX = 0f
-        syncBackCallbackRegistration()
+        overlayChanged()
     }
 
     private fun onQrResult(text: String) {
@@ -2058,7 +2017,7 @@ class MainActivity : Activity() {
         val token = o?.optString("token") ?: ""
         val ip = o?.optString("ip") ?: ""
         if (o == null || o.optString("app") != "AirBridge" || deviceId.isEmpty() || token.isEmpty() || ip.isEmpty()) {
-            tvScanHint.text = getString(R.string.scan_not_soundrelay_qr)
+            tvScanHint.text = getString(R.string.scan_not_our_qr)
             tvScanHint.setTextColor(getColor(R.color.scan_error))
             qrScanner?.resume()
             return

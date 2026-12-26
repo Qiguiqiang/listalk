@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # ============================================================================
-# Phone Audio Bridge — Linux virtual audio devices setup
+# LisTalkCam reference peer — virtual audio devices on Linux
 #
 # Creates, via pactl (works on BOTH PipeWire's pipewire-pulse and classic
 # PulseAudio — no separate code path):
 #
 #   1) Virtual MICROPHONE other apps can record from:
 #        null-sink  "PhoneMic"            <- the PC app plays phone-mic audio here
-#        remap-src  "PhoneMicSource"      <- apps pick "PhoneAudioBridge-Mic"
+#        remap-src  "PhoneMicSource"      <- apps pick "LisTalkCam-Mic"
 #      (master = PhoneMic.monitor)
 #
 #   2) Virtual SPEAKER sink to capture PC sound for the phone:
@@ -87,13 +87,13 @@ load() {
 
 echo "[1/3] 创建虚拟麦克风（其他应用把它当麦克风，PC 端把手机声音播进来）…"
 load module-null-sink sink_name=$SINK_MIC \
-    sink_properties="device.description=PhoneAudioBridge-Mic rate=48000 channels=1"
+    sink_properties="device.description=LisTalkCam-Mic rate=48000 channels=1"
 load module-remap-source master=$SINK_MIC.monitor source_name=$SRC_MIC \
-    source_properties="device.description=PhoneAudioBridge-Mic rate=48000 channels=1"
+    source_properties="device.description=LisTalkCam-Mic rate=48000 channels=1"
 
 echo "[2/3] 创建虚拟扬声器汇（应用把声音播到这里 = 发到手机）…"
 load module-null-sink sink_name=$SINK_SPK \
-    sink_properties="device.description=PhoneAudioBridge-Speaker rate=48000 channels=1"
+    sink_properties="device.description=LisTalkCam-Speaker rate=48000 channels=1"
 
 if [ "$LOOPBACK" = "1" ]; then
     DEFAULT_SINK=$(pactl get-default-sink 2>/dev/null || echo "")
@@ -111,12 +111,12 @@ echo
 echo "============================================================"
 echo "完成。接下来："
 echo " 1) 启动 PC 端： ./start_linux.sh"
-echo "    它会自动偏好名为 PhoneAudioBridge 的虚拟设备；若列表里只有"
+echo "    它会优先选名字以 LisTalkCam 开头的虚拟设备；若列表里只有"
 echo "    pulse/pipewire 聚合设备，就选它，再用下面的默认设备路由兜底。"
-echo " 2) 让其他应用用手机麦克风： 在应用里选麦克风“PhoneAudioBridge-Mic”，"
+echo " 2) 让其他应用用手机麦克风： 在应用里选麦克风“LisTalkCam-Mic”，"
 echo "    或设为系统默认： pactl set-default-source $SRC_MIC"
 echo " 3) 把某个应用的声音发到手机： 在 pavucontrol 的“播放”页把该应用"
-echo "    输出切到“PhoneAudioBridge-Speaker”，或设系统默认输出："
+echo "    输出切到“LisTalkCam-Speaker”，或设系统默认输出："
 echo "        pactl set-default-sink $SINK_SPK"
 echo " 4) 卸载虚拟设备： ./setup_linux_virtual.sh --teardown"
 echo "============================================================"

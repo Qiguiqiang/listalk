@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The real windows, drawn without a screen: pictures to look at, plus checks of states, both
+       languages and names. Runs on a scratch profile: no phone, no audio device, no network. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- The app is published with its own .NET inside; this runs on the installed one. -->
+    <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../LisTalkCam/LisTalkCam.csproj" />
+    <PackageReference Include="Avalonia.Headless" Version="11.2.0" />
+  </ItemGroup>
+</Project>

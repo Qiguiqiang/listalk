@@ -3,7 +3,7 @@ using System.Net.Sockets;
 using System.Buffers.Binary;
 using System.Text;
 using System.Text.Json;
-using AirBridge;
+using LisTalkCam;
 using SkiaSharp;
 
 if(args.Length==2 && args[0]=="--make-jpeg"){
@@ -152,7 +152,7 @@ try{
     Wait(()=>cfg.PairCode!=guessed,"ten wrong codes change the code");
 } finally {engine.Stop();}
 
-namespace AirBridge {
+namespace LisTalkCam {
  public sealed partial class BridgeEngine {
     // Compile-time-only staging: bind loopback and run production loops, never start
     // discovery/broadcast/audio devices or persist real account configuration.

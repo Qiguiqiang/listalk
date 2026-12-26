@@ -2,8 +2,7 @@ import com.qi.phoneaudiobridge.Protocol
 import kotlin.math.abs
 
 /**
- * JVM tests for the volume-stream fix (design: work-v2/android-volume-streams.md
- * §3.4/§4.6): the TYPE_SET_VOLUME packet number and the single percent<->gain
+ * JVM tests for the volume mapping: the TYPE_SET_VOLUME packet number and the single percent<->gain
  * mapping every volume surface converts through (PC slider percent 0..100,
  * phone per-device gain 0..1). The C# end mirrors these functions exactly
  * (Protocol.cs GainForPercent/PercentForGain); the consistency checker pins

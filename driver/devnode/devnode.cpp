@@ -1,5 +1,5 @@
 // devnode.exe - tiny SetupAPI helper that replaces the WDK devcon.exe calls
-// used by the LisTalk/SoundRelay driver installer.
+// used by install.bat of the virtual audio driver.
 //
 // Why this exists: devcon.exe ships only with the WDK, so on a normal user
 // machine the installer's device-node step silently never ran and the

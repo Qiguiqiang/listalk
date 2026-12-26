@@ -30,22 +30,17 @@ object Protocol {
     /** PC presence beacon, broadcast every 1 s: JSON {name, os, deviceId}. */
     const val TYPE_BEACON = 11
 
-    // ---- camera relay (wave 4, plan §B.2): same port, same 16-byte header.
-    // Negotiated via the "caps":["video1"] field in HELLO / HELLO_ACK —
-    // PROTO_VERSION deliberately stays 2 so old endpoints never misreport
-    // a version mismatch over an optional feature. ----
-    /** Phone → PC, JSON {codec,width,height,fps,rotation,mirrored,lensFacing,csd(base64 SPS+PPS)}; sent x3 on (re)start. */
+    // ---- camera: same port, same header, agreed on by "caps" in HELLO / HELLO_ACK ----
+    /** Phone → PC, JSON {request,streamId,codec,width,height,fps,rotation,mirrored,lensFacing}; sent x3. */
     const val TYPE_VIDEO_CONFIG = 12
-    /** Phone → PC, binary: 10-byte fragmentation subheader + H.264 AU chunk (see VideoPackets). */
+    /** Phone → PC, binary: request ID, 10-byte fragment header, part of a JPEG (see VideoPackets). */
     const val TYPE_VIDEO_DATA = 13
-    /** Both ways, JSON: PC {action:"start"/"stop", quality} / phone {action:"state", streaming, reason?}. */
+    /** Both ways, JSON {action,request,…}: PC "request" / "stop", phone "offer" / "state". */
     const val TYPE_VIDEO_CTRL = 14
-    /** PC → phone, empty: decoder needs a fresh IDR; phone rate-limits to >=500 ms. */
+    /** Not used: it asked a video codec for a whole picture, and every JPEG is one. */
     const val TYPE_VIDEO_KEYFRAME_REQ = 15
 
-    /** Capability token for the camera relay, carried in HELLO / HELLO_ACK "caps". */
-    const val CAP_VIDEO1 = "video1"
-    /** Camera sharing as shipped: JPEG frames, opened only by a tap on the phone. */
+    /** JPEG frames, opened only by a tap on the phone. */
     const val CAP_CAMERA = "camera-consent-jpeg1"
     /** PC only: it answers VIDEO_CTRL {action:"offer"}, so sharing can start on the phone. */
     const val CAP_CAMERA_OFFER = "camera-offer1"
@@ -94,8 +89,7 @@ object Protocol {
     fun frameSamples(rateCode: Int): Int = rateHz(rateCode) / 100
 
     /**
-     * The single volume mapping every surface converts through (design
-     * work-v2/android-volume-streams.md §3.4): PC UI sliders speak percent
+     * The single volume mapping every surface converts through: PC UI sliders speak percent
      * (0..100), the phone's per-device gain is 0..1. Mirrored exactly by
      * Protocol.cs GainForPercent/PercentForGain; pinned by tools/TestVolume.kt.
      */

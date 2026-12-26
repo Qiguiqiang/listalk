@@ -21,15 +21,6 @@ object AppSettings {
     /** 事件通知 (auto-connect / re-entry prompts). The foreground-service
      *  notification itself is required by Android and cannot be hidden. */
     const val KEY_NOTIFICATIONS = "notifications_enabled"
-    // NOTE (FB-10/FB-7): there is deliberately no update-URL key here any
-    // more. The old "update_url" key held a user-editable manifest URL;
-    // its factory default was a stale hosted address and the settings UI
-    // saved the pre-filled value back on every check, so it shadowed the
-    // built-in GitHub URL forever. Checks now always use
-    // UpdateChecker.DEFAULT_UPDATE_MANIFEST_URL, and MainActivity wipes
-    // the stale key on startup.
-    /** Newest windows version seen in the last manifest fetch (display). */
-    const val KEY_PARTNER_LATEST = "partner_latest_version"
     /** 输出路由: 0 = 扬声器 (default), 1 = 听筒, 2 = 自动 (headset if present). */
     const val KEY_OUTPUT_ROUTE = "output_route"
     /** 麦克风灵敏度: 0 = 标准, 1 = 高灵敏 (post-chain digital gain; platform AGC off). */
@@ -55,7 +46,7 @@ object AppSettings {
     const val KEY_LANGUAGE = "language"
     /** 深浅色: "" = 跟随手机 (default), "light", "dark". Applied by Skin. */
     const val KEY_APPEARANCE = "appearance"
-    /** 主题色: "" = LisTalk 绿 (default), "system" = 手机自己的主题色, or "#RRGGBB". The same values as on the PC. */
+    /** 主题色: "" = 默认的绿色 (default), "system" = 手机自己的主题色, or "#RRGGBB". The same values as on the PC. */
     const val KEY_ACCENT = "accent_color"
 
     fun appearance(ctx: Context): String = prefs(ctx).getString(KEY_APPEARANCE, "") ?: ""

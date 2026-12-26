@@ -27,10 +27,10 @@ import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 
 /**
- * Framework-only QR scanner (UI_SPEC_MULTIDEVICE §4.2): camera2 preview on a
+ * Framework-only QR scanner: camera2 preview on a
  * TextureView + ZXing core decoding of YUV frames. No AndroidX / CameraX.
  *
- * v2 robustness fixes (see work-v2/android-rootcause.md §1):
+ * What makes it dependable:
  *  - ZXing hints pinned: POSSIBLE_FORMATS=[QR_CODE], TRY_HARDER, UTF-8.
  *  - Continuous-picture autofocus (fallback AUTO, then OFF) + AE on, so the
  *    lens actually focuses on an on-screen code.
@@ -240,7 +240,7 @@ class QrScanner(
         }
     }
 
-    /** Re-arm after a rejected (non-LisTalk) code so scanning continues. */
+    /** Re-arm after a rejected (somebody else's) code so scanning continues. */
     fun resume() {
         delivered = false
     }

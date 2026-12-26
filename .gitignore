@@ -33,3 +33,10 @@ Thumbs.db
 
 # Local JVM harness build products
 /tools/*-test.jar
+
+# Pictures drawn by SmokeTest
+renders/
+
+# The virtual audio driver: built here, and signed with a key that stays on this PC
+driver/build-output/
+driver/cert/

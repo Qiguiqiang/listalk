@@ -3,7 +3,7 @@
 A small, self-contained Windows console program (`devnode.cpp`, single file,
 no dependencies beyond `setupapi.lib` / `newdev.lib` / `cfgmgr32.lib`) that
 creates, removes, and checks the root-enumerated device node for the
-LisTalk/SoundRelay virtual audio driver (`ROOT\SimpleAudioSample`,
+virtual audio driver (`ROOT\SimpleAudioSample`,
 `SimpleAudioSample.inf`).
 
 ## Why it exists

@@ -1,0 +1,51 @@
+[English](ARCHITECTURE.md) | **简体中文**
+
+# 架构
+
+```text
+安卓手机                                         Windows 电脑（一台或多台）
+麦克风 ─ 去回声 ─ 加密 ──────────────▶ UDP ──▶ 选定的输出 ─▶ 虚拟声卡 ─▶ 其他软件
+喇叭 ◀─ 各台电脑的混音 ◀───────────── 47731 ◀── 电脑的声音，或某个设备的声音
+摄像头 ─ JPEG ───────────────────────▶      ──▶ 共享内存 ─▶ LisTalkCam 摄像头 ─▶ 其他软件
+```
+
+手机和电脑直接连接，只用一个 UDP 端口，不经过服务器。数据包格式见[协议（英文）](../PROTOCOL.md)。
+
+## 手机端
+
+Kotlin，只用安卓自带的接口，在 `app/src/main/java/com/qi/phoneaudiobridge`。
+
+| 文件 | 作用 |
+| --- | --- |
+| `AudioEngine.kt` | 会话、发现、配对、收发和混音 |
+| `SecureChannel.kt` | 密钥交换和加密 |
+| `EchoProcessor.kt`、`EchoCanceller.kt` | 从麦克风里去掉手机自己喇叭的声音 |
+| `ConsentCamera.kt` | 点过允许之后拍摄并压缩画面 |
+| `SubnetSweep.kt`、`MdnsDiscovery.kt`、`BleDiscovery.kt` | 几种找电脑的方式 |
+| `MainActivity.kt`、`Skin.kt`、`AppLocale.kt` | 界面、颜色和语言 |
+| `BridgeService.kt` | 让一切在后台继续运行 |
+
+**去回声。** 手机自带的回声消除先处理一遍（有的话）。然后应用测出喇叭到麦克风的延迟，用自适应滤波减去喇叭正在放的声音，按频段压低剩下的部分，并防止啸叫。参考信号就是实际写进喇叭的内容，也就是各台电脑混好的声音。
+
+**网络。** 连上 VPN 时，手机保留 Wi-Fi 上的连接，同时在 VPN 里另开一条。会话认的是 `deviceId`，不是地址，所以切换路由节点或地址变了也不会断。
+
+## 电脑端
+
+C# 和 Avalonia，在 `windows-native/LisTalkCam`。
+
+| 文件 | 作用 |
+| --- | --- |
+| `BridgeEngine.cs` | 协议的电脑这一端，同一时间连一台手机 |
+| `SecureChannel.cs` | 和手机端相同 |
+| `AudioService.cs`、`AudioRoutePolicy.cs` | 通过 WASAPI 播放和录音；会把手机声音原样送回去的接法会被拒绝 |
+| `CameraSession.cs`、`VirtualCameraChannel.cs`、`DesktopCamera.cs` | 接收画面，放进共享内存，登记虚拟摄像头 |
+| `Firewall.cs` | 检查 Windows 防火墙有没有放行手机，并提供放行 |
+| `Loc.cs`、`Skin.cs` | 语言和颜色 |
+
+**虚拟摄像头。** `windows-native/DirectShowCamera` 是一个小 DLL，有 32 位和 64 位两份，打包在 exe 里。Windows 把它载入正在用摄像头的软件，由它从共享内存读取最新画面。它只登记在当前用户名下，不需要管理员权限。
+
+**在别的软件里当麦克风**需要虚拟声卡，例如 VB-CABLE。[`driver/`](../driver/README.zh-CN.md) 里的驱动还没有完成。
+
+## 测试
+
+`pc/` 是用 Python 写的第三份实现。测试让手机端代码、电脑端代码和 Python 互相通信，这样同一个误解不会因为两边写错得一样而藏起来。电脑端的窗口会在没有屏幕的情况下用两种语言各画一遍。全部由 [`checks.yml`](../.github/workflows/checks.yml) 运行。真实的手机、声卡和无线环境不在覆盖范围内。

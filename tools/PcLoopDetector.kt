@@ -3,7 +3,7 @@ import kotlin.math.sqrt
 
 /**
  * Line-for-line Kotlin port of the PC-side loop detector
- * (windows-native/AirBridge/LoopDetector.cs, FB-8 graded handling) so
+ * (windows-native/LisTalkCam/LoopDetector.cs, FB-8 graded handling) so
  * the JVM harness can exercise the PC-side guard's exact algorithm —
  * the sandbox has no Windows runtime for the C# original. Constants,
  * windowing and the state machine are identical; keep them in sync

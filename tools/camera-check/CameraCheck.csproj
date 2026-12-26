@@ -1,12 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><TargetFramework>net8.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../windows-native/AirBridge/*.cs" Exclude="../../windows-native/AirBridge/*.axaml.cs;../../windows-native/AirBridge/Controls.cs;../../windows-native/AirBridge/Skin.cs;../../windows-native/AirBridge/Program.cs;../../windows-native/AirBridge/AudioService.cs;../../windows-native/AirBridge/Update.cs;../../windows-native/AirBridge/Discovery.cs" />
+    <Compile Include="../../windows-native/LisTalkCam/*.cs" Exclude="../../windows-native/LisTalkCam/*.axaml.cs;../../windows-native/LisTalkCam/Controls.cs;../../windows-native/LisTalkCam/Skin.cs;../../windows-native/LisTalkCam/Program.cs;../../windows-native/LisTalkCam/AudioService.cs;../../windows-native/LisTalkCam/Update.cs;../../windows-native/LisTalkCam/Discovery.cs" />
     <PackageReference Include="Avalonia.Desktop" Version="11.2.0" />
     <PackageReference Include="QRCoder" Version="1.6.0" />
   </ItemGroup>
-  <PropertyGroup Condition="'$(LisTalkPortablePreview)' == 'true'">
-    <TargetFramework>net10.0</TargetFramework>
-    <DefineConstants>$(DefineConstants);LISTALK_PORTABLE_PREVIEW</DefineConstants>
-  </PropertyGroup>
 </Project>

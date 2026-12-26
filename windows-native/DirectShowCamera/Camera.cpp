@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // "LisTalkCam": a user-mode DirectShow capture source that shows the phone
-// picture LisTalk publishes for the current Windows user. Whichever app opens
+// picture LisTalkCam publishes for the current Windows user. Whichever app opens
 // the camera loads this DLL. It cannot switch the phone camera on, touches no
-// device and registers nothing itself: LisTalk writes the per-user
+// device and registers nothing itself: the app writes the per-user
 // registration (DesktopCamera.cs).
 #define NOMINMAX
 #include "BgrOutput.h"

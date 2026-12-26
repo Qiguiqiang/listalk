@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Phone Audio Bridge — PC side (Windows + Linux, single file).
+LisTalkCam reference peer: the PC end of the protocol in Python, for Linux and for tests.
 
 Phone mic -> PC (played into a virtual cable so WeChat/Zoom/OBS/games can use
 the phone as their microphone) and PC sound -> phone speaker, over UDP/47731.
@@ -47,6 +47,9 @@ HEADER = struct.Struct("!HBBIQ")  # magic, type, flags, seq, timestamp_us
 assert HEADER.size == 16
 
 TYPE_AUDIO = 0
+# Asked once, here: on Windows the first answer takes a process, too slow for the receive loop.
+OS_NAME = platform.system()
+
 TYPE_DISCOVER = 1
 TYPE_DISCOVER_RESP = 2
 TYPE_HELLO = 3
@@ -166,7 +169,7 @@ def ensure_identity(cfg):
 
 
 def ensure_pair_code(cfg):
-    """6-digit pairing code, rotated every 10 minutes (UI_SPEC_MULTIDEVICE §4.4)."""
+    """6-digit pairing code, rotated every 10 minutes."""
     now = time.time()
     if not cfg.get("pair_code") or now > float(cfg.get("pair_code_expires", 0)):
         cfg["pair_code"] = f"{secrets.randbelow(900000) + 100000:06d}"
@@ -335,9 +338,9 @@ def output_device_score(name):
         score = max(score, 85)
     if "voicemeeter" in n:
         score = max(score, 80)
-    if "phoneaudiobridge-speaker" in n or "phonespeaker" in n:
+    if "listalkcam-speaker" in n or "phonespeaker" in n:
         return 0  # apps play here; never feed phone mic back into it
-    if "phoneaudiobridge-mic" in n or "phonemic" in n or "phone-mic" in n or "phone_mic" in n:
+    if "listalkcam-mic" in n or "phonemic" in n or "phone-mic" in n or "phone_mic" in n:
         score = max(score, 100)  # our Linux virtual sink (setup_linux_virtual.sh)
     if "monitor" in n:
         score = min(score, 10)  # monitors are capture-side, avoid for output
@@ -351,9 +354,9 @@ def input_device_score(name):
     score = 0
     if "cable output" in n:
         score = max(score, 100)
-    if "phoneaudiobridge-mic" in n or "phonemic" in n:
+    if "listalkcam-mic" in n or "phonemic" in n:
         return 0  # contains the phone's own mic, not the computer mix
-    if "phoneaudiobridge-speaker" in n or "phonespeaker" in n or "phone-speaker" in n or "phone_speaker" in n:
+    if "listalkcam-speaker" in n or "phonespeaker" in n or "phone-speaker" in n or "phone_speaker" in n:
         score = max(score, 100)  # our Linux virtual source
     if "monitor" in n:
         score = max(score, 95)
@@ -779,7 +782,7 @@ class Bridge:
             if self.sock is not None and self.device_id:
                 payload = json.dumps({
                     "app": "PhoneAudioBridge", "kind": "beacon",
-                    "name": socket.gethostname(), "os": platform.system(),
+                    "name": socket.gethostname(), "os": OS_NAME,
                     "deviceId": self.device_id,
                 }).encode("utf-8")
                 pkt = pack_packet(TYPE_BEACON, payload=payload, rate_code=self.rate_code)
@@ -812,7 +815,7 @@ class Bridge:
                     "app": "PhoneAudioBridge",
                     "kind": "discover_resp",
                     "name": socket.gethostname(),
-                    "os": platform.system(),
+                    "os": OS_NAME,
                     "deviceId": self.device_id,
                 }).encode("utf-8")
                 self._send(TYPE_DISCOVER_RESP, payload=resp, addr=addr)
@@ -896,7 +899,7 @@ class Bridge:
                     "rate": RATE_HZ[self.rate_code], "codec": "pcm16",
                     "deviceId": self.device_id,
                     "name": socket.gethostname(),
-                    "os": platform.system(),
+                    "os": OS_NAME,
                     "caps": [CAP_VIDEO1] if self.record_video_dir is not None else [],
                 }
                 if action == "pair":
@@ -1231,7 +1234,7 @@ def save_config(path, cfg):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Phone Audio Bridge — PC 端（Windows/Linux）")
+    ap = argparse.ArgumentParser(description="听说看参考端（Linux）")
     ap.add_argument("--list-devices", action="store_true", help="列出全部音频设备后退出")
     ap.add_argument("--input-device", type=int, default=None, help="采集设备索引（电脑声音→手机）")
     ap.add_argument("--output-device", type=int, default=None, help="播放设备索引（手机麦→电脑应用）")
@@ -1239,13 +1242,13 @@ def main(argv=None):
     ap.add_argument("--config", default=DEFAULT_CONFIG, help="配置文件路径")
     ap.add_argument("--save-config", action="store_true", help="把本次设备选择写入配置文件")
     ap.add_argument("--record-video-dir", metavar="DIR", help="启用实验性摄像接力，H.264 写入指定的现有目录；默认关闭")
-    ap.add_argument("--gui", action="store_true", help="打开 tkinter 状态窗（声音接力 SoundRelay 桌面界面）")
+    ap.add_argument("--gui", action="store_true", help="打开 tkinter 状态窗")
     args = ap.parse_args(argv)
 
     try:
         import sounddevice as sd
     except ImportError:
-        print("缺少依赖：请先运行 start_windows.bat / start_linux.sh，或执行 pip install sounddevice numpy")
+        print("缺少依赖：请先运行 start_linux.sh，或执行 pip install sounddevice numpy")
         print("（Linux 还需要系统包 libportaudio2：sudo apt install libportaudio2）")
         return 2
 
@@ -1344,10 +1347,10 @@ def print_pairing_info(bridge, cfg):
         print("[配对] 非交互输出已隐藏配对信息。请在交互终端运行，或使用 --gui 查看。")
         return
     code, _valid = bridge.pair_code_fn()
-    payload = pairing_payload(bridge.device_id, socket.gethostname(), platform.system(),
+    payload = pairing_payload(bridge.device_id, socket.gethostname(), OS_NAME,
                                local_ip(), bridge.port, bridge.token)
     print("=" * 60)
-    print(" 声音接力 SoundRelay — 配对信息")
+    print(" 听说看 — 配对信息")
     print(f" 配对码（10 分钟内有效）: {code}")
     try:
         import qrcode
@@ -1357,12 +1360,12 @@ def print_pairing_info(bridge, cfg):
         qr.print_ascii(invert=True)
     except ImportError:
         print(" （装了 qrcode 库后这里会直接打印二维码：pip install qrcode）")
-    print(" 已配对的手机打开声音接力会自动连接，无需再配对。")
+    print(" 已配对的手机打开听说看会自动连接，无需再配对。")
     print("=" * 60)
 
 
 def run_gui(bridge, cfg, config_path, pair_code_fn):
-    """tkinter status window (UI_SPEC §4 + UI_SPEC_MULTIDEVICE pairing card).
+    """tkinter status window with a pairing card.
     Same design tokens as the phone. Closing the window stops the service."""
     import threading as _threading
     import tkinter as tk
@@ -1378,7 +1381,7 @@ def run_gui(bridge, cfg, config_path, pair_code_fn):
     STROKE = "#26303F"; ACCENT = "#2CE8A5"; ACCENT_DIM = "#12362A"; SKY = "#45C7F2"
     WARN = "#FFB224"; ERROR = "#FF5C5C"; ERROR_DIM = "#3A1D22"
     TEXT1 = "#F2F5F9"; TEXT2 = "#9AA7B8"; TEXT3 = "#5F6D80"; ON_ACCENT = "#052417"
-    if platform.system() == "Windows":
+    if OS_NAME == "Windows":
         FONT = ("Microsoft YaHei UI", 10)
         FONT_B = ("Microsoft YaHei UI", 10, "bold")
         FONT_H = ("Microsoft YaHei UI", 13, "bold")
@@ -1390,7 +1393,7 @@ def run_gui(bridge, cfg, config_path, pair_code_fn):
         FONT_MONO = ("Monospace", 10)
 
     root = tk.Tk()
-    root.title("声音接力 SoundRelay")
+    root.title("听说看")
     root.geometry("520x760")
     root.resizable(False, False)
     root.configure(bg=BG)
@@ -1404,14 +1407,14 @@ def run_gui(bridge, cfg, config_path, pair_code_fn):
     status_var = tk.StringVar(value="● 未启动")
     tk.Label(hdr, textvariable=status_var, bg=BG, fg=TEXT2, font=FONT_B).pack(side="left")
     tk.Label(hdr, text=f"端口 {bridge.port}", bg=SURFACE_IN, fg=TEXT2, font=FONT).pack(side="right")
-    tk.Label(root, text="声音接力 SoundRelay · 把电脑变成手机的外接声卡",
+    tk.Label(root, text="听说看 · 把手机变成电脑的麦克风和扬声器",
              bg=BG, fg=TEXT2, font=FONT).pack(anchor="w", padx=16)
 
     # hero
     hero = card(root); hero.pack(fill="x", padx=16, pady=10)
     hero_title = tk.Label(hero, text="等待手机连接", bg=SURFACE, fg=TEXT1, font=FONT_H)
     hero_title.pack(anchor="w", padx=14, pady=(12, 0))
-    hero_sub = tk.Label(hero, text="在手机上打开声音接力，点「开始搜索」即可自动找到这台电脑",
+    hero_sub = tk.Label(hero, text="在手机上打开听说看，点「开始搜索」即可自动找到这台电脑",
                         bg=SURFACE, fg=TEXT2, font=FONT, wraplength=470, justify="left")
     hero_sub.pack(anchor="w", padx=14)
     badge_var = tk.StringVar(value="-- ms")
@@ -1455,8 +1458,8 @@ def run_gui(bridge, cfg, config_path, pair_code_fn):
     def device_badge(name, kind):
         score = input_device_score(name) if kind == "input" else output_device_score(name)
         if score <= 0:
-            return "还没检测到虚拟声卡，其他软件将选不到手机麦克风" if kind == "output" and platform.system() == "Windows" else ""
-        if "phoneaudiobridge" in name.lower():
+            return "还没检测到虚拟声卡，其他软件将选不到手机麦克风" if kind == "output" and OS_NAME == "Windows" else ""
+        if "listalkcam" in name.lower():
             return "✓ 已识别 PipeWire/PulseAudio 虚拟设备"
         return "✓ 已自动识别虚拟声卡"
 
@@ -1506,7 +1509,7 @@ def run_gui(bridge, cfg, config_path, pair_code_fn):
             qr_holder["shown"] = False
             qr_btn.config(text="显示配对二维码")
             return
-        payload = pairing_payload(bridge.device_id, socket.gethostname(), platform.system(),
+        payload = pairing_payload(bridge.device_id, socket.gethostname(), OS_NAME,
                                   local_ip(), bridge.port, bridge.token)
         try:
             import qrcode
@@ -1593,7 +1596,7 @@ def run_gui(bridge, cfg, config_path, pair_code_fn):
                 ips = sorted(set(x for x in ips if not x.startswith("127.")))
             except OSError:
                 pass
-            hero_sub.config(text="在手机上打开声音接力，点「开始搜索」即可自动找到这台电脑" +
+            hero_sub.config(text="在手机上打开听说看，点「开始搜索」即可自动找到这台电脑" +
                                  (f"\n本机 IP：{'、'.join(ips)}" if ips else ""))
             badge_var.set("-- ms"); badge.config(fg=TEXT2)
         else:

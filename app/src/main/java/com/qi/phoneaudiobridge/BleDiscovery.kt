@@ -11,8 +11,8 @@ import android.os.ParcelUuid
 import android.util.Log
 
 /**
- * BLE proximity discovery (v2): scans for the canonical LisTalk service
- * UUID (Protocol.BLE_SERVICE_UUID). Sightings are used ONLY for presence /
+ * BLE proximity discovery: scans for the service the PCs advertise
+ * (Protocol.BLE_SERVICE_UUID). Sightings are used ONLY for presence /
  * proximity (RSSI) in the nearby-device list — audio always stays on WiFi.
  *
  * The PC advertisement may carry service data under the same UUID whose

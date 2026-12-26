@@ -1,15 +1,15 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 rem ============================================================================
-rem  SoundRelay Virtual Audio Driver - BUILD + TEST-SIGN (Route A, TEST ONLY)
+rem  LisTalkCam virtual audio driver - build and test-sign
 rem  Run on the Windows build machine (VS2022 + WDK installed). No admin needed.
 rem  Output: signed driver package copied to  build-output\
 rem ============================================================================
 cd /d "%~dp0"
 
 set "PFX=%~dp0cert\driver-test-cert.pfx"
-rem TEST-ONLY throwaway certificate password (cert is in this package, self-signed)
-set "PFXPASS=AirBridge-Test-2026"
+rem The certificate is made on this PC and trusted by nobody else (make-test-cert.ps1).
+set "PFXPASS=local-test-only"
 set "SLN=%~dp0src\SimpleAudioSample\SimpleAudioSample.sln"
 set "OUT=%~dp0build-output"
 
@@ -68,6 +68,8 @@ if errorlevel 1 ( echo ERROR: devnode.exe compile failed. & goto :fail )
 if not exist "%~dp0devnode\devnode.exe" ( echo ERROR: devnode.exe was not produced. & goto :fail )
 
 echo [6/6] Test-signing .sys and catalog ...
+if not exist "%PFX%" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0make-test-cert.ps1"
+if not exist "%PFX%" ( echo ERROR: the test certificate could not be made. & goto :fail )
 "%SIGNTOOL%" sign /f "%PFX%" /p "%PFXPASS%" /fd sha256 "%PKGDIR%simpleaudiosample.sys"
 if errorlevel 1 ( echo ERROR: signing .sys failed. & goto :fail )
 "%INF2CAT%" /driver:"%PKGDIR%" /os:10_X64
@@ -85,7 +87,7 @@ copy /y "%~dp0devnode\devnode.exe" "%OUT%\" >nul
 echo.
 echo SUCCESS. Signed package is in:
 echo     %OUT%
-echo Next: reboot into Test Mode if not already (install.bat handles it), then run install.bat as Administrator.
+echo Next: install.bat
 pause
 exit /b 0
 

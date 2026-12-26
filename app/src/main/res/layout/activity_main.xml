@@ -87,7 +87,7 @@
             android:textSize="13sp"
             android:visibility="gone" />
 
-        <!-- Auto-connect / pairing banner (UI_SPEC_MULTIDEVICE §4.5/§5) -->
+        <!-- Auto-connect / pairing banner -->
         <LinearLayout
             android:id="@+id/bannerAuto"
             android:layout_width="match_parent"

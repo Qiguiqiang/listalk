@@ -1,20 +1,22 @@
-name: Android v3 signed candidate (manual, no publication)
+# Only this branch may use the signing key. "prepare" builds the package without it; "sign" signs
+# exactly those bytes, once somebody has looked at them. Publishes nothing. See release/README.md.
+name: Sign the Android package
 on:
   push:
     branches: [release/android-v3]
   workflow_dispatch:
     inputs:
       operation:
-        description: "First prepare; after reviewing the exact bytes run sign"
+        description: "prepare builds, sign signs what prepare built"
         type: choice
         options: [prepare, sign]
         required: true
       unsigned_run_id:
-        description: "For sign: successful prepare run ID at this same commit"
+        description: "sign: ID of the finished prepare run of this commit"
         type: string
         required: false
       unsigned_sha256:
-        description: "For sign: independently reviewed 64-character unsigned APK SHA-256"
+        description: "sign: SHA-256 of the unsigned package that was reviewed"
         type: string
         required: false
 permissions:
@@ -24,36 +26,33 @@ jobs:
   prepare:
     if: github.ref == 'refs/heads/release/android-v3' && (github.event_name == 'push' || inputs.operation == 'prepare')
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 30
     env:
-      JAVA_OPTS: "-Xms128m -Xmx1536m"
+      JAVA_OPTS: '-Xms128m -Xmx1536m'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Build and test unsigned v3 (no secrets)
-        shell: bash
+      - name: Build and test the unsigned package
         run: |
           set -euo pipefail
-          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export JAVA_HOME="$JAVA_HOME_17_X64" KOTLINC="$RUNNER_TEMP/kotlinc/bin/kotlinc"
           curl -fsSL --retry 3 https://github.com/JetBrains/kotlin/releases/download/v1.9.24/kotlin-compiler-1.9.24.zip -o "$RUNNER_TEMP/kotlin.zip"
           echo "eb7b68e01029fa67bc8d060ee54c12018f2c60ddc438cf21db14517229aa693b  $RUNNER_TEMP/kotlin.zip" | sha256sum -c -
-          unzip -q "$RUNNER_TEMP/kotlin.zip" -d "$RUNNER_TEMP/kotlin"
-          export KOTLINC="$RUNNER_TEMP/kotlin/kotlinc/bin/kotlinc"
+          unzip -q "$RUNNER_TEMP/kotlin.zip" -d "$RUNNER_TEMP"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-34" "build-tools;34.0.0"
-          bash tools/test_android_channels.sh
           bash tools/run_jvm_tests.sh
-          bash build-android-v3.sh
-          mkdir candidate
-          cp build-manual/v3/*-unsigned.apk candidate/
-          # Print the digest for independent review; sign never rebuilds these bytes.
-          (cd candidate && sha256sum *.apk | tee SHA256SUMS)
-          printf '%s\n' "$GITHUB_SHA" > candidate/source-commit.txt
-          git diff --exit-code -- update.json update-v3.json
+          bash tools/test_update_feed.sh
+          bash build-android.sh
+          python3 release/test_android.py
+          mkdir unsigned
+          cp build-manual/*-unsigned.apk unsigned/
+          printf '%s\n' "$GITHUB_SHA" > unsigned/source-commit.txt
+          sha256sum unsigned/*.apk
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: listalk-android-v3-unsigned-candidate
-          path: candidate/
+          name: LisTalkCam-Android-unsigned
+          path: unsigned/
           if-no-files-found: error
           retention-days: 14
   sign:
@@ -61,64 +60,56 @@ jobs:
     environment: android-release-signing
     runs-on: ubuntu-24.04
     timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.unsigned_run_id }}
+      REVIEWED: ${{ inputs.unsigned_sha256 }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Confirm prepared run provenance
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.unsigned_run_id }}
-          APPROVED: ${{ inputs.unsigned_sha256 }}
+      - name: The run named here built this very commit
         run: |
           set -euo pipefail
-          [[ "$RUN_ID" =~ ^[0-9]+$ && "$APPROVED" =~ ^[0-9a-f]{64}$ ]]
-          gh api "/repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > "$RUNNER_TEMP/prepare-run.json"
+          [[ "$RUN_ID" =~ ^[0-9]+$ && "$REVIEWED" =~ ^[0-9a-f]{64}$ ]]
+          gh api "/repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > "$RUNNER_TEMP/run.json"
           jq -e --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
             (.event == "push" or .event == "workflow_dispatch") and .conclusion == "success" and
             .path == ".github/workflows/sign-android-v3.yml" and .head_branch == "release/android-v3" and
             .head_sha == $sha and .head_repository.full_name == $repo
-          ' "$RUNNER_TEMP/prepare-run.json" >/dev/null
+          ' "$RUNNER_TEMP/run.json" > /dev/null
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: listalk-android-v3-unsigned-candidate
+          name: LisTalkCam-Android-unsigned
           github-token: ${{ github.token }}
           run-id: ${{ inputs.unsigned_run_id }}
-          path: candidate/
-      - name: Verify approved checksum and prepare official verifier (no secrets)
-        env:
-          APPROVED: ${{ inputs.unsigned_sha256 }}
-        shell: bash
+          path: unsigned/
+      - name: These are the reviewed bytes
         run: |
           set -euo pipefail
-          [[ "$(cat candidate/source-commit.txt)" == "$GITHUB_SHA" ]]
-          shopt -s nullglob; apks=(candidate/*-unsigned.apk); [[ ${#apks[@]} -eq 1 ]]
-          printf '%s  %s\n' "$APPROVED" "${apks[0]}" | sha256sum -c -
+          [[ "$(cat unsigned/source-commit.txt)" == "$GITHUB_SHA" ]]
+          printf '%s  %s\n' "$REVIEWED" "unsigned/LisTalkCam-$(cat VERSION)-Android-unsigned.apk" | sha256sum -c -
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;34.0.0"
-      - name: Sign reviewed bytes only
-        shell: bash
+      - name: Sign
         env:
           LISTALK_ANDROID_KEYSTORE_B64: ${{ secrets.LISTALK_ANDROID_KEYSTORE_B64 }}
           LISTALK_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.LISTALK_ANDROID_KEYSTORE_PASSWORD }}
           LISTALK_ANDROID_KEY_ALIAS: ${{ secrets.LISTALK_ANDROID_KEY_ALIAS }}
-          APPROVED: ${{ inputs.unsigned_sha256 }}
         run: |
           set -euo pipefail
           umask 077
           export JAVA_HOME="$JAVA_HOME_17_X64" PATH="$JAVA_HOME_17_X64/bin:$PATH"
-          kd="$(mktemp -d "$RUNNER_TEMP/listalk-sign.XXXXXXXX")"
-          trap 'rm -rf -- "$kd"' EXIT
-          export LISTALK_ANDROID_KEYSTORE_PATH="$kd/release.keystore"
+          keys="$(mktemp -d "$RUNNER_TEMP/keys.XXXXXXXX")"
+          trap 'rm -rf -- "$keys"' EXIT
+          export LISTALK_ANDROID_KEYSTORE_PATH="$keys/release.keystore"
           printf '%s' "$LISTALK_ANDROID_KEYSTORE_B64" | base64 --decode > "$LISTALK_ANDROID_KEYSTORE_PATH"
           unset LISTALK_ANDROID_KEYSTORE_B64
+          name="LisTalkCam-$(cat VERSION)-Android"
           mkdir signed
-          v="$(python3 -c 'from release.android_v3_manifest import cfg; print(cfg()[0])')"
-          python3 release/sign_android_v3.py "candidate/LisTalk-Android-v${v}-unsigned.apk" "signed/LisTalk-Android-v${v}.apk" "$APPROVED" > signed/verification.json
-          printf '%s\n' "$GITHUB_SHA" > signed/source-commit.txt
+          python3 release/sign_android.py "unsigned/$name-unsigned.apk" "signed/$name.apk" "$REVIEWED" | tee signed/verification.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: listalk-android-v3-signed-candidate
+          name: LisTalkCam-Android
           path: signed/
           if-no-files-found: error
           retention-days: 14

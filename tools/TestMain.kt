@@ -4,7 +4,7 @@ import com.qi.phoneaudiobridge.Protocol
 
 /** JVM harness: (1) Protocol header pack/unpack round-trip mirroring the PC
  *  Python struct "!HBBIQ"; (2) the loop guard and the playout watchdog. Prints
- *  machine-readable lines that tools/check_protocol_consistency.py compares
+ *  machine-readable lines that tools/check_protocol.py compares
  *  against the PC side. The echo removal has its own test, TestEcho.kt. */
 
 class Lcg(seed: Long) {

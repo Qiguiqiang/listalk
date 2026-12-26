@@ -1,4 +1,4 @@
-using AirBridge;
+using LisTalkCam;
 
 // Runs the shipped Windows playback policy without opening any audio or network device.
 var jb = new JitterBuffer { TargetMs = 30 };
@@ -18,34 +18,44 @@ AudioDeviceInfo Dev(string id, string name, bool loop = false, int score = 0, bo
 var speaker = Dev("speakers", "Speakers (Realtek)", def: true);
 var loop = Dev("loopback:speakers", "Speakers (Realtek) (Loopback)", true, 85);
 var mix = Dev("mix", "Stereo Mix", score: 90);
-Assert(AudioRoutePolicy.Detect(new[] {speaker, loop, mix}) == AudioRoutePolicy.Inventory.None, "physical loopback and Stereo Mix not marked as a virtual cable");
-Assert(AudioRoutePolicy.Detect(new[] {loop, Dev("c", "CABLE Input (VB-Audio Virtual Cable)")}) == AudioRoutePolicy.Inventory.ThirdParty, "real cable detected");
-Assert(AudioRoutePolicy.Detect(new[] {Dev("ab", "AirBridge Wave Microphone")}) == AudioRoutePolicy.Inventory.Branded, "legacy branded device detected");
+Assert(!new[] {speaker, loop, mix, Dev("l", "CABLE Input (VB-Audio Virtual Cable) (Loopback)", true)}.Any(AudioRoutePolicy.IsVirtual), "a speaker, its loopback and Stereo Mix are no virtual sound card");
+Assert(AudioRoutePolicy.IsVirtual(Dev("c", "CABLE Input (VB-Audio Virtual Cable)")) && AudioRoutePolicy.IsVirtual(Dev("v", "Voicemeeter Input")), "a virtual sound card is recognised");
+Assert(new[] {"扬声器 (声桥 AirBridge 虚拟音频设备)", "Microphone (SoundRelay)", "扬声器 (听说 LisTalk 虚拟音频设备)"}.All(AudioRoutePolicy.IsTestDriver) &&
+       !AudioRoutePolicy.IsTestDriver(speaker.Name) && !AudioRoutePolicy.IsTestDriver("CABLE Output (VB-Audio Virtual Cable)"), "the silent test driver of 2.x is never offered");
 Assert(AudioRoutePolicy.Pick(Array.Empty<AudioDeviceInfo>(), null) == null, "empty endpoint list");
 Assert(AudioRoutePolicy.Pick(new[] {speaker}, "removed") == null, "missing saved endpoint never falls back silently");
 Assert(AudioRoutePolicy.Pick(new[] {speaker}, "speakers") == speaker, "saved device restored on refresh");
 Assert(AudioRoutePolicy.Pick(new[] {loop, mix}, null, d => !d.IsLoopback) == mix, "first launch avoids conflicting route");
 Assert(!AudioRoutePolicy.CanOpen(false, mix, speaker) && !AudioRoutePolicy.CanOpen(true, null, speaker) && AudioRoutePolicy.CanOpen(true, mix, speaker), "service stop and incomplete routes never open audio");
 
-#if LISTALK_PORTABLE_PREVIEW
-// Run with a dedicated scratch XDG_DATA_HOME on Linux. Never create a fake
-// installed profile on a user's machine. On Windows we only assert the paths.
+// One version for both ends, and what it means.
+string root = AppContext.BaseDirectory;
+while (!File.Exists(Path.Combine(root, "VERSION"))) root = Path.GetDirectoryName(root) ?? throw new Exception("VERSION not found");
+Assert(Protocol.AppVersion == File.ReadAllText(Path.Combine(root, "VERSION")).Trim() && Protocol.ProtoVersion == 3, "the program knows the released version");
+Assert(Protocol.SameLine("3.2.0", "3.2.9") && !Protocol.SameLine("3.2.0", "3.3.0") && !Protocol.SameLine("3.2.0", "4.2.0") && !Protocol.SameLine("", "3.2.0"),
+       "fixes fit together, x.y changes need both ends");
+
 string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-string old = Path.Combine(local, "AirBridge");
-Assert(Protocol.AppVersion == "3.2.0" && Protocol.ProtoVersion == 3, "v3 identity and encrypted wire protocol");
-Assert(AppConfig.DirPath == Path.Combine(local, "LisTalk-Windows-Preview-v3") &&
-       AppSettings.FilePath.StartsWith(AppConfig.DirPath + Path.DirectorySeparatorChar), "pairing and settings have distinct preview storage");
-Assert(!new AppSettings().AutoCheckUpdates && !new AppSettings().StartOnLogin && !new AppSettings().CloseToTray,
-       "preview defaults: no installer checks, no startup entry, close exits");
-if (!OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("LISTALK_DISPOSABLE_PROFILE") == local &&
-    Directory.Exists(old) && File.ReadAllText(Path.Combine(old,"settings.json")) == "{\"Language\":\"sentinel\"}") {
-    string before = File.ReadAllText(Path.Combine(old,"config.json"));
-    var c=AppConfig.Load(); var settings=AppSettings.Load();
-    Assert(c.DeviceId!="legacy-test-identity" && settings.Language!="sentinel", "legacy profile not imported");
-    c.EnsureIdentity();c.Save();settings.Language="en";settings.Save();
-    Assert(AppConfig.Load().DeviceId==c.DeviceId && AppSettings.Load().Language=="en" &&
-           File.ReadAllText(Path.Combine(old,"config.json"))==before &&
-           File.ReadAllText(Path.Combine(old,"settings.json"))=="{\"Language\":\"sentinel\"}" &&
-           Directory.GetFiles(old).Length==2, "preview edits survive reload; legacy sentinels byte-identical");
+Assert(AppConfig.DirPath == Path.Combine(local, "LisTalkCam") && AppSettings.FilePath.StartsWith(AppConfig.DirPath + Path.DirectorySeparatorChar),
+       "settings and pairings have a folder of their own");
+Assert(new AppSettings() is { LookForUpdates: true, StartOnLogin: false, CloseToTray: false }, "defaults: says when there is an update, starts and stays only when asked");
+
+// Files are only touched where the caller made a throw-away home (XDG_DATA_HOME on Linux).
+if (!OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("LISTALK_DISPOSABLE_PROFILE") == local)
+{
+    void Write(string folder, string file, string text) { Directory.CreateDirectory(Path.Combine(local, folder)); File.WriteAllText(Path.Combine(local, folder, file), text); }
+    const string old = "LisTalk-Windows-Preview-v3";
+    Write("AirBridge", "settings.json", "{\"Language\":\"sentinel\"}");
+    AppConfig.TakeOverOldFolder();
+    Assert(!Directory.Exists(AppConfig.DirPath), "an installed 2.x is not taken over");
+    Write(old, "config.json", "{\"device_id\":\"from-3.1\"}");
+    Write(old, "settings.json", "{\"Language\":\"en\",\"AutoCheckUpdates\":false}");
+    AppConfig.TakeOverOldFolder();
+    var c = AppConfig.Load(); var settings = AppSettings.Load();
+    Assert(c.DeviceId == "from-3.1" && settings.Language == "en" && settings.LookForUpdates && !Directory.Exists(Path.Combine(local, old)), "settings of 3.1 carry on in the new folder");
+    c.EnsureIdentity(); c.Save(); settings.Language = "zh"; settings.Save();
+    Write(old, "settings.json", "{\"Language\":\"en\"}");
+    AppConfig.TakeOverOldFolder();
+    Assert(AppConfig.Load().DeviceId == "from-3.1" && AppSettings.Load().Language == "zh", "taken over once, later changes stay");
+    Assert(File.ReadAllText(Path.Combine(local, "AirBridge", "settings.json")) == "{\"Language\":\"sentinel\"}" && Directory.GetFiles(Path.Combine(local, "AirBridge")).Length == 1, "2.x files byte-identical");
 }
-#endif

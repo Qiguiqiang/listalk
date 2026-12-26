@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Net;
 using System.Reflection;
 using Avalonia;
@@ -8,9 +7,9 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Avalonia.LogicalTree;
-using AirBridge;
+using LisTalkCam;
 
-// Headless smoke harness: the judge for the 'Text1/Text3 not found' startup
+// Headless smoke harness, first written for the 'Text1/Text3 not found' startup
 // crash. Stage 1 = App.Initialize() (loads App.axaml; StyleInclude pulls in
 // Styles.axaml whose StaticResource setters evaluate during Populate).
 // Stage 2 = MainWindow construction (its own XAML + styles applied).
@@ -20,6 +19,8 @@ using AirBridge;
 // Usage: SmokeTest [output-dir]   (default: ./renders)
 string outDir = args.Length > 0 ? args[0] : "renders";
 Directory.CreateDirectory(outDir);
+// Before anything reads the settings: never those of the person running this.
+Environment.SetEnvironmentVariable("LISTALK_PROFILE_DIR", Directory.CreateTempSubdirectory("listalkcam-ui-").FullName);
 
 try
 {
@@ -226,15 +227,6 @@ try
         else if (File.Exists(settingsPath)) File.Delete(settingsPath);
     }
 
-    // -- board item #1: the vdev-hint classifier is pure logic — pin
-    // all three branches directly (no audio hardware exists headless).
-    Assert(DeviceScoring.HintForOutput(null) == DeviceScoring.VdevHint.NoVirtual, "vdev hint: no selection -> NoVirtual");
-    Assert(DeviceScoring.HintForOutput(0) == DeviceScoring.VdevHint.NoVirtual, "vdev hint: real speaker (score 0) -> NoVirtual");
-    Assert(DeviceScoring.HintForOutput(85) == DeviceScoring.VdevHint.CableFallback, "vdev hint: VB-CABLE (score 85) -> CableFallback");
-    Assert(DeviceScoring.HintForOutput(100) == DeviceScoring.VdevHint.CableFallback, "vdev hint: cable input (score 100) -> CableFallback");
-    Assert(DeviceScoring.HintForOutput(110) == DeviceScoring.VdevHint.None, "vdev hint: own driver (score 110) -> None");
-    Assert(DeviceScoring.HintForOutput(120) == DeviceScoring.VdevHint.None, "vdev hint: above own-driver threshold -> None");
-
     // -- fed state: connected & streaming --
     SetBacking(engine, "Connected", true);
     SetBacking(engine, "Peer", new IPEndPoint(IPAddress.Loopback, Protocol.Port));
@@ -296,7 +288,6 @@ try
     {
         var seeded = AppSettings.Load();
         seeded.Paused = true;
-        seeded.AutoCheckUpdates = false; // keep the second window off the network
         seeded.Save();
         var w2 = new MainWindow();
         w2.Show();
@@ -322,218 +313,30 @@ catch (Exception ex)
 
 try
 {
-    // ---- Stage 6 (wave 4): camera-relay pipeline proof. A real H.264
-    // stream is generated with ffmpeg, split into access units, pushed
-    // through the PRODUCTION packetizer + reassembler (with one whole
-    // frame dropped and fragments shuffled), decoded by the PRODUCTION
-    // ffmpeg-pipe decoder, and rendered by the real preview window.
-    // ffprobe verifies both the reassembled elementary stream and an
-    // mp4 written from the decoded frames.
-    Console.WriteLine("SMOKE: --- video stage ---");
-    int videoFails = 0;
-    void VAssert(bool cond, string what)
-    {
-        Console.WriteLine($"SMOKE: video-assert {(cond ? "ok" : "FAILED")}: {what}");
-        if (!cond) videoFails++;
-    }
-    static void VSetField(object obj, string name, object? value)
-    {
-        var f = obj.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)
-            ?? throw new InvalidOperationException($"field {name} not found on {obj.GetType().Name}");
-        f.SetValue(obj, value);
-    }
-    static string RunCapture(string exe, params string[] argv)
-    {
-        var psi = new ProcessStartInfo { FileName = exe, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-        foreach (var a in argv) psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException($"cannot start {exe}");
-        string stdout = p.StandardOutput.ReadToEnd();
-        p.WaitForExit();
-        if (p.ExitCode != 0) throw new InvalidOperationException($"{exe} exited {p.ExitCode}: {p.StandardError.ReadToEnd()}");
-        return stdout;
-    }
-    // Annex-B access-unit split: a new AU starts at a VCL NAL when the
-    // current AU already holds one (valid for the no-B-frame,
-    // one-slice-per-frame streams both ffmpeg -bf 0 and MediaCodec make).
-    static List<byte[]> SplitAccessUnits(byte[] es)
-    {
-        var nals = new List<(int type, int start, int len)>();
-        int i = 0;
-        while (i + 3 < es.Length)
-        {
-            int scLen = 0;
-            if (es[i] == 0 && es[i + 1] == 0 && es[i + 2] == 1) scLen = 3;
-            else if (i + 4 < es.Length && es[i] == 0 && es[i + 1] == 0 && es[i + 2] == 0 && es[i + 3] == 1) scLen = 4;
-            if (scLen == 0) { i++; continue; }
-            int nalStart = i;
-            int j = i + scLen;
-            int next = es.Length;
-            for (int k = j; k + 3 < es.Length; k++)
-            {
-                if (es[k] == 0 && es[k + 1] == 0 && (es[k + 2] == 1 || (k + 4 < es.Length && es[k + 2] == 0 && es[k + 3] == 1))) { next = k; break; }
-            }
-            nals.Add((es[j] & 0x1F, nalStart, next - nalStart));
-            i = next;
-            if (next >= es.Length) break;
-        }
-        var aus = new List<byte[]>();
-        using var cur = new MemoryStream();
-        bool curHasVcl = false;
-        foreach (var (type, start, len) in nals)
-        {
-            bool isVcl = type == 1 || type == 5;
-            if (isVcl && curHasVcl)
-            {
-                aus.Add(cur.ToArray());
-                cur.SetLength(0);
-                curHasVcl = false;
-            }
-            cur.Write(es, start, len);
-            if (isVcl) curHasVcl = true;
-        }
-        if (cur.Length > 0) aus.Add(cur.ToArray());
-        return aus;
-    }
-
-    // (a) the C# subheader layout must equal the JVM-pinned golden bytes
-    var golden = VideoPackets.PackSubheader(0x01020304, 5, 9, true, true, 0);
-    VAssert(golden.SequenceEqual(new byte[] { 1, 2, 3, 4, 0, 5, 0, 9, 3, 0 }),
-        "subheader golden bytes match the JVM-pinned layout");
-
-    // (b) generate a real H.264 stream: testsrc2 320x240@15, 2 s, no B-frames
-    string vidDir = Path.Combine(outDir, "video");
-    Directory.CreateDirectory(vidDir);
-    string esPath = Path.Combine(vidDir, "testsrc.h264");
-    RunCapture("ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
-        "-i", "testsrc2=size=320x240:rate=15:duration=2",
-        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-bf", "0", "-threads", "1", "-g", "15",
-        "-f", "h264", esPath);
-    var aus = SplitAccessUnits(File.ReadAllBytes(esPath));
-    VAssert(aus.Count >= 25, $"test stream split into {aus.Count} access units (expect ~30)");
-
-    // (c) packetize -> drop frame 5 whole -> shuffle frags -> reassemble
-    var reasm = new VideoReassembler();
-    var emitted = new List<byte[]>();
-    long nowMs = 1000;
-    uint seq = 0;
-    var rnd = new Random(42);
-    for (int f = 0; f < aus.Count; f++)
-    {
-        if (f == 5) continue; // whole frame lost on the wire
-        var pkts = VideoPackets.Packetize(f, aus[f], keyframe: f % 15 == 0, timestampUs: (ulong)(f * 66666), firstSeq: seq);
-        seq += (uint)pkts.Count;
-        var frags = pkts.Select(p =>
-        {
-            VideoPackets.TryParseFrag(p.AsSpan(Protocol.HeaderSize), out var fh, out var d);
-            return (fh, d);
-        }).OrderBy(_ => rnd.Next()).ToList();
-        foreach (var (fh, d) in frags)
-            emitted.AddRange(reasm.Offer(fh.FrameId, fh.FragIndex, fh.FragCount, fh.Keyframe, d, nowMs));
-        nowMs += 10;
-    }
-    emitted.AddRange(reasm.Expire(nowMs + 500)); // let the frame-5 gap expire
-    VAssert(emitted.Count == aus.Count - 1, $"reassembled {emitted.Count}/{aus.Count} AUs (frame 5 lost)");
-    VAssert(reasm.DroppedFrames == 1 && reasm.KeyframeNeeded, "loss counted once, keyframe requested");
-    var expectAus = aus.Where((_, idx) => idx != 5).ToList();
-    VAssert(emitted.Zip(expectAus).All(pr => pr.First.SequenceEqual(pr.Second)),
-        "reassembled AUs byte-identical to the originals and in order");
-
-    // (d) ffprobe verifies the reassembled elementary stream
-    string rePath = Path.Combine(vidDir, "reassembled.h264");
-    File.WriteAllBytes(rePath, emitted.SelectMany(a => a).ToArray());
-    string probe1 = RunCapture("ffprobe", "-v", "error", "-select_streams", "v:0",
-        "-show_entries", "stream=codec_name,width,height", "-of", "csv=p=0", rePath);
-    VAssert(probe1.Contains("h264") && probe1.Contains("320") && probe1.Contains("240"),
-        $"ffprobe sees h264 320x240 in the reassembled stream [{probe1.Trim()}]");
-
-    // (e) decode with the production decoder; CSD (SPS/PPS) is fed
-    // separately exactly like production (VIDEO_CONFIG.csd), so strip
-    // those NALs from the first AU's decode copy.
-    byte[] firstAu = emitted[0];
-    int csdLen = 0;
-    {
-        // SPS (7) + PPS (8) lead the first AU; find where the IDR (5) starts.
-        int pos = 0;
-        while (pos + 4 < firstAu.Length)
-        {
-            int sc = (firstAu[pos + 2] == 1) ? 3 : 4;
-            int nalType = firstAu[pos + sc] & 0x1F;
-            if (nalType == 5) { csdLen = pos; break; }
-            int nxt = pos + sc + 1;
-            bool found = false;
-            for (int k = nxt; k + 3 < firstAu.Length; k++)
-                if (firstAu[k] == 0 && firstAu[k + 1] == 0 && (firstAu[k + 2] == 1 || firstAu[k + 3] == 1)) { pos = k; found = true; break; }
-            if (!found) break;
-        }
-    }
-    byte[] csd = firstAu.Take(csdLen).ToArray();
-    VAssert(csdLen > 0, $"extracted SPS/PPS as CSD ({csdLen} B) like VIDEO_CONFIG carries");
-    var dec = new H264Decoder();
-    VAssert(dec.FfmpegPath is not null, $"ffmpeg located: {dec.FfmpegPath}");
-    var frames = new List<byte[]>();
-    dec.FrameDecoded += (bgra, w, h, _) => { lock (frames) frames.Add(bgra); };
-    VAssert(dec.Start(320, 240, csd), "production decoder started (ffmpeg pipe)");
-    for (int f = 0; f < emitted.Count; f++)
-        dec.WriteAccessUnit(f == 0 ? emitted[0].Skip(csdLen).ToArray() : emitted[f]);
-    dec.Stop(); // closes stdin: ffmpeg flushes its delayed frames
-    int decodedCount;
-    lock (frames) decodedCount = frames.Count;
-    VAssert(decodedCount >= 25, $"decoded {decodedCount} frames from {emitted.Count} AUs (expect >= 25)");
-    bool colourful = false, moving = false;
-    lock (frames)
-    {
-        if (frames.Count >= 2)
-        {
-            var distinct = new HashSet<byte>();
-            for (int s = 0; s < frames[0].Length; s += 997) distinct.Add(frames[0][s]);
-            colourful = distinct.Count > 16;
-            moving = !frames[0].SequenceEqual(frames[^1]);
-        }
-    }
-    VAssert(colourful, "decoded frame 0 is real picture content (not a blank frame)");
-    VAssert(moving, "decoded frames change over time (testsrc2 motion)");
-
-    // (f) an mp4 written from the decoded frames verifies with ffprobe
-    string mp4 = Path.Combine(vidDir, "decoded.mp4");
-    {
-        var psi = new ProcessStartInfo { FileName = "ffmpeg", RedirectStandardInput = true, RedirectStandardError = true, UseShellExecute = false };
-        foreach (var a in new[] { "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgra",
-                                  "-s", "320x240", "-r", "15", "-i", "pipe:0",
-                                  "-c:v", "libx264", "-pix_fmt", "yuv420p", mp4 })
-            psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi)!;
-        lock (frames) foreach (var fr in frames) p.StandardInput.BaseStream.Write(fr, 0, fr.Length);
-        p.StandardInput.Close();
-        p.WaitForExit();
-        VAssert(p.ExitCode == 0, "ffmpeg wrote decoded.mp4 from the decoded frames");
-    }
-    string probe2 = RunCapture("ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
-        "-show_entries", "stream=codec_name,width,height,nb_read_frames", "-of", "csv=p=0", mp4);
-    VAssert(probe2.Contains("h264") && probe2.Contains("320") && probe2.Contains("240"),
-        $"ffprobe verifies decoded.mp4 [{probe2.Trim()}]");
-
-    // (g) the real preview window renders a real decoded frame
+    // ---- Stage 6: the separate camera window shows a picture that has arrived.
+    Console.WriteLine("SMOKE: --- camera window stage ---");
     var vengine = new BridgeEngine(AppConfig.Load(), AppSettings.Load());
-    byte[] frame0;
-    lock (frames) frame0 = frames[0];
-    VSetField(vengine, "_latestFrame", frame0);
-    VSetField(vengine, "_latestFrameW", 320);
-    VSetField(vengine, "_latestFrameH", 240);
-    VSetField(vengine, "_latestFrameIndex", 1L);
+    var picture = new byte[320 * 240 * 4];
+    for (int i = 0; i < picture.Length; i++) picture[i] = i % 4 == 3 ? (byte)255 : (byte)(i / 4 % 320 * (i % 4 + 1));
+    void VSetField(string name, object? value) =>
+        (typeof(BridgeEngine).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException($"field {name} not found")).SetValue(vengine, value);
+    VSetField("_latestFrame", picture);
+    VSetField("_latestFrameW", 320);
+    VSetField("_latestFrameH", 240);
+    VSetField("_latestFrameIndex", 1L);
     typeof(BridgeEngine).GetProperty("CurrentVideoConfig")!.SetValue(vengine, new VideoStreamConfig(320, 240, 15, 0, false, "back", null));
     var preview = new VideoPreviewWindow(vengine);
     preview.Show();
     Dispatcher.UIThread.RunJobs();
-    SaveRender(preview, Path.Combine(vidDir, "preview-window.png"), 96);
-    VAssert(preview.FindControl<CameraView>("view")?.HasPicture == true, "preview window displays the decoded frame");
+    SaveRender(preview, Path.Combine(outDir, "camera-window.png"), 96);
+    if (preview.FindControl<CameraView>("view")?.HasPicture != true) throw new InvalidOperationException("the camera window stays empty");
     preview.Close();
-
-    if (videoFails > 0) throw new InvalidOperationException($"{videoFails} video assertion(s) failed");
-    Console.WriteLine("SMOKE: VIDEO STAGE OK");
+    Console.WriteLine("SMOKE: CAMERA WINDOW OK");
 }
 catch (Exception ex)
 {
-    Console.WriteLine("SMOKE: VIDEO STAGE FAILED");
+    Console.WriteLine("SMOKE: CAMERA WINDOW FAILED");
     Console.WriteLine(ex.ToString());
     return 6;
 }
@@ -564,7 +367,7 @@ try
         (obj.GetType().GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException($"method {method} not found on {obj.GetType().Name}")).Invoke(obj, args);
 
-    string[] cjkWhitelist = { "听说", "声桥", "中文" }; // brand, shipped device name, language option labels (own-script by design)
+    string[] cjkWhitelist = { "中文" }; // the language names stay in their own script
     static bool HasCjk(string s) => s.Any(c => c is >= '一' and <= '鿿');
     var enValues = new HashSet<string>(Loc.Map.Values
         .Where(v => v.Count(c => c is >= 'a' and <= 'z' or >= 'A' and <= 'Z') >= 2)
@@ -592,6 +395,7 @@ try
         var bad = texts.Where(t => HasCjk(t) && !cjkWhitelist.Any(x => t.Contains(x))).Distinct().ToList();
         foreach (var b in bad) Console.WriteLine($"SMOKE: lang-offender [{label}]: {b}");
         LAssert(bad.Count == 0, $"{label}: no CJK in {texts.Count} walked texts");
+        LAssert(w.Title == "LisTalkCam", $"{label}: one name, LisTalkCam");
     }
     void AssertNoEnglish(MainWindow w, string label)
     {
@@ -599,6 +403,11 @@ try
         var bad = texts.Where(t => enValues.Contains(t)).Distinct().ToList();
         foreach (var b in bad) Console.WriteLine($"SMOKE: lang-offender [{label}]: {b}");
         LAssert(bad.Count == 0, $"{label}: no English Map values in {texts.Count} walked texts");
+        // 听说看 is the app, 「LisTalkCam」 in quotes the camera other apps list. Nothing else may mix them.
+        var mixed = texts.Where(t => t.Replace("「LisTalkCam」", "").Contains("LisTalkCam", StringComparison.OrdinalIgnoreCase)
+            && !t.StartsWith("github.com/")).Distinct().ToList();
+        foreach (var m in mixed) Console.WriteLine($"SMOKE: name-offender [{label}]: {m}");
+        LAssert(mixed.Count == 0 && w.Title == "听说看", $"{label}: one name, 听说看");
     }
     void ShowSettingsPage(MainWindow w)
     {
@@ -635,7 +444,6 @@ try
         {
             var s = AppSettings.Load();
             s.Language = lang;
-            s.AutoCheckUpdates = false; // keep stage windows off the network
             s.Save();
         }
 
@@ -648,6 +456,9 @@ try
         LAssert(AppSettings.Load().Language == "en", "seeded Language=en survives the ctor (new field not dropped)");
         LAssert(wEn.FindControl<SegmentedControl>("segLanguage") is not null, "settings page has the segLanguage control");
         AssertNoCjk(wEn, "en-fresh");
+        // Lines already logged keep their language when it is switched; a fresh window has none of those.
+        string log = wEn.FindControl<TextBox>("txtLog")?.Text ?? "";
+        LAssert(log.Length > 0 && !HasCjk(log), $"en-fresh: the log is in English:\n{log}");
         SaveRender(wEn, Path.Combine(outDir, "window-en-1x.png"), 96);
         ShowSettingsPage(wEn);
         SaveRender(wEn, Path.Combine(outDir, "settings-en-1x.png"), 96);

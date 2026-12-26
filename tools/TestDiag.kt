@@ -4,7 +4,7 @@ import com.qi.phoneaudiobridge.DiscoveryDiag.Verdict
 /**
  * JVM tests for the SHIPPED discovery-diagnostics core (DiscoveryDiag.kt):
  * per-channel counters, the paired-probe schedule, and the plain-language
- * verdict selection from work-v2/discovery-hardening.md §5.4. The verdict
+ * verdict selection. The verdict
  * rules exist so "nothing found" stops being silent — and so the phone
  * never again blames ONLY the router when the PC's firewall or its
  * auto-reconnect setting is an equally likely cause (F13).

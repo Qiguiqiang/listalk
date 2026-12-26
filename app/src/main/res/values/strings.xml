@@ -110,8 +110,6 @@
     <string name="install_perm_msg">Allow LisTalkCam to install unknown apps in system settings, then come back and check for updates again.</string>
     <string name="action_go_settings">Open settings</string>
     <string name="installer_failed_toast">Couldn’t open the system installer: %1$s</string>
-    <string name="update_summary_failed">Failed: %1$s</string>
-    <string name="update_summary_none">none</string>
     <string name="update_error_http">Server returned HTTP %1$d</string>
     <string name="update_error_network">the update server cannot be reached. Try again later</string>
     <string name="manual_ip_hint">PC IP, e.g. 192.168.1.20</string>
@@ -121,7 +119,7 @@
     <string name="mic_perm_toast">LisTalkCam needs the microphone to start. Allow it in the system settings</string>
     <string name="scan_need_camera_perm_short">Camera permission is needed to scan — or use “Enter pairing code” below</string>
     <string name="scan_need_camera_perm_long">Camera permission is needed to scan — grant it and retry, or use “Enter pairing code” below</string>
-    <string name="scan_not_soundrelay_qr">This isn’t a LisTalkCam pairing QR code</string>
+    <string name="scan_not_our_qr">This isn’t a LisTalkCam pairing QR code</string>
     <string name="code_searching">Looking for this PC…</string>
     <string name="already_paired_banner">This PC is already paired</string>
     <string name="code_invalid_error">Pairing code not found or expired. Check it and try again.</string>
@@ -132,7 +130,7 @@
     <string name="header_online">%1$d online</string>
     <string name="header_none_online">None online</string>
     <string name="version_mismatch_title">Version mismatch</string>
-    <string name="version_mismatch_msg">Version mismatch: the PC is on v%1$s, this phone on v%2$s. Please update the PC first.</string>
+    <string name="version_mismatch_msg">The PC has version %1$s, this phone has %2$s. They only work together on the same version, so please update the older one.</string>
     <string name="action_check_update_now">Check for updates</string>
     <string name="action_got_it">Got it</string>
     <string name="reconnect_banner">Connection lost. Reconnecting… (attempt %1$d) · Streaming resumes automatically when the network recovers</string>
@@ -346,5 +344,4 @@
         <item quantity="one">%d PC connected</item>
         <item quantity="other">%d PCs connected</item>
     </plurals>
-    <string name="update_unpublished_v3">No version has been published here yet</string>
 </resources>

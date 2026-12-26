@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phone Audio Bridge — PC side launcher (Linux)
+# LisTalkCam reference peer — launcher for Linux
 # First run creates .venv and installs dependencies.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -26,7 +26,7 @@ pip install -q --upgrade pip
 pip install -q -r requirements.txt
 
 echo "============================================================"
-echo " Phone Audio Bridge — PC 端（Linux）"
+echo " 听说看参考端（Linux）"
 echo " 首次使用先运行一次： ./setup_linux_virtual.sh"
 echo " 它会创建虚拟麦克风与虚拟扬声器（PipeWire/PulseAudio）。"
 echo "============================================================"

@@ -60,8 +60,7 @@ export PATH="${JAVA_HOME:+$JAVA_HOME/bin:}$PATH"
     tools/PcLoopDetector.kt \
     tools/TestLoopPc.kt
 "$JAVA" -cp "tools/looppc-test.jar:$KOTLIN_STDLIB" TestLoopPcKt
-# volume mapping + SET_VOLUME packet tests (volume-stream fix, design
-# work-v2/android-volume-streams.md §3.4): TYPE_SET_VOLUME allocation and
+# volume mapping + SET_VOLUME packet tests: TYPE_SET_VOLUME allocation and
 # the percent<->gain mapping both ends convert volume through.
 "$KOTLINC" -jvm-target 17 -no-reflect -d tools/volume-test.jar \
     app/src/main/java/com/qi/phoneaudiobridge/Protocol.kt \

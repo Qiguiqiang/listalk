@@ -37,8 +37,16 @@ class ConsentCamera(
     private val context: Context,
     private val front: Boolean,
     private val hd: Boolean,
-    private val listener: CameraRelay.Listener,
+    private val listener: Listener,
 ) {
+    interface Listener {
+        /** The body of VIDEO_CONFIG. Always comes before the first picture it describes. */
+        fun onConfig(config: JSONObject)
+        /** One JPEG and when it was taken, on the clock of [Protocol.nowUs]. */
+        fun onFrame(jpeg: ByteArray, captureUs: Long)
+        fun onError(reason: String)
+    }
+
     private val stopped = AtomicBoolean()
     private val thread = HandlerThread("listalk-camera").apply { start() }
     private val handler = Handler(thread.looper)
@@ -158,7 +166,7 @@ class ConsentCamera(
             else if (bytes < frameBudget * 3 / 4) quality = minOf(MAX_QUALITY, quality + 2)
             // The PC refuses anything larger; the next frame is already smaller.
             if (bytes > MAX_FRAME) return
-            listener.onEncodedFrame(jpeg.toByteArray(), true, System.nanoTime() / 1000)
+            listener.onFrame(jpeg.toByteArray(), Protocol.nowUs())
         }
     }
 
@@ -172,7 +180,7 @@ class ConsentCamera(
             // Camera2 frames are never mirrored, and what the other side of a
             // call sees must not be either: writing has to stay readable.
             .put("mirrored", false).put("lensFacing", if (lensIsFront) "front" else "back")
-            .put("streamId", UUID.randomUUID().toString()), ByteArray(0))
+            .put("streamId", UUID.randomUUID().toString()))
     }
 
     /** YUV_420_888 rows may be padded and its chroma planar or interleaved; NV21 is

@@ -29,19 +29,17 @@ import kotlin.concurrent.thread
 import kotlin.math.abs
 
 /**
- * 听说 LisTalk engine — MULTI-PC edition.
+ * The engine: one session per PC, any number of PCs.
  *
  * - One session per PC; phone mic fans out to every connected PC.
  * - Speaker audio from all PCs is mixed (sum + clamp) with per-PC
  *   mute/volume before hitting the phone speaker.
  * - Paired-device registry persisted in SharedPreferences: deviceId, name,
- *   OS, last IP, pairing token, auto-connect / mic-send / speaker-receive
+ *   OS, last IP, this pair's key, auto-connect / mic-send / speaker-receive
  *   toggles, per-device volume.
- * - Presence: PCs broadcast a BEACON every 1 s (deviceId + token hash).
- *   A paired PC with auto-connect ON is connected automatically the moment
- *   its beacon appears — no tap needed. Unpaired PCs show as new devices;
- *   first tap pairs them (pairing code from the PC screen, or trust-on-
- *   first-use inside the PC's pairing window) and they are remembered.
+ * - Presence: PCs broadcast a BEACON every 1 s. A paired PC with
+ *   auto-connect ON is connected the moment its beacon appears, no tap
+ *   needed. Unpaired PCs show as new devices and are remembered once paired.
  */
 object AudioEngine {
 
@@ -81,7 +79,7 @@ object AudioEngine {
     } catch (_: Exception) { null }
 
     fun pcsConnected(n: Int): String = appContext?.resources?.getQuantityString(R.plurals.pcs_connected, n, n) ?: ""
-    private const val TAG = "AirBridge"
+    private const val TAG = "LisTalkCam"
 
     // ---------------- persistent registry ----------------
 
@@ -128,7 +126,7 @@ object AudioEngine {
         /** The secret from a scanned QR code: proves this phone to the PC, and the PC to this phone. */
         @Volatile var qrToken: String? = null
         @Volatile var channel: SecureChannel? = null
-        // pairing awaiting the user's verification-confirm (UI_SPEC_MULTIDEVICE §4.3)
+        // pairing awaiting the user's verification-confirm
         @Volatile var pendingPairToken: String? = null
         @Volatile var pendingVerifyCode: String? = null
         // auto-connect bookkeeping (§5: failure fuse, "just auto-connected" mark)
@@ -1294,7 +1292,7 @@ object AudioEngine {
         try {
             val wm = ctx.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager ?: return
             if (multicastLock == null) {
-                val lock = wm.createMulticastLock("soundrelay-discovery")
+                val lock = wm.createMulticastLock("listalkcam-discovery")
                 lock.setReferenceCounted(false)
                 lock.acquire()
                 multicastLock = lock
@@ -1304,7 +1302,7 @@ object AudioEngine {
                 val mode = if (Build.VERSION.SDK_INT >= 29)
                     android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY
                 else android.net.wifi.WifiManager.WIFI_MODE_FULL
-                val lock = wm.createWifiLock(mode, "soundrelay-engine")
+                val lock = wm.createWifiLock(mode, "listalkcam-engine")
                 lock.setReferenceCounted(false)
                 lock.acquire()
                 wifiLock = lock
@@ -1668,10 +1666,9 @@ object AudioEngine {
         lastRegistrySaveMs = System.currentTimeMillis()
     }
 
-    fun tokenHash(token: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
-    }
+    /** For the eye, in the pairing details. Never sent. */
+    private fun fingerprint(key: String): String =
+        MessageDigest.getInstance("SHA-256").digest("id:$key".toByteArray(Charsets.UTF_8)).take(8).joinToString("") { "%02x".format(it) }
 
     // ---------------- device view / UI actions ----------------
 
@@ -1925,7 +1922,7 @@ object AudioEngine {
 
     fun pairingInfo(deviceId: String): String? {
         val d = registry[deviceId] ?: return null
-        return str(R.string.pairing_info_format, d.deviceId, if (d.token.isEmpty()) "—" else tokenHash("id:" + d.token).substring(0, 16), d.lastIp)
+        return str(R.string.pairing_info_format, d.deviceId, if (d.token.isEmpty()) "—" else fingerprint(d.token), d.lastIp)
     }
 
     fun forgetDevice(deviceId: String) {
@@ -2558,10 +2555,9 @@ object AudioEngine {
         } catch (_: Exception) {}
     }
 
-    /** Unified versioning: learn the PC's appVersion/protoVersion from any
-     *  of HELLO_ACK / BEACON / DISCOVER_RESP and flag a mismatch — the UI
-     *  must surface it, never fail silently. Mismatch = protoVersion != 2
-     *  or appVersion major.minor != the phone's (UpdateChecker.APP_VERSION). */
+    /** Learn the PC's version from any of HELLO_ACK / BEACON / DISCOVER_RESP. Both ends fit
+     *  together when the first two numbers agree (Protocol.cs, SameLine); the card and a dialog
+     *  say so when they do not. */
     private fun updateVersionInfo(s: Session, o: JSONObject) {
         val av = o.optString("appVersion")
         if (av.isNotEmpty()) s.pcAppVersion = av
@@ -2573,7 +2569,7 @@ object AudioEngine {
         }
         s.versionMismatch =
             (s.pcProtoVersion > 0 && s.pcProtoVersion != Protocol.PROTO_VERSION) ||
-            (!ReleaseChannel.IS_V3 && s.pcAppVersion.isNotEmpty() && majorMinor(s.pcAppVersion) != majorMinor(UpdateChecker.APP_VERSION))
+            (s.pcAppVersion.isNotEmpty() && majorMinor(s.pcAppVersion) != majorMinor(UpdateChecker.APP_VERSION))
     }
 
     private fun onHelloAck(s: Session, channel: SecureChannel, o: JSONObject) {
@@ -2658,7 +2654,7 @@ object AudioEngine {
     @Volatile private var approvedRequest: String = ""
     @Volatile private var videoConfigJson: String? = null
 
-    private class VideoFrame(val au: ByteArray, val keyframe: Boolean, val captureUs: Long, val request:String)
+    private class VideoFrame(val jpeg: ByteArray, val captureUs: Long, val request: String)
 
     private val videoTxQueue = java.util.concurrent.ArrayBlockingQueue<VideoFrame>(3)
     private var videoTxThread: Thread? = null
@@ -2786,21 +2782,21 @@ object AudioEngine {
         var turn = 0
         val front = prefs.getBoolean(AppSettings.KEY_CAMERA_FRONT, false)
         fun current() = cameraRelay === self && cameraOwner === s && approvedRequest == request
-        val camera = ConsentCamera(ctx, front, prefs.getBoolean(AppSettings.KEY_CAMERA_HD, true), object : CameraRelay.Listener {
-            override fun onConfig(configJson: JSONObject, csdAnnexB: ByteArray) {
+        val camera = ConsentCamera(ctx, front, prefs.getBoolean(AppSettings.KEY_CAMERA_HD, true), object : ConsentCamera.Listener {
+            override fun onConfig(config: JSONObject) {
                 synchronized(this@AudioEngine) {
                     if (!current() || !eligible(s, request)) return
-                    turn = configJson.optInt("rotation")
-                    videoConfigJson = configJson.put("request", request).toString()
+                    turn = config.optInt("rotation")
+                    videoConfigJson = config.put("request", request).toString()
                     sendVideoConfigTo(s); sendVideoState(s, true, request)
                 }
             }
-            override fun onEncodedFrame(au: ByteArray, keyframe: Boolean, captureUs: Long) {
+            override fun onFrame(jpeg: ByteArray, captureUs: Long) {
                 if (!current() || !eligible(s, request)) return
                 videoFramesEncoded++
-                cameraPreview = CameraPreview(au, turn, front)
+                cameraPreview = CameraPreview(jpeg, turn, front)
                 cameraStreaming = true
-                if (!videoTxQueue.offer(VideoFrame(au, keyframe, captureUs, request))) videoDroppedQueue++
+                if (!videoTxQueue.offer(VideoFrame(jpeg, captureUs, request))) videoDroppedQueue++
             }
             override fun onError(reason: String) {
                 synchronized(this@AudioEngine) {
@@ -2859,7 +2855,7 @@ object AudioEngine {
                     continue
                 }
                 val payloads = try {
-                    VideoPackets.splitPayloads(videoFrameId, frame.au, frame.keyframe, VideoPackets.CODEC_JPEG, 32)
+                    VideoPackets.splitPayloads(videoFrameId, frame.jpeg, true, VideoPackets.CODEC_JPEG, 32)
                 } catch (_: Exception) {
                     continue
                 }
@@ -2943,7 +2939,7 @@ object AudioEngine {
         }
     }
 
-    /** A PC is asking while LisTalk is in the background. Reposted with every
+    /** A PC is asking while the app is in the background. Reposted with every
      * repeat of the request, so it disappears by itself once the PC gives up. */
     private fun postCameraAskNotification(name: String) {
         try {

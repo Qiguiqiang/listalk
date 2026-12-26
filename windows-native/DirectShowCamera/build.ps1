@@ -1,5 +1,5 @@
 # Builds LisTalkCamera64.dll and LisTalkCamera32.dll into .\bin, where
-# AirBridge.csproj picks them up, and checks both. Needs Visual Studio (or its
+# LisTalkCam.csproj picks them up, and checks both. Needs Visual Studio (or its
 # Build Tools) with the C++ workload. Changes nothing outside this folder.
 $ErrorActionPreference = 'Stop'
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'

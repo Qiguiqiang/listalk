@@ -1,6 +1,6 @@
 <Project>
-  <!-- Explicit opt-in: a normal production build still uses its original identity, settings and manifest. -->
-  <PropertyGroup Condition="'$(LisTalkPortablePreview)' == 'true'">
-    <DefineConstants>$(DefineConstants);LISTALK_PORTABLE_PREVIEW</DefineConstants>
+  <!-- One version for the phone and the PC: the VERSION file at the top of the repository. -->
+  <PropertyGroup>
+    <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../VERSION').Trim())</Version>
   </PropertyGroup>
 </Project>

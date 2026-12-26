@@ -3,13 +3,14 @@ package com.qi.phoneaudiobridge
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
-import android.content.pm.PackageManager
-import android.content.pm.PackageInfo
-import android.os.Build
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
+import android.os.Build
 import android.os.ParcelFileDescriptor
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.io.FileNotFoundException
@@ -18,78 +19,38 @@ import java.net.URL
 import java.security.MessageDigest
 
 /**
- * Online update (v2): the app checks a small JSON manifest hosted at a
- * FIXED canonical address (editable in Settings, persisted, so the user
- * can later move it to their own server):
+ * Looks for a newer version. The phone and the PC are published together under one version number
+ * and read the same small file: `{"version", "androidSha256", "notes": {"zh", "en"}}`.
  *
- *   {"android": {"version": "2.1.0", "url": "https://.../app.apk",
- *                "sha256": "<hex of the apk>", "notes": "更新说明"}}
- *
- * Flow: fetch manifest -> if version > APP_VERSION, show notes -> user
- * confirms -> download APK to cacheDir -> VERIFY SHA-256 (abort on
- * mismatch, never install) -> hand to the system installer.
- *
- * Installer route (framework-only, no AndroidX): REQUEST_INSTALL_PACKAGES
- * + the unknown-sources gate (canRequestPackageInstalls /
- * ACTION_MANAGE_UNKNOWN_APP_SOURCES) + a content:// URI served by
- * [TinyFileProvider], our own minimal ContentProvider — AndroidX
- * FileProvider is not available in this no-AndroidX project, and file://
- * URIs are rejected by the installer on API 24+.
+ * If it names a newer version the notes are shown; after a tap the package is downloaded, checked
+ * and handed to the system installer. Only the version, the checksum and the notes come from the
+ * file. The address is put together here, so the file cannot point anywhere else.
  */
 object UpdateChecker {
-    const val APP_VERSION = ReleaseChannel.APP_VERSION
-    const val DEFAULT_UPDATE_MANIFEST_URL = ReleaseChannel.DEFAULT_UPDATE_MANIFEST_URL
+    const val APP_VERSION = AppInfo.VERSION
+    const val MANIFEST_URL = "https://raw.githubusercontent.com/Qiguiqiang/listalk/main/update-v3.json"
 
-    /**
-     * User-visible templates for fetch failures / the diagnostics summary.
-     * This object must stay JVM-compilable WITHOUT Android resources (the
-     * tools/update-harness-android harness compiles it standalone), so it
-     * cannot reference R.string directly: the English defaults below keep
-     * it usable headless, and MainActivity injects the localized strings
-     * from resources at startup (see wireUpdateUi). Locale follows the
-     * system via the normal values / values-zh resource split.
-     */
-    class Strings(
-        val summaryFailed: (String) -> String,
-        val summaryNone: String,
-        val errorHttp: (Int) -> String,
-        val errorInvalidManifest: String,
-        val errorNetwork: (String) -> String
-    )
+    fun packageUrl(version: String) =
+        "https://github.com/Qiguiqiang/listalk/releases/download/v$version/LisTalkCam-$version-Android.apk"
 
-    @Volatile var strings: Strings = Strings(
-        summaryFailed = { "Failed: $it" },
-        summaryNone = "none",
-        errorHttp = { "Server returned HTTP $it" },
-        errorInvalidManifest = "Invalid update manifest (could not be parsed)",
-        errorNetwork = { "Network unreachable: $it" }
-    )
+    /** What can go wrong, in words. This file also runs without Android resources
+     *  (tools/test_update_feed.sh), so MainActivity puts the translated texts in. */
+    class Strings(val http: (Int) -> String, val invalid: String, val network: String)
 
-    data class UpdateInfo(val version: String, val url: String, val sha256: String, val notes: String)
+    @Volatile var strings = Strings({ "Server returned HTTP $it" }, "Unexpected answer", "Network unreachable")
+
+    data class UpdateInfo(val version: String, val sha256: String, val notesZh: String, val notesEn: String)
+
+    /** What a check came to: exactly one of the two is set. */
+    class Report(val info: UpdateInfo?, val error: String?)
 
     fun parseManifest(json: String): UpdateInfo? {
-        val root = try { JSONObject(json) } catch (_: Exception) { return null }
-        val a = if (ReleaseChannel.IS_V3) {
-            if (!isOurV3Channel(root) || root.optString("state") != "published") return null
-            root.optJSONObject("androidV3") ?: return null
-        } else root.optJSONObject("android") ?: return null
-        val version = a.optString("version")
-        val url = a.optString("url")
-        val sha = a.optString("sha256")
-        if (version.isEmpty() || url.isEmpty() || sha.isEmpty()) return null
-        if (ReleaseChannel.IS_V3 && (!Regex("[0-9]+\\.[0-9]+\\.[0-9]+").matches(version) ||
-                !sha.matches(Regex("[A-Fa-f0-9]{64}")) ||
-                url != "https://github.com/Qiguiqiang/listalk/releases/download/android-v$version/LisTalk-Android-v$version.apk")) return null
-        return UpdateInfo(version, url, sha, a.optString("notes"))
-    }
-
-    private fun isOurV3Channel(root: JSONObject) =
-        root.optString("channel") == "listalk-android-v3" && root.optString("packageName") == ReleaseChannel.APP_ID
-
-    fun isUnpublished(json: String): Boolean {
-        val root = try { JSONObject(json) } catch (_: Exception) { return false }
-        return ReleaseChannel.IS_V3 && isOurV3Channel(root) && root.optString("state") == "unpublished" &&
-            !root.has("androidV3") && !root.has("android")
+        val root = try { JSONObject(json) } catch (_: JSONException) { return null }
+        val version = root.optString("version")
+        val sha = root.optString("androidSha256")
+        if (!Regex("[0-9]{1,4}(\\.[0-9]{1,4}){2}").matches(version) || !Regex("[A-Fa-f0-9]{64}").matches(sha)) return null
+        val notes = root.optJSONObject("notes") ?: JSONObject()
+        return UpdateInfo(version, sha, notes.optString("zh"), notes.optString("en"))
     }
 
     /** Numeric dotted-version compare: is [remote] strictly newer than [local]? */
@@ -103,108 +64,36 @@ object UpdateChecker {
         return false
     }
 
-    fun fetchManifest(manifestUrl: String): UpdateInfo? = fetchManifestReport(manifestUrl).info
-
-    /**
-     * Full check report (v2.2 defect B): the update button must NEVER be
-     * a silent no-op, so every fetch returns what actually happened —
-     * the URL tried, the HTTP status, the parsed versions of BOTH
-     * entries, and a plain-language error when it failed. The UI renders
-     * exactly one of: up-to-date / new-version / check-failed:<reason>.
-     */
-    data class FetchReport(
-        val url: String,
-        val httpCode: Int,               // -1 = no HTTP response at all
-        val info: UpdateInfo?,           // android entry
-        val partnerVersion: String?,     // windows entry version, same manifest
-        val error: String?,              // plain-language failure reason
-        val unpublished: Boolean = false
-    ) {
-        /** One-line diagnostics summary (URL + HTTP status + versions). */
-        val summary: String
-            get() = "GET $url → " + when {
-                error != null -> strings.summaryFailed(error)
-                else -> "HTTP $httpCode · android=${info?.version ?: strings.summaryNone} · windows=${partnerVersion ?: strings.summaryNone}"
-            }
-    }
-
-    /** Diagnostics of the most recent check (shown in the update card). */
-    @Volatile var lastCheckSummary: String = ""
-        private set
-
-    fun parsePartnerVersion(json: String): String? {
-        val root = try { JSONObject(json) } catch (_: Exception) { return null }
-        val w = root.optJSONObject("windows") ?: return null
-        return w.optString("version").ifEmpty { null }
-    }
-
-    fun fetchManifestReport(manifestUrl: String): FetchReport {
+    /** Never throws and never ends without an answer. */
+    fun check(): Report {
         var conn: HttpURLConnection? = null
-        val report = try {
-            conn = (URL(manifestUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 10000
-                readTimeout = 10000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "AirBridge-Android/$APP_VERSION")
-            }
+        return try {
+            conn = open(MANIFEST_URL, 10000)
             val code = conn.responseCode
-            if (code !in 200..299) {
-                FetchReport(manifestUrl, code, null, null, strings.errorHttp(code))
-            } else {
-                val text = conn.inputStream.bufferedReader(Charsets.UTF_8).readText()
-                val info = parseManifest(text)
-                if (isUnpublished(text)) {
-                    FetchReport(manifestUrl, code, null, null, null, unpublished = true)
-                } else if (info == null) {
-                    FetchReport(manifestUrl, code, null, null, strings.errorInvalidManifest)
-                } else {
-                    FetchReport(manifestUrl, code, info, parsePartnerVersion(text), null)
-                }
-            }
+            if (code !in 200..299) Report(null, strings.http(code))
+            else parseManifest(conn.inputStream.bufferedReader(Charsets.UTF_8).readText())
+                ?.let { Report(it, null) } ?: Report(null, strings.invalid)
         } catch (e: Exception) {
-            FetchReport(manifestUrl, -1, null, null, strings.errorNetwork(e.message ?: e.javaClass.simpleName))
-        } finally {
-            conn?.disconnect()
-        }
-        lastCheckSummary = report.summary
-        try { android.util.Log.i("AirBridgeUpdate", report.summary) } catch (_: Throwable) {}
-        return report
-    }
-
-    /** Newest windows version in the same manifest (partner-state display). */
-    fun fetchPartnerVersion(manifestUrl: String): String? {
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = (URL(manifestUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 10000
-                readTimeout = 10000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "AirBridge-Android/$APP_VERSION")
-            }
-            if (conn.responseCode !in 200..299) return null
-            val text = conn.inputStream.bufferedReader(Charsets.UTF_8).readText()
-            val w = try { JSONObject(text).optJSONObject("windows") } catch (_: Exception) { null }
-            w?.optString("version")?.ifEmpty { null }
-        } catch (_: Exception) {
-            null
+            android.util.Log.w("LisTalkCam", "update check failed: $e")
+            Report(null, strings.network)
         } finally {
             conn?.disconnect()
         }
     }
 
-    fun downloadTo(fileUrl: String, dest: File): Boolean {
+    private fun open(url: String, readTimeoutMs: Int) = (URL(url).openConnection() as HttpURLConnection).apply {
+        connectTimeout = 10000
+        readTimeout = readTimeoutMs
+        instanceFollowRedirects = true
+        setRequestProperty("User-Agent", "LisTalkCam-Android/$APP_VERSION")
+    }
+
+    fun download(version: String, dest: File): Boolean {
         var conn: HttpURLConnection? = null
         return try {
-            conn = (URL(fileUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15000
-                readTimeout = 30000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "AirBridge-Android/$APP_VERSION")
-            }
+            conn = open(packageUrl(version), 30000)
             if (conn.responseCode !in 200..299) return false
-            conn.inputStream.use { input ->
-                dest.outputStream().use { output -> input.copyTo(output) }
-            }
+            conn.inputStream.use { input -> dest.outputStream().use { input.copyTo(it) } }
             dest.length() > 0
         } catch (_: Exception) {
             false
@@ -226,38 +115,33 @@ object UpdateChecker {
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
-    // Check before handing off to the OS: unlike a same-package update, an APK
-    // for a different app ID could otherwise be offered as a fresh installation.
-    @Suppress("DEPRECATION")
-    fun isUpgradeOfThisApp(context: Context, apk: File, expectedVersion: String): Boolean {
-        if (!ReleaseChannel.IS_V3) return true
-        return try {
-            val pm = context.packageManager
-            val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
-            val me = pm.getPackageInfo(context.packageName, flags)
-            val next = pm.getPackageArchiveInfo(apk.absolutePath, flags) ?: return false
-            fun code(i: PackageInfo): Long = if (Build.VERSION.SDK_INT >= 28) i.longVersionCode else i.versionCode.toLong()
-            fun signer(i: PackageInfo) = (if (Build.VERSION.SDK_INT >= 28) i.signingInfo?.apkContentsSigners else i.signatures)?.singleOrNull()
-            val currentSigner = signer(me)
-            me.packageName == ReleaseChannel.APP_ID && next.packageName == me.packageName &&
-                next.versionName == expectedVersion && code(next) > code(me) &&
-                currentSigner != null && currentSigner == signer(next)
-        } catch (_: Exception) { false }
-    }
-
-    /** The tamper gate: an APK is installed ONLY if its SHA-256 matches the manifest. */
+    /** A package is handed to the installer only if it is the published file, byte for byte. */
     fun verify(file: File, expectedSha256: String): Boolean =
-        file.exists() && sha256Hex(file).equals(expectedSha256.trim(), ignoreCase = true)
+        file.exists() && sha256Hex(file).equals(expectedSha256, ignoreCase = true)
+
+    // The installer refuses a different signer by itself, but a package with a different app ID
+    // would be offered as a new installation.
+    @Suppress("DEPRECATION")
+    fun isUpgradeOfThisApp(context: Context, apk: File, expectedVersion: String): Boolean = try {
+        val pm = context.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+        val me = pm.getPackageInfo(context.packageName, flags)
+        val next = pm.getPackageArchiveInfo(apk.absolutePath, flags)
+        fun code(i: PackageInfo): Long = if (Build.VERSION.SDK_INT >= 28) i.longVersionCode else i.versionCode.toLong()
+        fun signer(i: PackageInfo) = (if (Build.VERSION.SDK_INT >= 28) i.signingInfo?.apkContentsSigners else i.signatures)?.singleOrNull()
+        val currentSigner = signer(me)
+        next != null && next.packageName == me.packageName && next.versionName == expectedVersion &&
+            code(next) > code(me) && currentSigner != null && currentSigner == signer(next)
+    } catch (_: Exception) { false }
 }
 
 /** Hands a verified APK to the system installer via our own provider URI. */
 object UpdateInstaller {
-    const val AUTHORITY = ReleaseChannel.APP_ID + ".fileprovider"
     @Volatile var sharedFile: File? = null
 
-    fun installIntent(context: Context, apk: File): Intent {
+    fun installIntent(apk: File): Intent {
         sharedFile = apk
-        val uri = Uri.parse("content://$AUTHORITY/${apk.name}")
+        val uri = Uri.parse("content://${AppInfo.ID}.fileprovider/${apk.name}")
         return Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -267,9 +151,8 @@ object UpdateInstaller {
 }
 
 /**
- * Minimal ContentProvider serving exactly the one file registered in
- * [UpdateInstaller.sharedFile]. This replaces AndroidX FileProvider
- * (unavailable in this framework-only project) for the install intent.
+ * Serves exactly the one file registered in [UpdateInstaller.sharedFile] to the installer. It
+ * stands in for AndroidX FileProvider, which this project does without.
  */
 class TinyFileProvider : ContentProvider() {
     override fun onCreate(): Boolean = true

@@ -1,9 +1,7 @@
 package com.qi.phoneaudiobridge
 
 /**
- * Pure interaction policy for the Android UI (wave 3, plan
- * work-v2/android-interaction-and-camera-plan.md Part A). Everything in
- * this file is Android-free so the gesture/density rules are JVM-testable
+ * Pure interaction policy for the Android UI. Everything in this file is Android-free so the gesture/density rules are JVM-testable
  * (tools/TestInteraction.kt) instead of depending on a real phone:
  *
  *  - the single-overlay stack the three back channels share (A.1.1),

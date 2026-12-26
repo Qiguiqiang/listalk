@@ -81,7 +81,7 @@ static void PixelChecks() {
 
 // ------------------------------------------------------ publisher and consumer
 
-struct Publisher { // LisTalk's side of the shared memory
+struct Publisher { // the app's side of the shared memory
   HANDLE h = nullptr;
   uint8_t *p = nullptr;
   Publisher() {
@@ -96,7 +96,7 @@ struct Publisher { // LisTalk's side of the shared memory
     ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER *>(b.data())->User.Sid, &sid);
     h = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, srvcam::kTotalBytes,
                            (std::wstring(L"Local\\LisTalk.CameraFrames.v2.") + sid).c_str());
-    Want(h && GetLastError() != ERROR_ALREADY_EXISTS, "no other publisher (quit LisTalk first)");
+    Want(h && GetLastError() != ERROR_ALREADY_EXISTS, "no other publisher (quit LisTalkCam first)");
     LocalFree(sid);
     p = static_cast<uint8_t *>(MapViewOfFile(h, FILE_MAP_WRITE, 0, 0, srvcam::kTotalBytes));
     srvcam::WriterInit(p);

@@ -1,0 +1,143 @@
+# Builds and tests both ends. The Windows package of a release comes from here; the Android one is
+# signed by sign-android-v3.yml. Publishes nothing. See release/README.md.
+name: Build and test
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  DOTNET_VERSION: '10.0.405'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  android:
+    name: Android and protocol
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      JAVA_OPTS: '-Xms128m -Xmx1536m' # kotlinc's own 256 MB are not enough for the app
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Kotlin and Android SDK
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://github.com/JetBrains/kotlin/releases/download/v1.9.24/kotlin-compiler-1.9.24.zip -o "$RUNNER_TEMP/kotlin.zip"
+          echo "eb7b68e01029fa67bc8d060ee54c12018f2c60ddc438cf21db14517229aa693b  $RUNNER_TEMP/kotlin.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/kotlin.zip" -d "$RUNNER_TEMP"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-34" "build-tools;34.0.0"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "KOTLINC=$RUNNER_TEMP/kotlinc/bin/kotlinc" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/kotlinc/bin" >> "$GITHUB_PATH"
+      - name: Phone logic
+        run: |
+          bash tools/run_jvm_tests.sh
+          bash tools/test_update_feed.sh
+      - name: Both ends speak the same protocol
+        run: |
+          set -euo pipefail
+          /usr/bin/python3.12 -m venv "$RUNNER_TEMP/python"
+          "$RUNNER_TEMP/python/bin/python" -m pip install --only-binary=:all: --no-deps --require-hashes -r .github/ci/python-product-linux-x64.txt
+          "$RUNNER_TEMP/python/bin/python" pc/test_protocol.py
+          "$RUNNER_TEMP/python/bin/python" pc/test_protocol_product.py
+          "$RUNNER_TEMP/python/bin/python" tools/check_protocol.py
+          bash tools/camera-check/run.sh
+      - name: One name per language, pages in pairs
+        run: python3 tools/check_names.py
+      - name: App package
+        run: |
+          bash build-android.sh
+          python3 release/test_android.py
+
+  windows:
+    name: Windows
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      NUGET_PACKAGES: ${{ github.workspace }}\.packages
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Program logic
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          Set-Content global.json -Encoding ascii -Value "{`"sdk`":{`"version`":`"$env:DOTNET_VERSION`",`"rollForward`":`"disable`"}}"
+          dotnet run --project windows-native/ProductChecks
+          dotnet run --project windows-native/UpdateUiChecks
+      # Becomes part of the exe, so it is built, and tests itself, first.
+      - name: Virtual camera
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File windows-native/DirectShowCamera/build.ps1
+          if ($LASTEXITCODE) { throw 'Virtual camera failed' }
+      - name: Every window, in both languages
+        run: dotnet run --project windows-native/SmokeTest -- out/pictures
+      - name: Package
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          $project = 'windows-native/LisTalkCam/LisTalkCam.csproj'
+          dotnet restore $project -p:NuGetAuditMode=all -p:TreatWarningsAsErrors=true
+          dotnet publish $project -c Release --no-restore -o out/publish
+          $deps = 'windows-native/LisTalkCam/bin/Release/net10.0-windows10.0.19041.0/win-x64/LisTalkCam.deps.json'
+          python distribution/windows/package.py --exe out/publish/LisTalkCam.exe --deps $deps --packages $env:NUGET_PACKAGES --output out/release
+      # On this throw-away user only: it checks the settings of an earlier version, too.
+      - name: The packaged program starts and keeps earlier settings
+        timeout-minutes: 4
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          $version = (Get-Content VERSION).Trim()
+          Expand-Archive "out/release/LisTalkCam-$version-Windows-x64.zip" out/extracted
+          $exe = (Resolve-Path out/extracted/LisTalkCam.exe).Path
+          $info = (Get-Item $exe).VersionInfo
+          if ($info.FileVersion -ne "$version.0" -or $info.ProductName -ne 'LisTalkCam') { throw "Unexpected program: $($info.ProductName) $($info.FileVersion)" }
+          function Run([string] $check) {
+            $p = Start-Process $exe -ArgumentList $check -PassThru
+            if (-not $p.WaitForExit(60000)) { $p.Kill($true); throw "$check timed out" }
+            if ($p.ExitCode) { throw "$check returned $($p.ExitCode)" }
+          }
+          Run '--self-check'
+          $local = [Environment]::GetFolderPath('LocalApplicationData')
+          foreach ($name in 'AirBridge', 'LisTalk-Windows-Preview-v3', 'LisTalkCam') {
+            if (Test-Path (Join-Path $local $name)) { throw "Not a fresh user: $name exists" }
+          }
+          function Seed([string] $folder, [string] $config, [string] $settings) {
+            New-Item -ItemType Directory (Join-Path $local $folder) | Out-Null
+            [IO.File]::WriteAllText((Join-Path $local "$folder/config.json"), $config)
+            [IO.File]::WriteAllText((Join-Path $local "$folder/settings.json"), $settings)
+          }
+          function Hashes { (Get-ChildItem (Join-Path $local 'AirBridge') -Recurse -File | Get-FileHash).Hash -join ' ' }
+          Seed 'AirBridge' '{"device_id":"from-2.x"}' '{"Language":"zh"}'
+          Seed 'LisTalk-Windows-Preview-v3' '{"device_id":"from-3.1"}' '{"Language":"en","AutoCheckUpdates":false}'
+          $before = Hashes
+          $env:LISTALK_DISPOSABLE_WINDOWS_QA = '1'
+          Run '--profile-self-check'
+          if ((Hashes) -ne $before) { throw 'The files of an installed 2.x changed' }
+          Get-FileHash out/release/*.zip | Format-List
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: LisTalkCam-Windows
+          path: out/release/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: Windows-pictures
+          path: out/pictures/
+          if-no-files-found: ignore
+          retention-days: 7

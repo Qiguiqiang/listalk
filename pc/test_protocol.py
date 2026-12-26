@@ -72,8 +72,8 @@ def test_device_scoring():
     assert pab.output_device_score("CABLE Input (VB-Audio Virtual Cable)") == 100
     assert pab.input_device_score("CABLE Output (VB-Audio Virtual Cable)") == 100
     assert pab.input_device_score("立体声混音 (Realtek)") >= 90
-    assert pab.input_device_score("Monitor of PhoneAudioBridge-Speaker") >= 95
-    assert pab.output_device_score("PhoneAudioBridge-Mic") == 100
+    assert pab.input_device_score("Monitor of LisTalkCam-Speaker") >= 95
+    assert pab.output_device_score("LisTalkCam-Mic") == 100
     assert pab.input_device_score("Microphone (Realtek)") == 0
     assert pab.output_device_score("Speakers (Realtek)") == 0
     print("ok: virtual-device auto-detection scoring (VB-CABLE/BlackHole/monitor/stereo-mix/Linux virtual)")

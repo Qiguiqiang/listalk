@@ -1,8 +1,8 @@
 #pragma once
 // Turns the newest shared phone frame into one output picture: upright, never
 // stretched, bars where the shapes differ. Pure code over a mapped buffer, so
-// PixelChecks.cpp can test exactly what ships.
-#include "../VirtualCamera/FrameChannelCore.h"
+// CameraChecks.cpp can test exactly what ships.
+#include "FrameChannelCore.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
