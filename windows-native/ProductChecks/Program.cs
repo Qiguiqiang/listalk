@@ -32,7 +32,7 @@ Assert(!AudioRoutePolicy.CanOpen(false, mix, speaker) && !AudioRoutePolicy.CanOp
 // installed profile on a user's machine. On Windows we only assert the paths.
 string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
 string old = Path.Combine(local, "AirBridge");
-Assert(Protocol.AppVersion == "3.1.0" && Protocol.ProtoVersion == 2, "v3 identity and existing wire protocol");
+Assert(Protocol.AppVersion == "3.2.0" && Protocol.ProtoVersion == 3, "v3 identity and encrypted wire protocol");
 Assert(AppConfig.DirPath == Path.Combine(local, "LisTalk-Windows-Preview-v3") &&
        AppSettings.FilePath.StartsWith(AppConfig.DirPath + Path.DirectorySeparatorChar), "pairing and settings have distinct preview storage");
 Assert(!new AppSettings().AutoCheckUpdates && !new AppSettings().StartOnLogin && !new AppSettings().CloseToTray,

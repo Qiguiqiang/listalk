@@ -316,7 +316,7 @@ public partial class MainWindow : Window
         bannerInfo.PointerPressed += (_, _) => { bannerInfo.IsVisible = false; OpenUpdateEntry(); };
         btnAskYes.Click += (_, _) => { _engine.AcceptKnock(); Poll(); };
         btnAskNo.Click += (_, _) => { _engine.DeclineKnock(); Poll(); };
-        btnVerifyOk.Click += (_, _) => { _verifySeenUtc = _engine.LastPairUtc; _pairHintUntilUtc = default; Poll(); };
+        btnVerifyOk.Click += (_, _) => { _engine.ConfirmVerify(); _verifySeenUtc = _engine.LastPairUtc; _pairHintUntilUtc = default; Poll(); };
         btnReconnect.Click += (_, _) =>
         {
             if (btnReconnect.Tag is not NearbyDevice d) return;
@@ -339,6 +339,15 @@ public partial class MainWindow : Window
         btnToggleService.Click += (_, _) => SetServiceRunning(!_engine.Running);
         btnPause.Click += (_, _) => TogglePause();
         SyncPauseLabels(); // B-03: labels mirror the persisted Paused from the start
+        btnVerifyNo.Click += (_, _) => { _engine.RejectVerify(); Poll(); };
+        btnFirewallLater.Click += (_, _) => { _firewallLater = true; Poll(); };
+        btnFirewallFix.Click += async (_, _) =>
+        {
+            btnFirewallFix.IsEnabled = false;
+            bool ok = await _engine.Firewall.RepairAsync();
+            AppendLog(ok ? "[防火墙] 入站规则已修复" : $"[防火墙] 修复未完成：{_engine.Firewall.Detail}");
+            btnFirewallFix.IsEnabled = true; Poll();
+        };
         btnRepairFirewall.Click += async (_, _) =>
         {
             btnRepairFirewall.IsEnabled = false;
@@ -1157,6 +1166,19 @@ public partial class MainWindow : Window
         if (_trayCam is not null) { _trayCam.IsChecked = on; _trayCam.IsEnabled = on || able; }
     }
 
+    private bool _firewallLater;
+    /// <summary>Without a rule Windows drops what phones send, and nothing here would show why.</summary>
+    private void UpdateFirewall()
+    {
+        firewallBar.IsVisible = !_firewallLater && !_engine.Connected && !AppConfig.IsTestProfile
+            && _engine.Firewall.CurrentState == FirewallGuard.State.RuleMissing;
+        if (!firewallBar.IsVisible) return;
+        tvFirewall.Text = Loc.T("Windows 防火墙还没有放行听说看，手机可能连不上。点「放行」后需要管理员确认，只放行这个程序。",
+            "Windows Firewall does not let LisTalkCam through yet, so phones may fail to connect. Allowing it needs an administrator and covers this program only.");
+        btnFirewallFix.Content = Loc.T("放行", "Allow");
+        btnFirewallLater.Content = Loc.T("以后再说", "Later");
+    }
+
     /// <summary>A phone wants to connect or to pair, and waits for the answer here.</summary>
     private void UpdateAsk()
     {
@@ -1214,16 +1236,23 @@ public partial class MainWindow : Window
         }
         var s = _engine.Stats;
         var now = DateTime.UtcNow;
-        bool verify = _engine.LastVerifyCode.Length != 0 && _engine.LastPairUtc != _verifySeenUtc && now - _engine.LastPairUtc < TimeSpan.FromMinutes(2);
+        bool must = _engine.AwaitingVerify;
+        bool verify = must || _engine.LastVerifyCode.Length != 0 && _engine.LastPairUtc != _verifySeenUtc && now - _engine.LastPairUtc < TimeSpan.FromMinutes(2);
         verifyBar.IsVisible = verify || now < _pairHintUntilUtc;
         tvVerifyCode.IsVisible = verify;
         if (verify)
         {
             _pairHintUntilUtc = default;
             tvVerifyCode.Text = _engine.LastVerifyCode;
-            tvVerify.Text = Loc.F("{0} 上显示的也是这个码的话，在手机上点确认。不一样就点取消", "If {0} shows the same code, confirm on the phone. If not, cancel there", _engine.LastPairPhone);
+            tvVerify.Text = must
+                ? Loc.F("{0} 上显示的也是这个码吗？两边都确认后才会开始传声音", "Does {0} show the same code? Sound starts once both sides have confirmed", _engine.LastPairPhone)
+                : Loc.F("{0} 上显示的也是这个码的话，在手机上点确认。不一样就点取消", "If {0} shows the same code, confirm on the phone. If not, cancel there", _engine.LastPairPhone);
+            btnVerifyNo.Content = Loc.T("不一样", "Different");
+            if (must && !IsVisible) { ShowActivated = false; Show(); }
         }
-        else tvVerify.Text = Loc.T("现在到手机上的听说看里点「配对」，再核对两边显示的验证码", "Now tap Pair in LisTalkCam on the phone, then compare the codes on both screens");
+        btnVerifyNo.IsVisible = must;
+        btnVerifyOk.Content = must ? Loc.T("一样", "Same") : Loc.Tr("知道了");
+        if (!verify) tvVerify.Text = Loc.T("现在到手机上的听说看里点「配对」，再核对两边显示的验证码", "Now tap Pair in LisTalkCam on the phone, then compare the codes on both screens");
 
         double dt = Math.Max(0.1, (now - _lastPollUtc).TotalSeconds);
         _lastPollUtc = now;
@@ -1443,12 +1472,13 @@ public partial class MainWindow : Window
         tvDiscoveryStatus.Text = Loc.F("发现层：UDP 广播/信标 {0} · mDNS {1} · BLE {2}", "Discovery: UDP broadcast/beacon {0} · mDNS {1} · BLE {2}",
                 _engine.Running ? Loc.Tr("已运行") : Loc.Tr("未运行"), _mdns.Status, _ble.Status)
             + "\n" + _engine.DiscoveryHealthText;
-        btnRepairFirewall.IsVisible = !Protocol.IsPortablePreview && _engine.Firewall.CurrentState != FirewallGuard.State.Ok;
+        btnRepairFirewall.IsVisible = _engine.Firewall.CurrentState != FirewallGuard.State.Ok;
         tbScanInfo.Text = Loc.F("在手机上打开听说看，它就会出现在下面 · 已找 {0} 秒", "Open LisTalkCam on the phone and it appears below · {0} s so far", (int)(now - _discoverShownAt).TotalSeconds);
 
         tvTrayHint.IsVisible = _settings.CloseToTray;
         UpdateCamera();
         UpdateAsk();
+        UpdateFirewall();
         RebuildDeviceLists();
     }
 

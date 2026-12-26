@@ -15,6 +15,7 @@ import sys
 import threading
 
 import phone_audio_pc as pab
+from test_phone import Phone
 
 
 def test_header_roundtrip():
@@ -178,37 +179,51 @@ def test_live_receive_session_guard():
             send(other, pab.TYPE_AUDIO, b"x" * 960, seq=1)
             barrier(other)
             assert not bridge.connected and bridge.stats.rx == 0
-            send(phone, pab.TYPE_HELLO, b"[]")
-            send(phone, pab.TYPE_HELLO, b'{"deviceId":"phone", "rate":"bad"}')
+            hello = {"deviceId": "phone", "name": "phone", "rate": 48000, "pairCode": "482916"}
+            send(phone, pab.TYPE_HELLO, json.dumps(hello).encode())  # in the clear: up to 3.1 this got in
+            line = Phone(phone, addr)
+            line.hello(b"[]")
+            line.hello(b'{"deviceId":"phone", "rate":"bad"}')
+            line.hello({"deviceId": "phone", "proof": "00", "qrProof": "00"})
             barrier(phone)
             assert not bridge.connected
-            hello = {"deviceId": "phone", "name": "phone", "rate": 48000, "pairCode": "482916"}
-            send(phone, pab.TYPE_HELLO, json.dumps(hello).encode())
-            reply, _ = phone.recvfrom(4096)
-            assert pab.unpack_packet(reply)[0]["type"] == pab.TYPE_HELLO_ACK
+            line.hello(hello)
+            h, ack = line.recv()
+            assert h["type"] == pab.TYPE_HELLO_ACK and json.loads(ack)["pair"] and b"token" not in ack
             assert bridge.connected and bridge.peer == phone.getsockname()
-            send(other, pab.TYPE_AUDIO, b"x" * 960, seq=2)
-            send(other, pab.TYPE_BYE)
-            barrier(other)
-            assert bridge.connected and bridge.stats.rx == 0
-            send(phone, pab.TYPE_RATE_REQ, rate_code=7)
-            send(phone, pab.TYPE_AUDIO, b"x", seq=3)
-            send(phone, pab.TYPE_AUDIO, b"x" * 960, seq=4)
+            assert bridge.awaiting_verify and not bridge.paired_phones
+            line.send(pab.TYPE_AUDIO, b"x" * 960, seq=1)
             barrier(phone)
-            assert bridge.rate_code == pab.RATE_48K and bridge.stats.rx == 1
+            assert bridge.stats.rx == 0  # nobody has compared the codes yet
+            bridge.confirm_verify()
+            assert bridge.paired_phones["phone"]["key"] == line.pair_key
+            send(other, pab.TYPE_AUDIO, b"x" * 960, seq=2)
             send(phone, pab.TYPE_BYE)
             barrier(phone)
+            assert bridge.connected and bridge.stats.rx == 0
+            line.send(pab.TYPE_RATE_REQ, rate_code=7)
+            line.send(pab.TYPE_AUDIO, b"x", seq=3)
+            again = line.seal(pab.pack_packet(pab.TYPE_AUDIO, payload=b"x" * 960, seq=4))
+            phone.sendto(again, addr)
+            phone.sendto(again, addr)
+            barrier(phone)
+            assert bridge.rate_code == pab.RATE_48K and bridge.stats.rx == 1
+            line.send(pab.TYPE_BYE)
+            barrier(phone)
             assert not bridge.connected and len(bridge.jb) == 0
-            send(phone, pab.TYPE_AUDIO, b"x" * 960, seq=5)
+            line.send(pab.TYPE_AUDIO, b"x" * 960, seq=5)
             barrier(phone)
             assert not bridge.connected and bridge.stats.rx == 1
-            # An authenticated HELLO on another local UDP endpoint is still
-            # accepted after a legitimate network/port change.
-            hello.pop("pairCode")
-            hello["tokenHash"] = pab.token_hash(bridge.token)
-            send(other, pab.TYPE_HELLO, json.dumps(hello).encode())
-            reply, _ = other.recvfrom(4096)
-            assert pab.unpack_packet(reply)[0]["type"] == pab.TYPE_HELLO_ACK
+            # The key opens a new session from another endpoint; a proof made for the old one does not.
+            moved = Phone(other, addr)
+            hello = {"deviceId": "phone", "name": "phone", "rate": 48000, "proof": line.prove(line.pair_key, "phone")}
+            moved.hello(hello)
+            barrier(other)
+            assert not bridge.connected
+            hello["proof"] = moved.prove(line.pair_key, "phone")
+            moved.hello(hello)
+            h, ack = moved.recv()
+            assert h["type"] == pab.TYPE_HELLO_ACK and moved.proven(line.pair_key, "pc", json.loads(ack)["proof"])
             assert bridge.connected and bridge.peer == other.getsockname()
             assert worker.is_alive()
         finally:
@@ -220,28 +235,14 @@ def test_live_receive_session_guard():
 
 def test_pairing():
     token = "0123456789abcdef" * 2
-    th = pab.token_hash(token)
-    assert len(th) == 64
-    vc = pab.verify_code_for(token, "phone123")
-    assert len(vc) == 6 and vc.isdigit()
-    assert vc == pab.verify_code_for(token, "phone123")  # deterministic, both sides agree
-    # already-paired phone with correct hash -> auth
-    paired = {"phone123": {"name": "P", "lastSeen": 0}}
-    assert pab.decide_hello_auth(paired, "phone123", th, "", token, "482916", True, False)[0] == "auth"
-    # paired id but wrong hash, no code -> reject
-    assert pab.decide_hello_auth(paired, "phone123", "0" * 64, "", token, "482916", True, False)[0] == "reject"
-    # unknown phone + correct 6-digit code -> pair, issue token
-    a, issue = pab.decide_hello_auth(paired, "phone999", "", "482916", token, "482916", True, False)
-    assert a == "pair" and issue
-    # unknown phone + wrong/expired code -> reject
-    assert pab.decide_hello_auth(paired, "phone999", "", "000000", token, "482916", True, False)[0] == "reject"
-    assert pab.decide_hello_auth(paired, "phone999", "", "482916", token, "482916", False, False)[0] == "reject"
-    # QR flow: unknown phone already holding the token (hash matches) -> pair
-    a, issue = pab.decide_hello_auth({}, "phone999", th, "", token, "482916", True, False)
-    assert a == "pair" and issue
-    # first-use window only when no phones paired yet
-    assert pab.decide_hello_auth({}, "phone999", "", "", token, "482916", True, True)[0] == "pair"
-    assert pab.decide_hello_auth(paired, "phone999", "", "", token, "482916", True, True)[0] == "reject"
+    decide = pab.decide_hello_auth
+    assert decide("phone", True, False, False, True, False) == "auth"
+    assert decide("phone", False, False, False, True, False) == "reject"
+    assert decide("phone", False, False, True, True, False) == "pair"    # 6-digit code
+    assert decide("phone", False, True, False, True, False) == "pair"    # QR code
+    assert decide("phone", False, False, False, False, True) == "pair"   # first phone, just started
+    assert decide("phone", False, False, False, True, True) == "reject"
+    assert decide("", True, True, True, False, True) == "reject"
     # QR payload shape (the phone validates exactly these fields)
     payload = pab.pairing_payload("pc123", "QI-PC", "Windows", "192.168.1.20", 47731, token)
     o = json.loads(payload)
@@ -249,14 +250,16 @@ def test_pairing():
     # identity/pair-code helpers
     cfg = {}
     assert pab.ensure_identity(cfg) and cfg["device_id"] and cfg["token"]
+    old = {"device_id": "x", "token": "leaked", "paired_phones": {"p": {}}}
+    assert pab.ensure_identity(old) and old["token"] != "leaked" and not old["paired_phones"]
     assert pab.ensure_pair_code(cfg) and len(cfg["pair_code"]) == 6
     assert not pab.ensure_pair_code(cfg)  # not rotated before expiry
-    print("ok: pairing auth policy, verify code, QR payload, identity helpers")
+    print("ok: pairing auth policy, QR payload, identity helpers")
 
 
 def test_beacon_packet():
     payload = json.dumps({"app": "PhoneAudioBridge", "kind": "beacon", "name": "QI-PC",
-                          "os": "Linux", "deviceId": "pc123", "tokenHash": "ab" * 32}).encode()
+                          "os": "Linux", "deviceId": "pc123"}).encode()
     pkt = pab.pack_packet(pab.TYPE_BEACON, payload=payload)
     h, body = pab.unpack_packet(pkt)
     assert h["type"] == pab.TYPE_BEACON

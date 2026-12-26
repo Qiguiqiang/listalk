@@ -36,6 +36,7 @@ public sealed partial class BridgeEngine
         if(!Connected || ep==null || !ep.Equals(Peer) || !PhoneVideoCapable) {
             _cameraNote=()=>Loc.T("请先连接手机，并把手机上的听说看更新到最新版","Connect a phone with the latest LisTalkCam first"); return false;
         }
+        if(AwaitingVerify){ _cameraNote=()=>Loc.T("请先核对验证码","Compare the codes first"); return false; }
         StopVideo();
         _cameraPhoneId=_confirmedCameraPhoneId; _cameraEndpoint=ep; _cameraAskedMs=NowMs();
         _cameraRequest=Guid.NewGuid().ToString("N");

@@ -8,7 +8,7 @@ The phone's picture becomes a virtual camera called **LisTalkCam** that meeting 
 
 [Download the latest release](https://github.com/Qiguiqiang/listalk/releases/latest) · [Protocol](PROTOCOL.md) · [Architecture](docs/ARCHITECTURE.md)
 
-**Version 3.1.0:** [Android APK](https://github.com/Qiguiqiang/listalk/releases/tag/android-v3.1.0) · [Windows portable ZIP](https://github.com/Qiguiqiang/listalk/releases/tag/windows-portable-v3.1.0). Both ends need 3.1.0 for the camera. The phone app installs next to 2.x under its own name; stop the old one and pair the PC again. The Windows build is not signed, so Windows may ask before it runs.
+**Version 3.2.0:** [Android APK](https://github.com/Qiguiqiang/listalk/releases/tag/android-v3.2.0) · [Windows portable ZIP](https://github.com/Qiguiqiang/listalk/releases/tag/windows-portable-v3.2.0). Both ends need 3.2.0: sound, picture and control are now encrypted, older versions cannot connect, and every phone has to be paired once more. The phone app installs next to 2.x under its own name; stop the old one and pair the PC again. The Windows build is not signed, so Windows may ask before it runs.
 
 ## Features
 
@@ -31,7 +31,7 @@ Connect, then switch on **Camera → PC** on the phone (or press **Open camera**
 - Same Wi-Fi, mesh Wi-Fi, cable or USB tethering: found by itself.
 - Another subnet at home: enter it once under Settings → Other subnets.
 - OpenVPN, WireGuard, Tailscale and the like: the phone keeps its Wi-Fi connection and opens a second one inside the VPN. After pairing it remembers every address the PC has, so it finds the PC at home and away. If a PC does not show up the first time, use **Enter IP manually** with its VPN address, or scan its QR code.
-- The VPN must let the two devices reach each other over UDP 47731 (client-to-client in OpenVPN), and must not exclude LisTalkCam. On Windows, VPN adapters often count as a *public* network, where the firewall may block incoming packets.
+- The VPN must let the two devices reach each other over UDP 47731 (client-to-client in OpenVPN), and must not exclude LisTalkCam. On Windows, VPN adapters often count as a *public* network, where the firewall may block incoming packets; the Windows app offers to allow itself through.
 
 ## Get started
 
@@ -108,9 +108,9 @@ The JVM harness needs Java and Kotlin. A source checkout does not contain the AP
 
 ## Project status and limitations
 
-The current version is **3.1.0**; the 2.x update feed stays at **v2.3.2**. Real-world latency, echo cancellation and audio routing vary by phone, headphones, operating system and network. The source targets low latency; it is not a guarantee of measured end-to-end latency. The latency badge measures round-trip network time, not complete audio-path latency.
+The current version is **3.2.0**; the 2.x update feed stays at **v2.3.2**. Real-world latency, echo cancellation and audio routing vary by phone, headphones, operating system and network. The source targets low latency; it is not a guarantee of measured end-to-end latency. The latency badge measures round-trip network time, not complete audio-path latency.
 
-- Pairing uses a local token/hash mechanism; the current UDP audio transport is not end-to-end encrypted. Use a trusted local network only.
+- Sound, picture and control are encrypted between phone and PC (P-256 key exchange, AES-256-GCM). Device names and addresses are still visible on the network, and the encryption has not had an outside review.
 - Android audio focus/capture behaviour, device switching and Mesh roaming require device testing.
 - Echo removal, VPN routing and the camera were tested in simulation and on an emulator, not yet on a range of real phones.
 - Direct Bluetooth audio, direct non-network USB audio, and Opus compression remain future work. Reserved protocol fields do not mean these features are shipped.

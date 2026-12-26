@@ -1,4 +1,4 @@
-# 听说 LisTalk — Wire Protocol v1 (multi-PC + pairing)
+# 听说看 LisTalkCam — Wire Protocol v3 (multi-PC + pairing, encrypted)
 
 > Product renamed 声桥 AirBridge → 声音接力 SoundRelay (v2.2) → 听说 LisTalk
 > (v2.3.0; GitHub repo renamed soundrelay → listalk at the same time).
@@ -34,41 +34,68 @@ Sample-rate codes: `0 = 48000`, `1 = 24000`, `2 = 16000`.
 |---|---|---|
 | 0 | AUDIO | PCM16 LE mono, 10 ms frame: 960 B @48k, 480 B @24k, 320 B @16k |
 | 1 | DISCOVER | JSON `{app, kind:"discover", name, deviceId}` broadcast (phone → all) |
-| 2 | DISCOVER_RESP | JSON `{app, kind, name, os, deviceId, tokenHash, appVersion, protoVersion, ips?}` |
-| 3 | HELLO | JSON `{name, deviceId, rate, codec, appVersion, protoVersion, tokenHash?, pairCode?, pairQr?, pairTap?, speakerVolume?, caps?}` — `speakerVolume` (0.0..1.0) is this PC's per-device speaker gain as currently held on the phone; the PC initializes its 手机音量 slider from it; `caps` lists optional capabilities (see "Camera relay") |
-| 4 | HELLO_ACK | JSON `{deviceId, name, os, rate, codec, appVersion, protoVersion, token?, verifyCode?, caps?}` |
+| 2 | DISCOVER_RESP | JSON `{app, kind, name, os, deviceId, appVersion, protoVersion, ips?}` |
+| 3 | HELLO | JSON `{name, deviceId, rate, codec, appVersion, protoVersion, proof?, qrProof?, pairCode?, speakerVolume?, caps?}` — `speakerVolume` (0.0..1.0) is this PC's per-device speaker gain as currently held on the phone; the PC initializes its 手机音量 slider from it; `caps` lists optional capabilities (see "Camera relay") |
+| 4 | HELLO_ACK | JSON `{deviceId, name, os, rate, codec, appVersion, protoVersion, pair?, proof?, caps?}` |
 | 5 | PING | empty; header timestamp echoed back |
 | 6 | PONG | empty; header timestamp = the PING's |
 | 7 | RATE_REQ | flags carry the proposed new rate code |
 | 8 | RATE_ACK | flags carry the accepted rate code |
 | 9 | BYE | empty, courtesy close |
 | 10 | SET_VOLUME | JSON `{"speakerVolume":0.0..1.0}` (PC → phone): set the sending PC's per-device speaker gain on the phone — the same registry value the phone's device-card slider edits, applied at the same mix point |
-| 11 | BEACON | JSON `{app, kind:"beacon", name, os, deviceId, tokenHash, appVersion, protoVersion, ips?}` — PC broadcasts every 1 s |
+| 11 | BEACON | JSON `{app, kind:"beacon", name, os, deviceId, appVersion, protoVersion, ips?}` — PC broadcasts every 1 s |
 | 12 | VIDEO_CONFIG | JSON `{codec:"h264", width, height, fps, rotation, mirrored, lensFacing, csd}` (phone → PC): camera stream parameters; `csd` is base64 of the Annex-B SPS+PPS byte stream from the encoder. Sent 3× on every (re)start and on parameter change |
 | 13 | VIDEO_DATA | Binary (phone → PC): 10-byte fragmentation subheader + H.264 access-unit chunk (see "Camera relay" below) |
 | 14 | VIDEO_CTRL | JSON, both ways: PC → phone `{action:"start"/"stop", quality:"720p"/"1080p"}`; phone → PC `{action:"state", streaming:true/false, reason?}` |
+| 16–19 | KX1, KX2, KX3, SEALED | See "Secure channel" |
 | 15 | VIDEO_KEYFRAME_REQ | Empty (PC → phone): the decoder needs a fresh IDR; the phone rate-limits requests to ≥500 ms |
+
+## Secure channel (protocol 3)
+
+Only BEACON, DISCOVER, DISCOVER_RESP and the key exchange travel in the clear. Every other packet
+of the table above is wrapped whole, header included, in SEALED; in the clear it is ignored.
+Up to 3.1 (`protoVersion` 2) nothing was encrypted and the beacon's `tokenHash` was enough to get
+in. There is no fallback to it.
+
+In types 16–19 the header's sequence field carries `sid`, a random number the phone picks.
+
+| Packet | Payload |
+|---|---|
+| KX1, phone → PC | `commit` (32), zeros up to 97 bytes |
+| KX2, PC → phone | `nC` (32), `eC` (65) |
+| KX3, phone → PC | `nP` (32), `eP` (65), then one complete SEALED packet (the HELLO) |
+| SEALED | AES-256-GCM of the inner packet, 16-byte tag at the end |
+
+- `eP`, `eC`: fresh P-256 keys, uncompressed; `nP`, `nC`: random.
+  `commit = SHA-256("LisTalkCam commit" ‖ nP ‖ eP)`. The PC answers before it sees `eP` and drops
+  a KX3 that does not fit the commitment, so nobody in between can search for keys that yield
+  matching verify codes.
+- `T = SHA-256("LisTalkCam channel 1" ‖ sid ‖ commit ‖ nC ‖ eC ‖ nP ‖ eP)`;
+  `root = HMAC-SHA-256(T, ECDH x)`; each secret is `HMAC(root, label ‖ 0x01)` with the labels
+  `phone to pc`, `pc to phone`, `pair key`, `verify code`.
+- SEALED: the header's timestamp field is a counter from 1 per direction; IV = 4 zero bytes ‖
+  counter; the 16-byte header is authenticated. A counter seen before, or 4096 behind, is dropped.
+  A datagram grows by 32 bytes.
+- `prove(key, side) = hex HMAC(key, "LisTalkCam " ‖ side ‖ " " ‖ T)` with side `phone` or `pc`.
+  It holds for this one channel only.
 
 ## Identity & pairing
 
-- Every endpoint has a persistent `deviceId` and every PC holds a secret
-  `token`. `tokenHash = SHA-256(token)` (hex) is the only token-derived value
-  ever put on the wire in beacons; the full token travels exactly once, in a
-  HELLO_ACK over the LAN, at pairing time.
-- HELLO authentication on the PC, first match wins:
-  1. `deviceId` already paired **and** `tokenHash` matches → authenticated.
-  2. `pairCode` equals the PC's current 6-digit pairing code (rotated every
-     10 min) → **pair**: PC registers the phone, ACK carries `token` +
-     `verifyCode`.
-  3. `tokenHash` matches (QR flow — the phone scanned the PC's QR code and
-     already holds the token) → **pair**, as above.
-  4. Trust-on-first-use: PC has **no** paired phones and is within 120 s of
-     startup → **pair**, as above.
-  5. Otherwise the HELLO is ignored (no ACK).
-- `verifyCode` = 6 digits derived from `SHA-256(token + ":" + phoneDeviceId)`;
-  the PC displays it, the phone shows it on the verification-confirm screen,
-  and the user only confirms when both screens agree. The phone stores the
-  pairing in its registry **only after** that confirm.
+- Every endpoint has a persistent `deviceId`. Phone and PC share a key of their own: the channel's
+  `pair key` (hex) from when they were paired. It is never sent. The PC also has a secret `token`,
+  which appears only in its QR code. Pairings made up to 3.1 are dropped, since their shared token
+  had been sent in the clear.
+- HELLO on the PC, first match wins:
+  1. `qrProof = prove(token, "phone")` is right → **pair**.
+  2. `proof = prove(pair key, "phone")` is right for this `deviceId` → authenticated.
+  3. `pairCode` equals the PC's 6-digit code (changes every 10 min, and after ten wrong ones), the
+     user let this phone in on the PC, or no phone is paired and the PC started < 120 s ago → **pair**.
+  4. Otherwise BYE with a `reason`, or silence for a wrong code.
+- HELLO_ACK carries `proof = prove(pair key, "pc")`, or `prove(token, "pc")` after a scan; the phone
+  drops a PC that cannot prove itself. With `pair: true` both ends show the verify code:
+  `first 8 bytes of (verify code) mod 900000 + 100000`, worked out on each side.
+- Unless the QR code was scanned, **both** users confirm the code. Before that neither side stores
+  the key, plays or sends sound, or opens a camera; the PC hangs up after 120 s.
 - QR code content (PC → phone, out of band):
   `{"app":"AirBridge","v":1,"deviceId","name","os","ip","port","token","ips"?}`.
 - `ips` (beacon, DISCOVER_RESP, QR; optional): every IPv4 address the PC may be
@@ -76,12 +103,8 @@ Sample-rate codes: `0 = 48000`, `1 = 24000`, `2 = 16000`.
   them and, while the PC is not heard, asks each with a unicast DISCOVER; the
   address that answers is used. While a VPN is up the phone keeps its Wi-Fi
   socket and opens a second one inside the VPN; the more precise route wins.
-- Pairing-code lookup transport (v2.1, fixes C3): when the user enters a
-  pairing code, the phone sends its DISCOVER probe not only to the LAN
-  broadcast address but also by **unicast fan-out** to every IP it already
-  knows — connected sessions, the presence table, and every paired PC's
-  last-seen IP. A dropped broadcast (common on AP-isolated or busy Wi-Fi)
-  no longer makes the code lookup silently find nothing.
+- Pairing by code: the phone opens a channel to every PC it knows an address of (broadcast answers,
+  sweep, stored addresses) and sends the code inside; only the PC it belongs to answers.
 
 ## Presence & auto-activation
 
@@ -119,7 +142,7 @@ Video is an optional per-session capability of the same channel — same
 port, same 16-byte header, same session/auth model. It is negotiated by
 **capability, never by protocol version**: HELLO and HELLO_ACK each
 carry `"caps":["video1"]`; video flows only when both ends advertised
-it. `protoVersion` stays 2 — an old endpoint simply never advertises
+it. `protoVersion` is not raised for it — an old endpoint simply never advertises
 the capability and never sees a camera entry point, instead of being
 flagged version-mismatched over an optional feature. Unknown JSON
 fields are ignored by both ends' existing parsers, so the field is
@@ -161,7 +184,7 @@ BLE is specified here as the *next* sensing layer, deliberately **not**
 implemented in v1: PC-side BLE advertising is not portable across
 Windows/Linux stacks, and phone-side background BLE wake is heavily
 restricted. The designed flow: PC advertises the product BLE service UUID with
-its deviceId + token-hash prefix; the phone, on BLE sighting of a paired
+its deviceId; the phone, on BLE sighting of a paired
 deviceId, wakes the LAN presence listener and fast-tracks HELLO once the PC
 is also heard on WiFi/USB. v1's sensing stack is LAN beacon + pairing
 registry + history-IP reconnect + QR/code pairing, which covers the
@@ -177,9 +200,9 @@ same-room scenarios BLE would, at zero extra hardware cost.
   (a matching `windows` object is used by the PC apps; the Android app
   reads only `android`.)
 - Unified versioning: one release carries ONE version on both ends
-  (this release: `2.0.0`, `protoVersion: 2`). HELLO carries
+  (`protoVersion: 3` since 3.2.0). HELLO carries
   `appVersion` + `protoVersion`; HELLO_ACK, BEACON and DISCOVER_RESP
-  carry the same two fields back. If `protoVersion != 2` or the
+  carry the same two fields back. If `protoVersion != 3` or the
   major.minor of `appVersion` differs, the phone flags the session
   `versionMismatch` and shows "版本不一致：电脑端为 vX，本机为
   v2.0.0，请先更新电脑端" with a jump to the update check — a version
@@ -205,6 +228,3 @@ same-room scenarios BLE would, at zero extra hardware cost.
   the first 128 bits of SHA-256("AirBridge-BLE-Service-v2") formatted as
   a UUID. PC advertisements may carry the PC `deviceId` as UTF-8 service
   data under this UUID.
-- HELLO may carry `pairTap: true` (one-tap pairing request from the
-  nearby list); the PC decides whether to grant it (its own confirm /
-  pairing window) — the verify-code confirm on the phone still applies.

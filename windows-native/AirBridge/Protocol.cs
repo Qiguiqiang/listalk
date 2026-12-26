@@ -1,6 +1,4 @@
 using System.Buffers.Binary;
-using System.Security.Cryptography;
-using System.Text;
 
 namespace AirBridge;
 
@@ -17,10 +15,11 @@ public static class Protocol
     public const string AppVersion = "2.3.2";
     public static bool IsPortablePreview => false;
 #else
-    public const string AppVersion = "3.1.0";
+    public const string AppVersion = "3.2.0";
     public static bool IsPortablePreview => true;
 #endif
-    public const int ProtoVersion = 2;
+    /// <summary>3: everything but finding each other is encrypted (SecureChannel).</summary>
+    public const int ProtoVersion = 3;
     public const ushort Magic = 0x5041;
     public const int HeaderSize = 16;
 
@@ -49,6 +48,8 @@ public static class Protocol
     public const byte TypeVideoCtrl = 14;
     /// <summary>PC → phone, empty: decoder needs a fresh IDR; phone rate-limits to >=500 ms.</summary>
     public const byte TypeVideoKeyframeReq = 15;
+    // The three packets that open an encrypted session, and the envelope of everything after them.
+    public const byte TypeKx1 = 16, TypeKx2 = 17, TypeKx3 = 18, TypeSealed = 19;
     /// <summary>Capability token for the camera relay, carried in HELLO / HELLO_ACK "caps".</summary>
     public const string CapVideo1 = "video1";
     /// <summary>Camera sharing as shipped: JPEG frames, opened only by a tap on the phone.</summary>
@@ -108,23 +109,5 @@ public static class Protocol
             BinaryPrimitives.ReadUInt64BigEndian(data.Slice(8)));
         payload = data.Slice(HeaderSize);
         return true;
-    }
-
-    // ---- identity / pairing helpers (identical formulas to Python/Android) ----
-    public static string TokenHash(string token) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token))).ToLowerInvariant();
-
-    /// <summary>verifyCode = (int(SHA256(token + ":" + phoneDeviceId)) % 900000) + 100000, 6 digits.</summary>
-    public static string VerifyCodeFor(string token, string phoneDeviceId)
-    {
-        var hex = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{token}:{phoneDeviceId}")));
-        // Python: int(hex,16) % 900000 — big integer mod; do it digit-wise to match exactly.
-        long mod = 0;
-        foreach (var c in hex)
-        {
-            int v = c is >= '0' and <= '9' ? c - '0' : (c is >= 'A' and <= 'F' ? c - 'A' + 10 : c - 'a' + 10);
-            mod = (mod * 16 + v) % 900000;
-        }
-        return (mod + 100000).ToString("D6");
     }
 }

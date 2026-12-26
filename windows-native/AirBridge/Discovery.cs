@@ -135,7 +135,7 @@ public sealed class MdnsDiscovery : IDisposable
 ///     bytes 0-1 : 'A','B' magic (0x41 0x42)
 ///     byte  2   : version 0x01
 ///     bytes 3-14: deviceId, ASCII (12 hex chars)
-///     bytes 15-22: first 8 hex chars of tokenHash, ASCII
+///     bytes 15-22: zeros (up to 3.1: part of a token hash)
 /// A phone scanning for the service UUID gets the PC's deviceId hint and can
 /// fast-track its LAN HELLO once the PC is also heard on WiFi/USB (PROTOCOL.md BLE design).
 /// Runtime behaviour is unverified here (no Windows/BLE hardware in the build sandbox).
@@ -166,10 +166,9 @@ public sealed class BleAdvertiser
             sdWriter.WriteBytes(sdBytes.ToArray());
             _publisher.Advertisement.DataSections.Add(
                 new BluetoothLEAdvertisementDataSection(0x21, sdWriter.DetachBuffer()));
-            string th = string.IsNullOrEmpty(config.Token) ? "" : Protocol.TokenHash(config.Token);
             var payloadBytes = new List<byte> { 0x41, 0x42, 0x01 };
             payloadBytes.AddRange(System.Text.Encoding.ASCII.GetBytes(Pad(config.DeviceId, 12)));
-            payloadBytes.AddRange(System.Text.Encoding.ASCII.GetBytes(Pad(th, 8)));
+            payloadBytes.AddRange(System.Text.Encoding.ASCII.GetBytes(Pad("", 8)));
             var writer = new DataWriter();
             writer.WriteBytes(payloadBytes.ToArray());
             var mdata = new BluetoothLEManufacturerData(0xFFFF, writer.DetachBuffer());

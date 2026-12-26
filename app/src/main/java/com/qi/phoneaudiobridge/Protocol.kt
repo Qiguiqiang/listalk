@@ -27,7 +27,7 @@ object Protocol {
      * at the same mix point. Fills the one free slot below TYPE_BEACON.
      */
     const val TYPE_SET_VOLUME = 10
-    /** PC presence beacon, broadcast every 1 s: JSON {name, os, deviceId, tokenHash}. */
+    /** PC presence beacon, broadcast every 1 s: JSON {name, os, deviceId}. */
     const val TYPE_BEACON = 11
 
     // ---- camera relay (wave 4, plan §B.2): same port, same 16-byte header.
@@ -50,8 +50,15 @@ object Protocol {
     /** PC only: it answers VIDEO_CTRL {action:"offer"}, so sharing can start on the phone. */
     const val CAP_CAMERA_OFFER = "camera-offer1"
 
-    /** Wire-protocol version exchanged in HELLO/HELLO_ACK (unified release versioning, v2). */
-    const val PROTO_VERSION = 2
+    // The three packets that open an encrypted session, and the envelope of everything after them.
+    const val TYPE_KX1 = 16
+    const val TYPE_KX2 = 17
+    const val TYPE_KX3 = 18
+    const val TYPE_SEALED = 19
+
+    /** 3: everything but finding each other is encrypted (SecureChannel).
+     *  Wire-protocol version exchanged in HELLO/HELLO_ACK (unified release versioning, v2). */
+    const val PROTO_VERSION = 3
 
     // ---- Discovery transports (v2 addition, see PROTOCOL.md "Discovery") ----
     /** mDNS/Bonjour service type advertised by PCs and browsed by phones. */
@@ -132,18 +139,4 @@ object Protocol {
     }
 
     fun nowUs(): Long = System.nanoTime() / 1000L
-
-    /**
-     * Pairing verification code, mirroring pc/phone_audio_pc.py
-     * verify_code_for(): 6 digits from SHA-256("$token:$phoneDeviceId").
-     * The phone uses it to CROSS-CHECK the code in the PC's HELLO_ACK
-     * instead of trusting it blindly.
-     */
-    fun verifyCodeFor(token: String, phoneDeviceId: String): String {
-        val hex = java.security.MessageDigest.getInstance("SHA-256")
-            .digest("$token:$phoneDeviceId".toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
-        val n = java.math.BigInteger(hex, 16)
-        return (n.mod(java.math.BigInteger.valueOf(900000)).toInt() + 100000).toString()
-    }
 }

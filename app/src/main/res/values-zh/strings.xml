@@ -324,6 +324,7 @@
     <string name="pc_declined">电脑那边没有同意，已停止连接“%1$s”</string>
     <string name="pc_manual">“%1$s”设成了只能从电脑发起，请在电脑上点「连接」</string>
     <string name="pc_not_confirmed">“%1$s”那边没有人确认，请重试</string>
+    <string name="pc_too_old">“%1$s”上的听说看版本太旧，请先把电脑端更新到 3.2.0 以上，再重新配对</string>
     <string name="pc_no_answer">“%1$s”没有回应。请确认电脑上的听说看开着，并和手机连着同一个 Wi-Fi</string>
     <string name="echo_on">已开启，对方不会听到自己的回声</string>
     <string name="echo_working">正在消除手机自己放出的声音，已压低 %1$d dB</string>

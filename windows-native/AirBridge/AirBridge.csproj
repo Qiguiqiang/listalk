@@ -17,7 +17,7 @@
     <RootNamespace>AirBridge</RootNamespace>
     <Product>听说看 LisTalkCam</Product>
     <Version>2.3.2</Version>
-    <Version Condition="'$(LisTalkPortablePreview)' == 'true'">3.1.0</Version>
+    <Version Condition="'$(LisTalkPortablePreview)' == 'true'">3.2.0</Version>
     <Product Condition="'$(LisTalkPortablePreview)' == 'true'">LisTalk Portable Preview</Product>
     <ApplicationManifest Condition="'$(LisTalkPortablePreview)' == 'true'">app.preview.manifest</ApplicationManifest>
     <Company>Gray</Company>

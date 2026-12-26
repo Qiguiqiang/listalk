@@ -13,11 +13,13 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import phone_audio_pc as pab
+from test_phone import Phone
 
 
 class FakeSoundDevice:
@@ -160,7 +162,6 @@ class ProductRegression(unittest.TestCase):
                 raise PermissionError("QA test config is read only")
         bridge = pab.Bridge(device_id="qa-pc", token="qa-only", pair_code_fn=lambda: ("123456", True),
                             on_state_save=persist)
-        hello = json.dumps({"name":"Local QA","deviceId":"qa-phone","rate":48000,"pairCode":"123456"}).encode()
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as server, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as phone:
             server.bind(("127.0.0.1", 0)); server.settimeout(.05)
             phone.bind(("127.0.0.1", 0)); phone.settimeout(2)
@@ -169,20 +170,22 @@ class ProductRegression(unittest.TestCase):
             worker = threading.Thread(target=bridge._recv_loop, daemon=True)
             worker.start()
             try:
-                phone.sendto(pab.pack_packet(pab.TYPE_HELLO, payload=hello), server_addr)
+                def scan(line): return {"name":"Local QA","deviceId":"qa-phone","rate":48000,"qrProof":line.prove("qa-only","phone")}
+                line = Phone(phone, server_addr); line.hello(scan(line))
                 phone.sendto(pab.pack_packet(pab.TYPE_DISCOVER), server_addr)
                 self.assertEqual(pab.unpack_packet(phone.recv(4096))[0]["type"], pab.TYPE_DISCOVER_RESP)
                 self.assertFalse(bridge.connected)
                 self.assertEqual(bridge.paired_phones, {})
                 failing[0] = False
-                phone.sendto(pab.pack_packet(pab.TYPE_HELLO, payload=hello), server_addr)
-                self.assertEqual(pab.unpack_packet(phone.recv(4096))[0]["type"], pab.TYPE_HELLO_ACK)
-                self.assertTrue(bridge.connected)
+                line.hello(scan(line))
+                header, ack = line.recv()
+                self.assertEqual(header["type"], pab.TYPE_HELLO_ACK)
+                self.assertTrue(line.proven("qa-only", "pc", json.loads(ack)["proof"]))
+                self.assertTrue(bridge.connected and not bridge.awaiting_verify)
                 failing[0] = True
-                reconnect = json.dumps({"name":"Local QA","deviceId":"qa-phone","rate":48000,
-                                        "tokenHash":pab.token_hash(bridge.token)}).encode()
-                phone.sendto(pab.pack_packet(pab.TYPE_HELLO, payload=reconnect), server_addr)
-                self.assertEqual(pab.unpack_packet(phone.recv(4096))[0]["type"], pab.TYPE_HELLO_ACK)
+                back = Phone(phone, server_addr)
+                back.hello({"name":"Local QA","deviceId":"qa-phone","rate":48000,"proof":back.prove(line.pair_key,"phone")})
+                self.assertEqual(back.recv()[0]["type"], pab.TYPE_HELLO_ACK)
                 self.assertTrue(worker.is_alive())
             finally:
                 bridge.running = False
@@ -200,17 +203,18 @@ class ProductRegression(unittest.TestCase):
                 with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as srv, socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as ph:
                     srv.bind(("127.0.0.1",0)); srv.settimeout(.05); ph.settimeout(2)
                     dst = srv.getsockname()
-                    def send(k, payload=b""): ph.sendto(pab.pack_packet(k, payload=payload),dst)
+                    def send(k, payload=b""): line.send(k, payload)
                     def barrier():
-                        send(pab.TYPE_DISCOVER)
+                        ph.sendto(pab.pack_packet(pab.TYPE_DISCOVER),dst)
                         self.assertEqual(pab.unpack_packet(ph.recv(4096))[0]["type"],pab.TYPE_DISCOVER_RESP)
                     def frag(fid, idx, count, data):
                         send(pab.TYPE_VIDEO_DATA,pab.VideoReassembler.SUBHEADER.pack(fid,idx,count,0,0)+data)
                     b.running = True; b.sock = srv
                     w = threading.Thread(target=b._recv_loop,daemon=True); w.start()
                     try:
-                        send(pab.TYPE_HELLO,b'{"deviceId":"demo","pairCode":"123456","caps":["video1"]}')
-                        header, ack = pab.unpack_packet(ph.recv(4096))
+                        line = Phone(ph, dst)
+                        line.hello({"deviceId":"demo","qrProof":line.prove("qa-only","phone"),"caps":["video1"]})
+                        header, ack = line.recv()
                         self.assertEqual(header["type"],pab.TYPE_HELLO_ACK)
                         self.assertEqual("video1" in json.loads(ack)["caps"],record)
                         send(pab.TYPE_VIDEO_CONFIG,config)
@@ -240,6 +244,7 @@ class ProductRegression(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             jar = str(Path(td) / "peer.jar")
             subprocess.run([kotlin, str(root / "app/src/main/java/com/qi/phoneaudiobridge/Protocol.kt"),
+                            str(root / "app/src/main/java/com/qi/phoneaudiobridge/SecureChannel.kt"),
                             str(root / "tools/TestPythonPeer.kt"), "-classpath", jsonjar, "-include-runtime", "-d", jar],
                            check=True, timeout=180)
             bridge = pab.Bridge(device_id="qa-pc", token="qa-only", pair_code_fn=lambda: ("123456", True))
@@ -249,8 +254,16 @@ class ProductRegression(unittest.TestCase):
                 worker = threading.Thread(target=bridge._recv_loop, daemon=True)
                 worker.start()
                 try:
-                    subprocess.run(["java", "-cp", jar + os.pathsep + jsonjar, "TestPythonPeerKt", str(sock.getsockname()[1])],
-                                   check=True, timeout=15)
+                    phone = subprocess.Popen(["java", "-cp", jar + os.pathsep + jsonjar, "TestPythonPeerKt", str(sock.getsockname()[1])],
+                                             stdout=subprocess.PIPE, text=True)
+                    for line in phone.stdout:
+                        print(line, end="")
+                        if line.startswith("CODE "):
+                            self.assertEqual(line.split()[1], bridge.last_verify_code)
+                            time.sleep(.15)
+                            self.assertEqual((bridge.stats.rx, bridge.paired_phones), (0, {}))
+                            bridge.confirm_verify()
+                    self.assertEqual(phone.wait(15), 0)
                     self.assertEqual(bridge.stats.rx, 3)
                     self.assertFalse(bridge.connected)
                 finally:

@@ -153,11 +153,19 @@
             <Button Name="btnAskNo" Grid.Column="2" Classes="btn sm" Margin="8,0,0,0"/>
           </Grid>
         </Border>
+        <Border Name="firewallBar" Background="{StaticResource AccentDim}" BorderBrush="{StaticResource Stroke}" BorderThickness="0,0,0,1" Padding="22,10" IsVisible="False">
+          <Grid ColumnDefinitions="*,Auto,Auto">
+            <TextBlock Name="tvFirewall" Text="" FontSize="13" Foreground="{StaticResource Text1}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+            <Button Name="btnFirewallFix" Grid.Column="1" Classes="btn sm pri" Margin="14,0,0,0"/>
+            <Button Name="btnFirewallLater" Grid.Column="2" Classes="btn sm" Margin="8,0,0,0"/>
+          </Grid>
+        </Border>
         <Border Name="verifyBar" Background="{StaticResource AccentDim}" BorderBrush="{StaticResource Stroke}" BorderThickness="0,0,0,1" Padding="22,10" IsVisible="False">
-          <Grid ColumnDefinitions="Auto,*,Auto">
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto">
             <TextBlock Name="tvVerifyCode" Text="" Classes="mono" FontSize="24" FontWeight="Bold" Foreground="{StaticResource AccentText}" Margin="0,0,16,0" VerticalAlignment="Center"/>
             <TextBlock Name="tvVerify" Grid.Column="1" Text="" FontSize="13" Foreground="{StaticResource Text1}" TextWrapping="Wrap" VerticalAlignment="Center"/>
             <Button Name="btnVerifyOk" Grid.Column="2" Classes="btn sm" Content="知道了" Margin="14,0,0,0"/>
+            <Button Name="btnVerifyNo" Grid.Column="3" Classes="btn sm" Margin="8,0,0,0" IsVisible="False"/>
           </Grid>
         </Border>
       </StackPanel>

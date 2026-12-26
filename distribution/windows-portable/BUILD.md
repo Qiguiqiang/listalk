@@ -1,12 +1,12 @@
 # Windows portable preview
 
-This source flavor is opt-in and does not edit the installed-client manifest. Use .NET SDK **10.0.405** for the 3.1.0 preview (included runtime **10.0.16**), Python 3, and the usual git checkout. Neither a WDK nor signing material is used for this user-mode build.
+This source flavor is opt-in and does not edit the installed-client manifest. Use .NET SDK **10.0.405** for the 3.2.0 preview (included runtime **10.0.16**), Python 3, and the usual git checkout. Neither a WDK nor signing material is used for this user-mode build.
 
 From the repository root, in a shell with dotnet on PATH:
 ```sh
 dotnet restore windows-native/AirBridge -p:LisTalkPortablePreview=true -p:NuGetAuditMode=all -p:TreatWarningsAsErrors=true
 dotnet publish windows-native/AirBridge -c Release -p:LisTalkPortablePreview=true --no-restore -o out/portable-win
-python distribution/windows-portable/package.py --exe out/portable-win/AirBridge.exe --deps windows-native/AirBridge/bin/Release/net10.0-windows10.0.19041.0/win-x64/AirBridge.deps.json --packages "$HOME/.nuget/packages" --output LisTalk-Windows-x64-Portable-Preview-v3.1.0.zip
+python distribution/windows-portable/package.py --exe out/portable-win/AirBridge.exe --deps windows-native/AirBridge/bin/Release/net10.0-windows10.0.19041.0/win-x64/AirBridge.deps.json --packages "$HOME/.nuget/packages" --output LisTalk-Windows-x64-Portable-Preview-v3.2.0.zip
 ```
 Use the actual NuGet global packages directory if overridden. Run ProductChecks and UpdateUiChecks with `-p:LisTalkPortablePreview=true`. The camera harness supports the same flag (net10.0); replay the Kotlin JPEG fixture. The ZIP is built from an explicit allowlist and checked against the **embedded** dependency manifest.
 

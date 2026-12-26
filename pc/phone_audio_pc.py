@@ -35,6 +35,8 @@ import tempfile
 import threading
 import time
 
+from secure_channel import SecureChannel, TYPE_KX1, TYPE_KX3, TYPE_SEALED
+
 # --------------------------------------------------------------------------
 # Protocol (mirrors the Android app's Protocol.kt — keep in sync!)
 # --------------------------------------------------------------------------
@@ -55,7 +57,7 @@ TYPE_RATE_REQ = 7
 TYPE_RATE_ACK = 8
 TYPE_BYE = 9
 TYPE_SET_VOLUME = 10  # PC -> phone: JSON {"speakerVolume":0.0..1.0} per-device speaker gain
-TYPE_BEACON = 11  # PC presence beacon, 1/s broadcast: {name, os, deviceId, tokenHash}
+TYPE_BEACON = 11  # PC presence beacon, 1/s broadcast: {name, os, deviceId}
 # Camera relay (wave 4, plan §B.2): negotiated via HELLO/HELLO_ACK
 # "caps":["video1"] — PROTO_VERSION stays 2.
 TYPE_VIDEO_CONFIG = 12  # phone -> PC: JSON {codec,width,height,fps,rotation,mirrored,lensFacing,csd}
@@ -108,38 +110,20 @@ def now_us():
 # Identity / pairing (mirrors the Android registry concept)
 # --------------------------------------------------------------------------
 
-def token_hash(token):
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()
-
-
-def verify_code_for(token, phone_device_id):
-    """6-digit numeric-comparison code shown on BOTH screens during pairing."""
-    n = int(hashlib.sha256(f"{token}:{phone_device_id}".encode("utf-8")).hexdigest(), 16)
-    return f"{n % 900000 + 100000:06d}"
-
-
-def decide_hello_auth(paired_phones, phone_id, token_hash_given, pair_code,
-                      pc_token, pc_pair_code, pc_pair_code_valid, tofu_open):
+def decide_hello_auth(phone_id, proven, scanned, code_fits, any_paired, tofu_open):
     """
-    Pure pairing/auth policy for an incoming HELLO. Returns (action, issue_token):
-      ("auth", False)  already-paired phone presenting the right token hash
-      ("pair", True)   new pairing granted (pair code / QR token / first-use window)
-      ("reject", False)
+    Pure pairing/auth policy for an incoming HELLO:
+      "auth"    it holds the key this PC knows it by
+      "pair"    new pairing granted (QR secret / pair code / first-use window)
+      "reject"
     """
     if not phone_id:
-        return "reject", False
-    expected = token_hash(pc_token)
-    if phone_id in paired_phones and token_hash_given and token_hash_given == expected:
-        return "auth", False
-    if pair_code and pc_pair_code_valid and pair_code == pc_pair_code:
-        return "pair", True
-    if token_hash_given and token_hash_given == expected:
-        # QR flow: the phone scanned our QR and already holds the token,
-        # but this PC has not registered the phone yet.
-        return "pair", True
-    if tofu_open and not paired_phones:
-        return "pair", True
-    return "reject", False
+        return "reject"
+    if scanned:
+        return "pair"
+    if proven:
+        return "auth"
+    return "pair" if code_fits or (tofu_open and not any_paired) else "reject"
 
 
 def local_ip():
@@ -173,6 +157,10 @@ def ensure_identity(cfg):
         changed = True
     if "paired_phones" not in cfg:
         cfg["paired_phones"] = {}
+        changed = True
+    if cfg.get("key_version", 0) < 2:
+        # Up to 3.1 all phones shared one secret, sent in the clear while pairing.
+        cfg.update(token=secrets.token_hex(16), paired_phones={}, key_version=2)
         changed = True
     return changed
 
@@ -582,6 +570,11 @@ class Bridge:
         self.last_verify_code = ""
         self.last_pair_phone = ""
         self._last_reject_log = 0.0
+        self._channels = {}         # sid -> [channel, address, last heard]
+        self._peer_channel = None
+        self._unverified = None     # (phone id, record): the codes were not compared here yet
+        self._acks = {}             # sid -> answer, for a phone that missed it
+        self._wrong_codes = set()
         self.sock = None
         self.peer = None            # (ip, port) of the phone
         self.peer_name = "?"
@@ -615,7 +608,7 @@ class Bridge:
         self._last_keyframe_req = 0.0
 
     # -- socket helpers ----------------------------------------------------
-    def _send(self, ptype, payload=b"", seq=0, ts=None, rate_code=None, addr=None):
+    def _send(self, ptype, payload=b"", seq=0, ts=None, rate_code=None, addr=None, channel=None):
         if self.sock is None:
             return
         pkt = pack_packet(
@@ -624,10 +617,82 @@ class Bridge:
             payload=payload,
             rate_code=self.rate_code if rate_code is None else rate_code,
         )
+        if ptype not in (TYPE_BEACON, TYPE_DISCOVER_RESP):
+            # Only what is needed to find each other leaves this PC readable.
+            way = channel or self._peer_channel
+            if way is None or not way.ready:
+                return
+            pkt = way.seal(pkt)
         try:
             self.sock.sendto(pkt, addr or self.peer)
         except OSError:
             pass
+
+    @property
+    def awaiting_verify(self):
+        """Until someone here has compared the codes, the phone gets no sound and no key."""
+        return self.connected and self._unverified is not None
+
+    def confirm_verify(self):
+        pending = self._unverified
+        if not self.connected or pending is None:
+            return
+        self.paired_phones[pending[0]] = pending[1]
+        try:
+            self.on_state_save()
+        except OSError as e:
+            self.paired_phones.pop(pending[0], None)
+            print(f"[配对] 配置写入失败；本次新配对未生效。请检查配置目录权限和磁盘空间: {e}")
+            return
+        self._unverified = None
+        print(f"[配对] 验证码已核对，{pending[1]['name']} 配对完成")
+
+    def reject_verify(self):
+        if not self.awaiting_verify:
+            return
+        self._send(TYPE_BYE, payload=b'{"reason":"declined"}')
+        self.connected = False
+        self._unverified = None
+        self.last_verify_code = ""
+        self.jb.reset()
+        print("[配对] 验证码未通过核对，已断开")
+
+    def _unseal(self, data, addr):
+        """(packet, channel) for what may be handled, (None, None) for anything else."""
+        head = unpack_packet(data)
+        if head is None:
+            return None, None
+        h, payload = head
+        kind, sid = h["type"], h["seq"]
+        if kind == TYPE_DISCOVER:
+            return data, None
+        if kind == TYPE_KX1:
+            now = time.monotonic()
+            for old in [s for s, (c, _, at) in self._channels.items() if c is not self._peer_channel and now - at > 60]:
+                self._channels.pop(old), self._acks.pop(old, None)
+            entry = self._channels.get(sid)
+            if entry is None and len(self._channels) < 64:
+                try:
+                    entry = self._channels[sid] = [SecureChannel(sid, payload), addr, now]
+                except ValueError:
+                    return None, None
+            if entry is not None and entry[0].commit == payload[:32]:
+                try:
+                    self.sock.sendto(entry[0].second(), addr)
+                except OSError:
+                    pass
+            return None, None
+        entry = self._channels.get(sid)
+        if entry is None or kind not in (TYPE_KX3, TYPE_SEALED):
+            return None, None
+        channel = entry[0]
+        if kind == TYPE_KX3:
+            data = channel.on_third(payload)
+        inside = channel.open(data) if data else None
+        if inside is None:
+            return None, None
+        entry[2] = time.monotonic()
+        return inside, channel
 
     def stop(self):
         """Ask run() to shut down (used by the GUI's stop button)."""
@@ -716,7 +781,6 @@ class Bridge:
                     "app": "PhoneAudioBridge", "kind": "beacon",
                     "name": socket.gethostname(), "os": platform.system(),
                     "deviceId": self.device_id,
-                    "tokenHash": token_hash(self.token) if self.token else "",
                 }).encode("utf-8")
                 pkt = pack_packet(TYPE_BEACON, payload=payload, rate_code=self.rate_code)
                 try:
@@ -735,11 +799,14 @@ class Bridge:
                 continue
             except OSError:
                 break
-            parsed = unpack_packet(data)
+            data, channel = self._unseal(data, addr)
+            parsed = unpack_packet(data) if data else None
             if parsed is None:
                 continue
             h, payload = parsed
             t = h["type"]
+            if channel is not None and (t == TYPE_DISCOVER or t >= TYPE_KX1):
+                continue
             if t == TYPE_DISCOVER:
                 resp = json.dumps({
                     "app": "PhoneAudioBridge",
@@ -747,10 +814,12 @@ class Bridge:
                     "name": socket.gethostname(),
                     "os": platform.system(),
                     "deviceId": self.device_id,
-                    "tokenHash": token_hash(self.token) if self.token else "",
                 }).encode("utf-8")
                 self._send(TYPE_DISCOVER_RESP, payload=resp, addr=addr)
             elif t == TYPE_HELLO:
+                if self.connected and channel is self._peer_channel and channel.sid in self._acks:
+                    self._send(TYPE_HELLO_ACK, payload=self._acks[channel.sid], addr=addr)
+                    continue
                 try:
                     info = json.loads(payload.decode("utf-8", "replace"))
                 except (ValueError, UnicodeDecodeError):
@@ -768,22 +837,27 @@ class Bridge:
                     continue
                 pair_code, pair_code_valid = self.pair_code_fn()
                 tofu_open = (time.time() - self.started_at) < 120 if self.started_at else False
-                action, issue_token = decide_hello_auth(
-                    self.paired_phones, phone_id,
-                    str(info.get("tokenHash", "")), str(info.get("pairCode", "")),
-                    self.token, pair_code, pair_code_valid, tofu_open,
-                )
+                record = self.paired_phones.get(phone_id) or {}
+                code = str(info.get("pairCode", ""))
+                code_fits = bool(code) and pair_code_valid and len(self._wrong_codes) < 10 and code == pair_code
+                if code and not code_fits:
+                    self._wrong_codes.add(code)  # ten different ones: no more pairing by code in this run
+                scanned = channel.proven(self.token, "phone", info.get("qrProof", ""))
+                action = decide_hello_auth(
+                    phone_id, channel.proven(record.get("key", ""), "phone", info.get("proof", "")),
+                    scanned, code_fits, bool(self.paired_phones), tofu_open and not self.connected)
                 if action == "reject":
                     if time.monotonic() - self._last_reject_log > 10:
                         self._last_reject_log = time.monotonic()
                         print(f"[配对] 拒绝未配对手机的连接请求 ({addr[0]})——请在手机上输入本机配对码或扫码配对")
                     continue
                 peer_name = info.get("name", "?")
-                if issue_token:
+                fresh = {"name": peer_name, "lastSeen": time.time(), "key": channel.pair_key}
+                if action == "pair" and scanned:
                     # Do not report successful pairing if we cannot keep it
                     # across restart. Preserve any existing active session.
                     prior = self.paired_phones.get(phone_id)
-                    self.paired_phones[phone_id] = {"name": peer_name, "lastSeen": time.time()}
+                    self.paired_phones[phone_id] = fresh
                     try:
                         self.on_state_save()
                     except OSError as e:
@@ -793,7 +867,7 @@ class Bridge:
                             self.paired_phones[phone_id] = prior
                         print(f"[配对] 配置写入失败；本次新配对未生效。请检查配置目录权限和磁盘空间: {e}")
                         continue
-                elif phone_id in self.paired_phones:
+                elif action == "auth":
                     # Updating a timestamp must not take down an already
                     # paired phone's receive thread or block its handshake.
                     self.paired_phones[phone_id]["lastSeen"] = time.time()
@@ -801,12 +875,14 @@ class Bridge:
                         self.on_state_save()
                     except OSError as e:
                         print(f"[配置] 上次在线时间未写入；已配对连接继续: {e}")
-                if not self.connected or self.peer != addr:
+                if not self.connected or self.peer != addr or self._peer_channel is not channel:
                     self._end_video()
                     self.jb.reset()
                     self.stats.reset_sequence()
                     self._pending_rate = -1
-                self.peer = addr
+                self.connected = False
+                self._unverified = (phone_id, fresh) if action == "pair" and not scanned else None
+                self.peer, self._peer_channel = addr, channel
                 self.connected = True
                 self._last_rx = time.monotonic()
                 self.peer_name = peer_name
@@ -823,21 +899,30 @@ class Bridge:
                     "os": platform.system(),
                     "caps": [CAP_VIDEO1] if self.record_video_dir is not None else [],
                 }
-                if issue_token:
-                    ack["token"] = self.token
-                    ack["verifyCode"] = verify_code_for(self.token, phone_id)
-                    self.last_verify_code = ack["verifyCode"]
+                if action == "pair":
+                    ack["pair"] = True
+                    if scanned:
+                        ack["proof"] = channel.prove(self.token, "pc")
                     self.last_pair_phone = self.peer_name
-                    print(f"[配对] 新手机已配对: {self.peer_name} ({phone_id})")
+                    self.last_verify_code = channel.verify_code
+                    print(f"[配对] 新手机: {self.peer_name} ({phone_id})")
                     if sys.stdout.isatty():
-                        print(f"[配对] 核对验证码: {ack['verifyCode']}（应与手机确认屏上一致）")
-                self._send(TYPE_HELLO_ACK, payload=json.dumps(ack).encode("utf-8"), addr=addr)
+                        print(f"[配对] 核对验证码: {channel.verify_code}（应与手机确认屏上一致）")
+                        if not scanned:
+                            print("[配对] 一致请输入 y 回车，不一致输入 n 回车；确认前不传声音")
+                else:
+                    ack["proof"] = channel.prove(record["key"], "pc")
+                self._acks[channel.sid] = json.dumps(ack).encode("utf-8")
+                self._send(TYPE_HELLO_ACK, payload=self._acks[channel.sid], addr=addr)
                 print(f"[连接] 手机 {self.peer_name} ({addr[0]}) 已连接，{RATE_HZ[self.rate_code]} Hz")
             # All session traffic is restricted to the peer admitted by
             # HELLO. Discovery remains open; roaming reauthenticates via HELLO.
-            elif not self.connected or addr != self.peer:
+            elif not self.connected or channel is not self._peer_channel:
                 continue
             elif t == TYPE_AUDIO:
+                if self._unverified is not None:
+                    self._last_rx = time.monotonic()
+                    continue
                 if h["codec"] != CODEC_PCM16 or h["rate_code"] != self.rate_code or len(payload) != frame_bytes(self.rate_code):
                     continue
                 self._last_rx = time.monotonic()
@@ -962,7 +1047,7 @@ class Bridge:
         import numpy as np
         stream = None
         while self.running:
-            if not self.connected or self.peer is None or not self.pc_to_phone:
+            if not self.connected or self.peer is None or not self.pc_to_phone or self.awaiting_verify:
                 time.sleep(0.02)
                 continue
             if stream is None or self._in_built_rate != self.rate_code:
@@ -1237,6 +1322,15 @@ def main(argv=None):
             return run_gui(bridge, cfg, args.config, pair_code_fn)
 
     print_pairing_info(bridge, cfg)
+    if sys.stdin is not None and sys.stdin.isatty():
+        def answers():
+            for line in sys.stdin:
+                word = line.strip().lower()
+                if word == "y":
+                    bridge.confirm_verify()
+                elif word == "n":
+                    bridge.reject_verify()
+        threading.Thread(target=answers, daemon=True).start()
     try:
         bridge.run()
     except OSError as e:
@@ -1398,6 +1492,11 @@ def run_gui(bridge, cfg, config_path, pair_code_fn):
              font=("Consolas", 20, "bold")).pack(anchor="w", padx=14)
     verify_var = tk.StringVar(value="")
     tk.Label(pair, textvariable=verify_var, bg=SURFACE, fg=WARN, font=FONT).pack(anchor="w", padx=14)
+    verify_row = tk.Frame(pair, bg=SURFACE)
+    tk.Button(verify_row, text="一样，完成配对", command=lambda: bridge.confirm_verify(),
+              bg=ACCENT, fg=ON_ACCENT, font=FONT, relief="flat").pack(side="left")
+    tk.Button(verify_row, text="不一样", command=lambda: bridge.reject_verify(),
+              bg=SURFACE_HI, fg=TEXT1, font=FONT, relief="flat").pack(side="left", padx=8)
     qr_label = tk.Label(pair, bg=SURFACE)
     qr_holder = {"img": None, "shown": False}
 
@@ -1466,6 +1565,10 @@ def run_gui(bridge, cfg, config_path, pair_code_fn):
         code, valid = pair_code_fn()
         remain = int(float(cfg.get("pair_code_expires", 0)) - time.time())
         code_var.set(f"配对码 {code}" + (f"（剩 {max(0, remain) // 60} 分钟）" if valid else ""))
+        if bridge.awaiting_verify and not verify_row.winfo_ismapped():
+            verify_row.pack(anchor="w", padx=14, pady=(2, 6), before=qr_btn)
+        elif not bridge.awaiting_verify:
+            verify_row.pack_forget()
         if bridge.last_verify_code:
             verify_var.set(f"核对验证码 {bridge.last_verify_code}（与手机上一致再确认 · {bridge.last_pair_phone}）")
         s = bridge.stats

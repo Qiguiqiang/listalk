@@ -22,7 +22,7 @@ namespace AirBridge;
 /// </summary>
 public sealed class FirewallGuard
 {
-    public const string RuleName = "听说 LisTalk UDP 47731";
+    public static string RuleName => Protocol.IsPortablePreview ? "LisTalkCam UDP 47731" : "听说 LisTalk UDP 47731";
     /// <summary>Profiles the rule covers (installer + repair agree).</summary>
     public const string RuleProfiles = "private,domain";
 
@@ -40,16 +40,20 @@ public sealed class FirewallGuard
     /// UDP 47731 exist under our name? Never throws.</summary>
     public async Task<State> CheckAsync()
     {
-        if (Protocol.IsPortablePreview) { CheckedAtUtc = DateTime.UtcNow; Detail = "Portable preview: managed by Windows"; return State.Unknown; }
         try
         {
             ActiveProfileIsPublic = DetectPublicProfile();
-            string output = await RunNetshAsync($"advfirewall firewall show rule name=\"{RuleName}\"");
+            string output = await RunNetshAsync($"advfirewall firewall show rule name=\"{RuleName}\" verbose");
             bool present = output.Contains(RuleName) || output.Contains(Protocol.Port.ToString());
             if (!present)
             {
                 CurrentState = State.RuleMissing;
                 Detail = "no inbound rule found";
+            }
+            else if (ProgramMoved(output))
+            {
+                CurrentState = State.RuleMissing;
+                Detail = "rule belongs to another copy of the app";
             }
             else
             {
@@ -82,15 +86,19 @@ public sealed class FirewallGuard
     /// and Detail say which, nothing is hidden.</summary>
     public async Task<bool> RepairAsync()
     {
-        if (Protocol.IsPortablePreview) return false; // Never elevate or replace installed-app rules.
         try
         {
             string exe = Environment.ProcessPath ?? "";
+            string program = $"program='{exe.Replace("'", "''")}'";
+            string add = $"netsh advfirewall firewall add rule name='{RuleName}' dir=in action=allow " +
+                $"protocol=UDP localport={Protocol.Port} {program} enable=yes";
+            // Dismissing Windows' own question leaves a block rule for this program, and that beats
+            // every allow rule. On a public network only private, VPN and mesh addresses get in.
             string script =
                 $"netsh advfirewall firewall delete rule name='{RuleName}' | Out-Null; " +
-                $"netsh advfirewall firewall add rule name='{RuleName}' dir=in action=allow " +
-                $"protocol=UDP localport={Protocol.Port} program='{exe.Replace("'", "''")}' " +
-                $"profile={RuleProfiles} enable=yes";
+                $"netsh advfirewall firewall delete rule name=all dir=in {program} | Out-Null; " +
+                $"{add} profile={RuleProfiles}; " +
+                $"{add} profile=public remoteip=LocalSubnet,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10";
             string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
             var psi = new ProcessStartInfo("powershell",
                 $"-NoProfile -ExecutionPolicy Bypass -EncodedCommand {encoded}")
@@ -111,6 +119,15 @@ public sealed class FirewallGuard
             return false;
         }
         return await CheckAsync() == State.Ok;
+    }
+
+    /// <summary>The portable app can be moved; a rule for its old place does nothing. A path that
+    /// netsh prints in another code page cannot be compared and counts as unmoved.</summary>
+    private static bool ProgramMoved(string output)
+    {
+        string exe = Environment.ProcessPath ?? "";
+        return Protocol.IsPortablePreview && exe.Length != 0 && exe.All(char.IsAscii)
+            && !output.Contains(exe, StringComparison.OrdinalIgnoreCase);
     }
 
     private static async Task<string> RunNetshAsync(string args)

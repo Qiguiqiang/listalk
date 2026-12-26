@@ -327,6 +327,7 @@
     <string name="pc_declined">Turned down on “%1$s”</string>
     <string name="pc_manual">“%1$s” only connects from its own side. Click Connect there</string>
     <string name="pc_not_confirmed">Nobody confirmed on “%1$s”. Try again</string>
+    <string name="pc_too_old">“%1$s” runs an older LisTalkCam. Update it to 3.2.0 or later, then pair again</string>
     <string name="pc_no_answer">“%1$s” did not answer. Check that LisTalkCam is open there and that both are on the same Wi-Fi</string>
     <string name="echo_on">On. The other side will not hear itself</string>
     <string name="echo_working">Removing the phone’s own sound right now, %1$d dB quieter</string>

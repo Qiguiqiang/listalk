@@ -6,7 +6,7 @@ Extracts constants / formats / JSON keys from BOTH source trees (Android
 Kotlin + PC Python), PROTOCOL.md, and (when present) windows-native C#,
 and FAILS (exit 1) on any mismatch. Also runs a PC-side in-process packet
 round-trip and, when tools/jvm-test.jar exists (build it with
-tools/run_jvm_tests.sh), compares the JVM harness's tokenHash/verifyCode
+tools/run_jvm_tests.sh), runs the JVM harness; formerly compared tokenHash/verifyCode
 outputs against the PC functions for identical inputs.
 
 Modes:
@@ -121,6 +121,9 @@ def main(artifact_dir=None, require_release_artifacts=False):
         ("TYPE_VIDEO_DATA", kt_const(proto_kt, "TYPE_VIDEO_DATA"), pab.TYPE_VIDEO_DATA, None),
         ("TYPE_VIDEO_CTRL", kt_const(proto_kt, "TYPE_VIDEO_CTRL"), pab.TYPE_VIDEO_CTRL, None),
         ("TYPE_VIDEO_KEYFRAME_REQ", kt_const(proto_kt, "TYPE_VIDEO_KEYFRAME_REQ"), pab.TYPE_VIDEO_KEYFRAME_REQ, None),
+        ("TYPE_KX1", kt_const(proto_kt, "TYPE_KX1"), pab.TYPE_KX1, None),
+        ("TYPE_KX3", kt_const(proto_kt, "TYPE_KX3"), pab.TYPE_KX3, None),
+        ("TYPE_SEALED", kt_const(proto_kt, "TYPE_SEALED"), pab.TYPE_SEALED, None),
         ("CODEC_PCM16", kt_const(proto_kt, "CODEC_PCM16"), pab.CODEC_PCM16, None),
         ("RATE_48K", kt_const(proto_kt, "RATE_48K"), pab.RATE_48K, None),
         ("RATE_24K", kt_const(proto_kt, "RATE_24K"), pab.RATE_24K, None),
@@ -160,10 +163,10 @@ def main(artifact_dir=None, require_release_artifacts=False):
 
     hello_keys_kt = set(re.findall(r'\.put\("(\w+)"', engine_kt))
     # Informational marker keys: carried in HELLO for the PC's UI/logging;
-    # auth never depends on them (QR auth works via tokenHash), so the PC is
+    # auth never depends on them, so the PC is
     # not required to read them — they must be documented in PROTOCOL.md.
-    INFORMATIONAL = {"pairQr", "pairTap", "appVersion", "protoVersion", "speakerVolume"}
-    for key in ["name", "deviceId", "rate", "codec", "tokenHash", "pairCode", "pairQr"]:
+    INFORMATIONAL = {"appVersion", "protoVersion", "speakerVolume"}
+    for key in ["name", "deviceId", "rate", "codec", "proof", "qrProof", "pairCode"]:
         if key in INFORMATIONAL:
             if key in hello_keys_kt and key not in protocol_md:
                 fail(f"HELLO informational key '{key}' not documented in PROTOCOL.md")
@@ -171,11 +174,14 @@ def main(artifact_dir=None, require_release_artifacts=False):
         pc_reads = f'info.get("{key}"' in pc_src or f'info.get(\'{key}\'' in pc_src or f'"{key}"' in pc_src
         if key in hello_keys_kt and not pc_reads:
             fail(f"HELLO key '{key}' sent by phone but never read on PC")
-    ok(f"phone HELLO keys = {sorted(k for k in hello_keys_kt if k in ('app','kind','name','deviceId','rate','codec','tokenHash','pairCode','pairQr','pairTap'))}")
-    for key in ["app", "kind", "name", "os", "deviceId", "tokenHash"]:
+    ok(f"phone HELLO keys = {sorted(k for k in hello_keys_kt if k in ('app','kind','name','deviceId','rate','codec','proof','qrProof','pairCode'))}")
+    for key in ["app", "kind", "name", "os", "deviceId"]:
         if key not in pc_src:
             fail(f"beacon/discover key '{key}' absent from PC source")
-    ok("beacon/discover JSON keys present on PC (app/kind/name/os/deviceId/tokenHash)")
+    ok("beacon/discover JSON keys present on PC (app/kind/name/os/deviceId)")
+    cs = read(os.path.join(ROOT, "windows-native/AirBridge/BridgeEngine.cs"))
+    if any("tokenHash" in s for s in (pc_src, cs)) or '"tokenHash"' in engine_kt:
+        fail("a value derived from the secret is back on the wire")
 
     # ---- discovery constants: Kotlin vs PROTOCOL.md vs windows-native ----
     mdns = kt_const(proto_kt, "MDNS_SERVICE_TYPE")
@@ -226,15 +232,6 @@ def main(artifact_dir=None, require_release_artifacts=False):
     h, body = pab.unpack_packet(pkt)
     assert h["seq"] == 424242 and h["rate_code"] == pab.RATE_24K and body == b"\xAB" * 960
     ok("PC pack/unpack round-trip (seq/rate/payload)")
-    token = "0123456789abcdeffedcba9876543210"
-    th = pab.token_hash(token)
-    vc = pab.verify_code_for(token, "phoneXYZ")
-    paired = {"phoneXYZ": {"name": "P", "lastSeen": 0}}
-    assert pab.decide_hello_auth(paired, "phoneXYZ", th, "", token, "482916", True, False)[0] == "auth"
-    assert pab.decide_hello_auth({}, "phoneXYZ", "", "482916", token, "482916", True, False) == ("pair", True)
-    assert pab.decide_hello_auth({}, "phoneXYZ", "", "000000", token, "482916", True, False)[0] == "reject"
-    ok(f"PC auth matrix (auth/pair/reject); tokenHash={th[:16]}... verifyCode(phoneXYZ)={vc}")
-
     # ---- JVM harness comparison ----
     jar = os.path.join(ROOT, "tools", "jvm-test.jar")
     kotlinc = os.environ.get("KOTLINC") or shutil.which("kotlinc") or os.path.expanduser("~/tools/kotlinc/bin/kotlinc")
@@ -247,16 +244,6 @@ def main(artifact_dir=None, require_release_artifacts=False):
         print("--- JVM harness output ---")
         print(out.strip())
         print("--------------------------")
-        mth = re.search(r"JVM tokenHash: ([0-9a-f]{64})", out)
-        mvc = re.search(r"JVM verifyCode\(phoneXYZ\): (\d{6})", out)
-        if not mth or mth.group(1) != th:
-            fail(f"JVM tokenHash mismatch vs PC: {mth.group(1) if mth else None} != {th}")
-        else:
-            ok("tokenHash identical Kotlin(JVM) == PC Python")
-        if not mvc or mvc.group(1) != vc:
-            fail(f"JVM verifyCode mismatch vs PC: {mvc.group(1) if mvc else None} != {vc}")
-        else:
-            ok(f"verifyCode identical Kotlin(JVM) == PC Python ({vc})")
         if "JVM ALL OK" not in out:
             fail("JVM harness did not report ALL OK (header checks)")
         else:

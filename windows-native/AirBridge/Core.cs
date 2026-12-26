@@ -24,6 +24,8 @@ public sealed class AppConfig
         [JsonPropertyName("lastSeen")] public double LastSeen { get; set; }
         [JsonPropertyName("appVersion")] public string AppVersion { get; set; } = "";
         [JsonPropertyName("protoVersion")] public int ProtoVersion { get; set; }
+        /// <summary>This phone's own key, worked out by both ends while pairing (SecureChannel).</summary>
+        [JsonPropertyName("key")] public string Key { get; set; } = "";
         /// <summary>Last IP this phone was seen at (v2.2.3 FB-6): learned from
         /// HELLO / discovery sightings and persisted, so the cross-subnet sweep
         /// can probe its /24 and reconnect attempts can unicast it directly
@@ -76,6 +78,10 @@ public sealed class AppConfig
         Save();
     }
 
+    /// <summary>2: every phone has its own key. Up to 3.1 all of them shared one secret, which was
+    /// sent in the clear while pairing, so whatever was paired then has to pair again.</summary>
+    [JsonPropertyName("key_version")] public int KeyVersion { get; set; }
+
     private static string Hex(int bytes)
     {
         var b = RandomNumberGenerator.GetBytes(bytes);
@@ -89,6 +95,7 @@ public sealed class AppConfig
         if (string.IsNullOrEmpty(DeviceId)) { DeviceId = Hex(6); changed = true; }
         if (string.IsNullOrEmpty(Token)) { Token = Hex(16); changed = true; }
         PairedPhones ??= new();
+        if (KeyVersion < 2) { Token = Hex(16); PairedPhones = new(); KeyVersion = 2; changed = true; }
         return changed;
     }
 
@@ -184,31 +191,17 @@ public sealed class AppSettings
 public static class PairingPolicy
 {
     public enum Action { Auth, Pair, Reject }
-    public static (Action action, bool issueToken) DecideHelloAuth(
-        IReadOnlyDictionary<string, AppConfig.PairedPhone> pairedPhones, string phoneId,
-        string tokenHashGiven, string pairCode, string pcToken, string pcPairCode,
-        bool pcPairCodeValid, bool tofuOpen, bool scopedPairWindowForThisPhone, bool scopedConnectWindowForThisPhone,
-        bool allowPairedAutoReconnect)
+    /// <param name="proven">It holds the key this PC knows it by.</param>
+    /// <param name="scanned">It holds the secret in the QR code on this PC's screen.</param>
+    public static Action DecideHelloAuth(string phoneId, bool proven, bool scanned, bool codeFits, bool anyPaired,
+        bool tofuOpen, bool scopedPairWindowForThisPhone, bool scopedConnectWindowForThisPhone, bool allowPairedAutoReconnect)
     {
-        if (string.IsNullOrEmpty(phoneId)) return (Action.Reject, false);
-        string expected = Protocol.TokenHash(pcToken);
-        if (pairedPhones.ContainsKey(phoneId) && !string.IsNullOrEmpty(tokenHashGiven) && tokenHashGiven == expected)
-        {
-            // Already-paired reconnect. If the user turned 允许已配对手机自动重连 off,
-            // a phone-initiated reconnect is held unless the user tapped 连接 for it here.
-            if (!allowPairedAutoReconnect && !scopedConnectWindowForThisPhone)
-                return (Action.Reject, false);
-            return (Action.Auth, false);
-        }
-        if (!string.IsNullOrEmpty(pairCode) && pcPairCodeValid && pairCode == pcPairCode)
-            return (Action.Pair, true);
-        if (!string.IsNullOrEmpty(tokenHashGiven) && tokenHashGiven == expected)
-            return (Action.Pair, true); // QR flow
-        if (scopedPairWindowForThisPhone)
-            return (Action.Pair, true); // PC-initiated one-tap pairing (user tapped this phone)
-        if (tofuOpen && pairedPhones.Count == 0)
-            return (Action.Pair, true);
-        return (Action.Reject, false);
+        if (string.IsNullOrEmpty(phoneId)) return Action.Reject;
+        if (scanned) return Action.Pair;
+        // If the user turned 允许已配对手机自动重连 off, a phone-initiated reconnect
+        // is held unless the user tapped 连接 for it here.
+        if (proven) return allowPairedAutoReconnect || scopedConnectWindowForThisPhone ? Action.Auth : Action.Reject;
+        return codeFits || scopedPairWindowForThisPhone || (tofuOpen && !anyPaired) ? Action.Pair : Action.Reject;
     }
 }
 

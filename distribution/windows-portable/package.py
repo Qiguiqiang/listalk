@@ -9,14 +9,14 @@ pe=struct.unpack_from('<I',exe,60)[0]; opt=pe+24
 assert exe[pe:pe+4]==b'PE\0\0' and struct.unpack_from('<H',exe,pe+4)[0]==0x8664
 assert struct.unpack_from('<H',exe,opt)[0]==0x20b and struct.unpack_from('<H',exe,opt+68)[0]==2
 assert b'level="asInvoker"' in exe and b'requireAdministrator' not in exe
-assert 'LisTalk Portable Preview'.encode('utf-16le') in exe and '3.1.0.0'.encode('utf-16le') in exe
+assert 'LisTalk Portable Preview'.encode('utf-16le') in exe and '3.2.0.0'.encode('utf-16le') in exe
 # The .NET bundler rewrites asset paths; read the *actual embedded* dependency document.
 marker=exe.rfind(b'"runtimeTarget"'); assert marker>0
 start=exe.rfind(b'{',marker-16,marker); assert start>=0
 embedded,_=json.JSONDecoder().raw_decode(exe[start:start+2_000_000].decode('utf-8','replace'))
 assert embedded['runtimeTarget']==json.loads(deps)['runtimeTarget'] and set(embedded['libraries'])==set(json.loads(deps)['libraries'])
 target=next(reversed(embedded['targets'].values()))
-assert 'AirBridge/3.1.0' in target and any(k.startswith('runtimepack.Microsoft.NETCore.App.Runtime.win-x64/10.0.') for k in target)
+assert 'AirBridge/3.2.0' in target and any(k.startswith('runtimepack.Microsoft.NETCore.App.Runtime.win-x64/10.0.') for k in target)
 assert not any('dbus' in k.lower() or k.lower().startswith('avalonia.x11/') for k in target)
 files={'LisTalk-Portable-Preview.exe':exe,'README.md':(doc/'README.md').read_bytes(),'LICENSE.txt':(doc.parents[1]/'LICENSE').read_bytes()}
 notices=['Runtime components in the Windows x64 ZIP. LisTalk modifications: portable profile, opt-in build and offline update/system-integration policy.\nNo Microsoft or third-party endorsement is implied.']
@@ -24,7 +24,7 @@ manual={'avalonia':'avalonia','common.logging':'commonlogging','common.logging.c
 for f in (doc/'licenses').iterdir():
     if f.is_file(): files['licenses/upstream/'+f.name]=f.read_bytes()
 for key,entry in target.items():
-    if key=='AirBridge/3.1.0' or not any(entry.get(k) for k in ('runtime','native','runtimeTargets','resources')):continue
+    if key=='AirBridge/3.2.0' or not any(entry.get(k) for k in ('runtime','native','runtimeTargets','resources')):continue
     name,ver=key.removeprefix('runtimepack.').split('/'); lower=name.lower(); base=args.packages/lower/ver
     p=next(base.glob('*.nuspec')); n=ET.parse(p);meta=lambda tag:n.findtext('.//{*}'+tag) or ''
     texts=[f for f in base.iterdir() if f.is_file() and (f.name.lower().startswith(('license','licence','notice','copying','third-party','thirdpart')))]

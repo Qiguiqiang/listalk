@@ -1,19 +1,11 @@
 import com.qi.phoneaudiobridge.LoopGuard
 import com.qi.phoneaudiobridge.PlayoutWatchdog
 import com.qi.phoneaudiobridge.Protocol
-import java.security.MessageDigest
 
 /** JVM harness: (1) Protocol header pack/unpack round-trip mirroring the PC
- *  Python struct "!HBBIQ"; (2) verify-code derivation mirroring
- *  pc verify_code_for(); (3) the loop guard and the playout watchdog. Prints
+ *  Python struct "!HBBIQ"; (2) the loop guard and the playout watchdog. Prints
  *  machine-readable lines that tools/check_protocol_consistency.py compares
  *  against the PC side. The echo removal has its own test, TestEcho.kt. */
-
-fun verifyCodeKotlin(token: String, phoneId: String): String = Protocol.verifyCodeFor(token, phoneId)
-
-fun tokenHashKotlin(token: String): String =
-    MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.UTF_8))
-        .joinToString("") { "%02x".format(it) }
 
 class Lcg(seed: Long) {
     private var s = seed
@@ -33,12 +25,6 @@ fun main() {
     check(h.type == 0 && h.seq == 123456 && h.timestampUs == 9876543210L && h.codec == 0 && h.rateCode == 1) { "header fields" }
     check(Protocol.unpack(byteArrayOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), 16) == null) { "bad magic rejected" }
     println("JVM header: OK size=976 magic=5041 rateCode(24k)=1")
-
-    // ---- pairing derivations (vectors compared with PC by the checker) ----
-    val token = "0123456789abcdeffedcba9876543210"
-    println("JVM tokenHash: ${tokenHashKotlin(token)}")
-    println("JVM verifyCode(phoneXYZ): ${verifyCodeKotlin(token, "phoneXYZ")}")
-    println("JVM verifyCode(phone123): ${verifyCodeKotlin(token, "phone123")}")
 
     // Something like speech for the loop guard: noise, smoothed.
     val rate = 48000
