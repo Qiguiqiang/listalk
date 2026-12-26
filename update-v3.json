@@ -1,17 +1,17 @@
 {
-  "version": "3.1.0",
-  "androidSha256": "5a3b459fdc9eb4c8b6ed2a4cfd9413136282e594293416761a096a078443f319",
+  "version": "3.2.0",
+  "androidSha256": "2c104d413373222e86abd918643858af865ff4fe6b93077f335d892b9c23a56b",
   "notes": {
-    "zh": "改名为听说看。手机画面可以当电脑摄像头用，电脑端也请更新到 3.1.0；重做回声消除；支持经 VPN、mesh 找到电脑；可选主题色；修复扫码画面压窄和中英文切换。",
-    "en": "Now called LisTalkCam. Use the phone as the PC's webcam (update the PC app to 3.1.0 too), rebuilt echo removal, VPN and mesh support, theme colours, fixes for the scanner picture and the language switch."
+    "zh": "摄像头、麦克风和扬声器合在同一张卡片里；声音和画面全程加密，配对时两边核对验证码；防火墙拦住手机时电脑会直接说明；电脑端下载包更小。手机和电脑都要更新到 3.2.0，并重新配对一次。",
+    "en": "Camera, microphone and speaker share one card. Sound and picture are encrypted, and pairing compares a code on both screens. The PC says so when its firewall blocks the phone, and its download is smaller. Update both the phone and the PC to 3.2.0, then pair once more."
   },
   "channel": "listalk-android-v3",
   "packageName": "com.qiguiqiang.listalk",
   "state": "published",
   "androidV3": {
-    "version": "3.1.0",
-    "url": "https://github.com/Qiguiqiang/listalk/releases/download/android-v3.1.0/LisTalk-Android-v3.1.0.apk",
-    "sha256": "5a3b459fdc9eb4c8b6ed2a4cfd9413136282e594293416761a096a078443f319",
-    "notes": "改名为听说看 LisTalkCam。手机画面可以当电脑摄像头用，电脑端也请更新到 3.1.0；重做回声消除；支持经 VPN、mesh 找到电脑；可选主题色；修复扫码画面压窄和中英文切换。 / Now called LisTalkCam. Use the phone as the PC's webcam (update the PC app to 3.1.0 too), rebuilt echo removal, VPN and mesh support, theme colours, fixes for the scanner picture and the language switch."
+    "version": "3.2.0",
+    "url": "https://github.com/Qiguiqiang/listalk/releases/download/android-v3.2.0/LisTalk-Android-v3.2.0.apk",
+    "sha256": "2c104d413373222e86abd918643858af865ff4fe6b93077f335d892b9c23a56b",
+    "notes": "这一次请手动更新，这个版本里的下载按钮用不了：到 github.com/Qiguiqiang/listalk/releases/latest 下载 LisTalkCam-3.2.0-Android.apk，直接覆盖安装；电脑端也换成 3.2.0，再重新配对一次。以后可以在应用里更新。 / Please update by hand this once, the download button in this version will not work: get LisTalkCam-3.2.0-Android.apk from github.com/Qiguiqiang/listalk/releases/latest and install it over this version. Update the PC to 3.2.0 too, then pair once more. Later versions update from inside the app."
   }
 }
