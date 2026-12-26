@@ -1,5 +1,6 @@
 <Styles xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:LisTalkCam">
   <Styles.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
@@ -55,6 +56,12 @@
   <Style Selector="TextBlock.desc115">
     <Setter Property="FontSize" Value="11.5"/>
     <Setter Property="Foreground" Value="{StaticResource Text2}"/>
+  </Style>
+  <Style Selector="TextBlock.label">
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="Foreground" Value="{StaticResource Text2}"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="Margin" Value="0,0,12,0"/>
   </Style>
   <Style Selector="TextBlock.grouphead">
     <Setter Property="FontSize" Value="12"/>
@@ -192,10 +199,25 @@
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="14"/>
   </Style>
-  <Style Selector="Expander /template/ ToggleButton#ExpanderHeader">
-    <Setter Property="Background" Value="{StaticResource Surface}"/>
+  <!-- a part of the phone card, with a line above it -->
+  <Style Selector="Border.part">
     <Setter Property="BorderBrush" Value="{StaticResource Stroke}"/>
-    <Setter Property="CornerRadius" Value="12"/>
+    <Setter Property="BorderThickness" Value="0,1,0,0"/>
+    <Setter Property="Padding" Value="22,16,22,18"/>
+  </Style>
+  <Style Selector="Border.partico">
+    <Setter Property="Width" Value="36"/>
+    <Setter Property="Height" Value="36"/>
+    <Setter Property="CornerRadius" Value="10"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+  <Style Selector="local|SwitchControl:disabled">
+    <Setter Property="Opacity" Value="0.4"/>
+  </Style>
+  <Style Selector="Expander /template/ ToggleButton#ExpanderHeader">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="CornerRadius" Value="10"/>
   </Style>
   <!-- :expanded only for its priority: a plain style loses against the theme's template -->
   <Style Selector="Expander:expanded /template/ Border#ExpanderContent">

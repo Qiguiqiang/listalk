@@ -3501,7 +3501,7 @@ object AudioEngine {
             // silenced or a call owns the mic: explained silence.
             if (captureWatchdog.onFrame(peak / 32768f, procNowMs, inhibited = captureSilenced || focusPolicy.inCall)) {
                 Log.e(TAG, "capture silent too long (platformSilenced=$captureSilenced); rebuilding recorder")
-                noteCaptureFault(str(R.string.capture_fault_rebuilt))
+                // Nothing on screen: a quiet room looks just like this, and nothing is wrong there.
                 captureRebuilds++
                 releaseRecorder()
                 continue

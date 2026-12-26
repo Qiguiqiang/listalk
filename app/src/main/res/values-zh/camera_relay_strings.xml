@@ -2,7 +2,6 @@
     <string name="label_camera_to_pc">摄像头 → 电脑</string>
     <string name="camera_card_desc">手机的画面送到电脑，开会、直播时当摄像头用</string>
     <string name="camera_idle_hint">连上电脑后，还可以把手机当电脑的摄像头用</string>
-    <string name="camera_state_off">未开启</string>
     <string name="camera_state_unsupported">这台电脑上的听说看不支持摄像头，请先更新电脑端</string>
     <string name="camera_state_waiting">正在等电脑响应…</string>
     <string name="camera_state_opening">正在打开摄像头…</string>

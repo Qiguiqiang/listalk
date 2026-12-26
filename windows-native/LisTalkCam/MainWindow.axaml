@@ -224,248 +224,255 @@
 
           <ScrollViewer Grid.Row="2">
             <StackPanel Margin="22,20,22,22">
-              <!-- hero: connected -->
-              <Border Name="hero" Classes="hero" Padding="22,20">
-                <Grid ColumnDefinitions="Auto,*,Auto">
-                  <Border Classes="icoblock" Width="52" Height="52" CornerRadius="13" VerticalAlignment="Top">
-                    <Path Classes="icon" Data="{StaticResource IconPhone}" Stroke="{StaticResource Text2}" Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                  </Border>
-                  <StackPanel Grid.Column="1" Margin="20,0,0,0">
-                    <TextBlock Name="heroEyebrow" Text="● 已连接手机" Classes="eyebrow" Foreground="{StaticResource AccentText}"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
-                      <TextBlock Name="heroName" Text="" Classes="h19" MaxWidth="380" TextTrimming="CharacterEllipsis"/>
-                      <Border Name="latBadge" CornerRadius="999" Padding="12,4" Margin="12,0,0,0" VerticalAlignment="Center"
-                              Background="{StaticResource AccentDim}" BorderBrush="{StaticResource AccentBorder}" BorderThickness="1">
-                        <StackPanel Orientation="Horizontal">
-                          <TextBlock Name="latNum" Text="--" Classes="mono" FontSize="16" FontWeight="Bold" Foreground="{StaticResource AccentText}"/>
-                          <TextBlock Name="latWord" Text=" ms" FontSize="11" Foreground="{StaticResource AccentText}" VerticalAlignment="Bottom" Margin="4,0,0,1"/>
-                        </StackPanel>
-                      </Border>
-                    </StackPanel>
-                    <TextBlock Name="heroSub" Text="" FontSize="12.5" Foreground="{StaticResource Text2}" Margin="0,5,0,0"/>
-                    <WrapPanel Margin="0,13,0,0">
-                      <Border Classes="chip" Margin="0,0,8,0">
-                        <TextBlock FontSize="11.5" Foreground="{StaticResource Text2}"><Run Text="采样率 "/><Run Name="tbChipRate" Text="48 kHz" FontWeight="Bold" Foreground="{StaticResource Text1}"/></TextBlock>
-                      </Border>
-                      <Border Classes="chip" Margin="0,0,8,0">
-                        <TextBlock FontSize="11.5" Foreground="{StaticResource Text2}"><Run Text="回声消除 "/><Run Text="手机端" FontWeight="Bold" Foreground="{StaticResource Text1}"/></TextBlock>
-                      </Border>
-                      <Border Name="chipMismatch" Classes="chip" IsVisible="False">
-                        <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource Warn}" Text="两端版本不一致"/>
-                      </Border>
-                    </WrapPanel>
-                  </StackPanel>
-                  <Button Name="btnDisconnect" Grid.Column="2" Classes="btn disc" Content="断开连接" VerticalAlignment="Top"/>
-                </Grid>
-              </Border>
-              <!-- hero: empty state -->
-              <Border Name="heroEmpty" Classes="hero" Padding="22,20" IsVisible="False">
-                <Grid ColumnDefinitions="Auto,*,Auto">
-                  <Border Classes="icoblock" Width="52" Height="52" CornerRadius="13" VerticalAlignment="Top">
-                    <Path Classes="icon" Data="{StaticResource IconPhone}" Stroke="{StaticResource Text2}" Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                  </Border>
-                  <StackPanel Grid.Column="1" Margin="20,0,0,0">
-                    <TextBlock Name="heroEmptyTitle" Text="等待手机连接" Classes="h19"/>
-                    <TextBlock Name="heroEmptyDesc" Text="在手机上打开听说看即可自动找到这台电脑" Classes="desc" FontSize="12.5" TextWrapping="Wrap" Margin="0,5,0,0"/>
-                  </StackPanel>
-                  <StackPanel Grid.Column="2" Spacing="8">
-                    <Button Name="btnReconnect" Classes="btn pri" HorizontalAlignment="Stretch" IsVisible="False"/>
-                    <Button Name="btnGotoDiscover" Classes="btn pri" HorizontalAlignment="Stretch" Content="添加手机"/>
-                    <Button Name="btnStartService" Classes="btn" Content="启动服务" IsVisible="False"/>
-                  </StackPanel>
-                </Grid>
-              </Border>
-
-              <!-- camera: one row while off; the picture and how to pick it in other apps while on -->
-              <Border Name="cardCam" Classes="card" Padding="18,16" Margin="0,14,0,0">
+              <!-- One phone, one card: on top who it is, below what it does for this PC. Camera, microphone
+                   and speaker belong to the same connection and work the same way: a switch, what is
+                   going on, and what to pick in other apps. -->
+              <Border Name="cardPhone" Classes="hero" ClipToBounds="True">
                 <StackPanel>
-                  <Grid ColumnDefinitions="Auto,*,Auto">
-                    <Border Width="34" Height="34" CornerRadius="9" Background="{StaticResource AccentDim}" VerticalAlignment="Center">
-                      <Path Classes="icon" Data="{StaticResource IconCamera}" Stroke="{StaticResource AccentText}" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  <!-- who: connected -->
+                  <Grid Name="hero" ColumnDefinitions="Auto,*,Auto" Margin="22,18">
+                    <Border Classes="icoblock" Width="48" Height="48" CornerRadius="13" VerticalAlignment="Center">
+                      <Path Classes="icon" Data="{StaticResource IconPhone}" Stroke="{StaticResource Text2}" Width="23" Height="23" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
-                    <StackPanel Grid.Column="1" Margin="10,0,14,0" VerticalAlignment="Center">
-                      <TextBlock Text="手机摄像头 → 电脑" Classes="cardt"/>
-                      <TextBlock Name="camStatus" Text="" Classes="desc115" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                    <StackPanel Grid.Column="1" Margin="16,0" VerticalAlignment="Center">
+                      <TextBlock Name="heroEyebrow" Text="● 已连接手机" Classes="eyebrow" Foreground="{StaticResource AccentText}"/>
+                      <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                        <TextBlock Name="heroName" Text="" Classes="h19" MaxWidth="380" TextTrimming="CharacterEllipsis"/>
+                        <Border Name="latBadge" CornerRadius="999" Padding="11,3" Margin="12,0,0,0" VerticalAlignment="Center"
+                                Background="{StaticResource AccentDim}" BorderBrush="{StaticResource AccentBorder}" BorderThickness="1">
+                          <StackPanel Orientation="Horizontal">
+                            <TextBlock Name="latNum" Text="--" Classes="mono" FontSize="14" FontWeight="Bold" Foreground="{StaticResource AccentText}"/>
+                            <TextBlock Name="latWord" Text=" ms" FontSize="11" Foreground="{StaticResource AccentText}" VerticalAlignment="Center" Margin="3,0,0,0"/>
+                          </StackPanel>
+                        </Border>
+                        <Border Name="chipMismatch" Classes="chip" Margin="8,0,0,0" VerticalAlignment="Center" IsVisible="False">
+                          <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource Warn}" Text="两端版本不一致"/>
+                        </Border>
+                      </StackPanel>
+                      <TextBlock Name="heroSub" Text="" FontSize="12.5" Foreground="{StaticResource Text2}" Margin="0,4,0,0"/>
                     </StackPanel>
-                    <Button Name="btnCam" Grid.Column="2" Classes="btn sm" VerticalAlignment="Center"/>
+                    <Button Name="btnDisconnect" Grid.Column="2" Classes="btn disc" Content="断开连接" VerticalAlignment="Center"/>
                   </Grid>
-                  <Grid Name="camBody" ColumnDefinitions="Auto,*" Margin="0,14,0,0" IsVisible="False">
-                    <Border Width="304" Height="171" CornerRadius="9" ClipToBounds="True" Background="{StaticResource SurfaceIn}">
-                      <Panel>
-                        <local:Spinner Name="camSpinner" Width="34" Height="34" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        <local:CameraView Name="camView"/>
-                      </Panel>
+                  <!-- who: nobody yet -->
+                  <Grid Name="heroEmpty" ColumnDefinitions="Auto,*,Auto" Margin="22,18" IsVisible="False">
+                    <Border Classes="icoblock" Width="48" Height="48" CornerRadius="13" VerticalAlignment="Center">
+                      <Path Classes="icon" Data="{StaticResource IconPhone}" Stroke="{StaticResource Text3}" Width="23" Height="23" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
-                    <StackPanel Grid.Column="1" Margin="18,0,0,0" VerticalAlignment="Center">
-                      <TextBlock Text="在会议、直播软件里使用" Classes="t135"/>
-                      <TextBlock Name="camHowTo" Text="" Classes="desc" FontSize="12.5" LineHeight="19" TextWrapping="Wrap" Margin="0,5,0,0"/>
-                      <Button Name="btnCamWindow" Classes="btn sm" Content="单独窗口显示" Margin="0,12,0,0"/>
+                    <StackPanel Grid.Column="1" Margin="16,0" VerticalAlignment="Center">
+                      <TextBlock Name="heroEmptyTitle" Text="等待手机连接" Classes="h19"/>
+                      <TextBlock Name="heroEmptyDesc" Text="在手机上打开听说看即可自动找到这台电脑" Classes="desc" FontSize="12.5" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Spacing="8" VerticalAlignment="Center">
+                      <Button Name="btnReconnect" Classes="btn pri" HorizontalAlignment="Stretch" IsVisible="False"/>
+                      <Button Name="btnGotoDiscover" Classes="btn pri" HorizontalAlignment="Stretch" Content="添加手机"/>
+                      <Button Name="btnStartService" Classes="btn" Content="启动服务" IsVisible="False"/>
                     </StackPanel>
                   </Grid>
+
+                  <!-- what: the camera beside the sound, or above it in a narrow window -->
+                  <Grid Name="chanGrid" ColumnDefinitions="*,*" Grid.IsSharedSizeScope="True">
+                    <Border Name="partCam" Classes="part" BorderThickness="0,1,1,0">
+                      <Grid RowDefinitions="Auto,*,Auto">
+                          <Grid ColumnDefinitions="Auto,*,Auto">
+                            <Border Classes="partico" Background="{StaticResource AccentDim}">
+                              <Path Classes="icon" Data="{StaticResource IconCamera}" Stroke="{StaticResource AccentText}" Width="19" Height="19" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
+                              <TextBlock Text="摄像头 → 电脑" Classes="cardt"/>
+                              <TextBlock Name="camStatus" Text="" Classes="desc115" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                            </StackPanel>
+                            <local:SwitchControl Name="swCam" Grid.Column="2" Width="42" Height="24" VerticalAlignment="Center"/>
+                          </Grid>
+                          <Border Name="camFrame" Grid.Row="1" MinHeight="216" Margin="0,14,0,0" CornerRadius="11" ClipToBounds="True"
+                                  Background="{StaticResource SurfaceIn}" BorderBrush="{StaticResource Stroke}" BorderThickness="1">
+                            <Panel>
+                              <StackPanel Name="camEmpty" Spacing="12" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Path Name="camIcon" Classes="icon" Data="{StaticResource IconCamera}" Stroke="{StaticResource Text3}" Width="32" Height="32" HorizontalAlignment="Center"/>
+                                <local:Spinner Name="camSpinner" Width="32" Height="32" HorizontalAlignment="Center" IsVisible="False"/>
+                                <TextBlock Name="camHint" Text="" Classes="desc" LineHeight="18" TextAlignment="Center" TextWrapping="Wrap" Width="280"/>
+                              </StackPanel>
+                              <local:CameraView Name="camView"/>
+                            </Panel>
+                          </Border>
+                          <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,10,0,0">
+                            <TextBlock Name="camHowTo" Text="" FontSize="12" LineHeight="17" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                            <Button Name="btnCamWindow" Grid.Column="1" Classes="btn sm" Content="单独窗口" Margin="12,0,0,0" IsVisible="False"/>
+                          </Grid>
+                      </Grid>
+                    </Border>
+                    <StackPanel Name="partSound" Grid.Column="1">
+                      <Border Classes="part">
+                        <StackPanel>
+                          <Grid ColumnDefinitions="Auto,*,Auto">
+                            <Border Classes="partico" Background="{StaticResource AccentDim}">
+                              <Path Classes="icon" Data="{StaticResource IconMic}" Stroke="{StaticResource AccentText}" Width="19" Height="19" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
+                              <TextBlock Text="麦克风 → 电脑" Classes="cardt"/>
+                              <TextBlock Text="手机的声音送到电脑，当麦克风用" Classes="desc115" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                            </StackPanel>
+                            <local:SwitchControl Name="swMic" Grid.Column="2" Width="42" Height="24" VerticalAlignment="Center"/>
+                          </Grid>
+                          <StackPanel Name="bodyMic">
+                            <Grid ColumnDefinitions="*,Auto" Margin="0,13,0,0">
+                              <local:SegmentMeter Name="meterMic" Height="12" VerticalAlignment="Center" ChannelBrush="{StaticResource Accent}"/>
+                              <TextBlock Name="dbMic" Grid.Column="1" Text="— dB" Classes="mono" FontSize="11.5" Foreground="{StaticResource Text2}" Width="54" TextAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+                            <Grid Margin="0,11,0,0" RowDefinitions="Auto,Auto">
+                              <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" SharedSizeGroup="label"/>
+                                <ColumnDefinition Width="*"/>
+                              </Grid.ColumnDefinitions>
+                              <TextBlock Text="送到" Classes="label"/>
+                              <Button Name="pickOutBtn" Grid.Column="1" Background="{StaticResource SurfaceIn}" BorderBrush="{StaticResource Stroke}" BorderThickness="1"
+                                      CornerRadius="9" Padding="11,7" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                <Grid ColumnDefinitions="*,Auto,Auto">
+                                  <TextBlock Name="pickOutName" Text="—" FontSize="12.5" Foreground="{StaticResource Text1}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                  <Border Name="pickOutTag" Grid.Column="1" CornerRadius="999" Padding="8,2" Background="{StaticResource AccentDim}" Margin="8,0,0,0">
+                                    <TextBlock Name="pickOutTagText" Text="虚拟声卡" FontSize="10.5" Foreground="{StaticResource AccentText}"/>
+                                  </Border>
+                                  <Path Grid.Column="2" Data="{StaticResource IconChevron}" Stroke="{StaticResource Text2}" StrokeThickness="1.5" Width="12" Height="12" Stretch="Uniform" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                                </Grid>
+                                <Button.Flyout>
+                                  <Flyout Placement="BottomEdgeAlignedLeft">
+                                    <StackPanel Name="pickOutList" Spacing="2" MinWidth="340"/>
+                                  </Flyout>
+                                </Button.Flyout>
+                              </Button>
+                              <TextBlock Name="tvOutBadge" Grid.Row="1" Grid.Column="1" Text="" FontSize="12" Margin="0,7,0,0" TextWrapping="Wrap"/>
+                            </Grid>
+                          </StackPanel>
+                        </StackPanel>
+                      </Border>
+                      <Border Classes="part">
+                        <StackPanel>
+                          <Grid ColumnDefinitions="Auto,*,Auto">
+                            <Border Classes="partico" Background="{StaticResource SkyDim}">
+                              <Path Classes="icon" Data="{StaticResource IconSpeaker}" Stroke="{StaticResource SkyText}" Width="19" Height="19" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
+                              <TextBlock Text="电脑 → 扬声器" Classes="cardt"/>
+                              <TextBlock Text="电脑的声音送到手机播放" Classes="desc115" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                            </StackPanel>
+                            <local:SwitchControl Name="swSpk" Grid.Column="2" Width="42" Height="24" Variant="Sky" VerticalAlignment="Center"/>
+                          </Grid>
+                          <StackPanel Name="bodySpk">
+                            <Grid ColumnDefinitions="*,Auto" Margin="0,13,0,0">
+                              <local:SegmentMeter Name="meterSpk" Height="12" VerticalAlignment="Center" ChannelBrush="{StaticResource Sky}"/>
+                              <TextBlock Name="dbSpk" Grid.Column="1" Text="— dB" Classes="mono" FontSize="11.5" Foreground="{StaticResource Text2}" Width="54" TextAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+                            <Grid Margin="0,11,0,0" RowDefinitions="Auto,Auto,Auto">
+                              <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" SharedSizeGroup="label"/>
+                                <ColumnDefinition Width="*"/>
+                              </Grid.ColumnDefinitions>
+                              <TextBlock Text="来自" Classes="label"/>
+                              <Button Name="pickInBtn" Grid.Column="1" Background="{StaticResource SurfaceIn}" BorderBrush="{StaticResource Stroke}" BorderThickness="1"
+                                      CornerRadius="9" Padding="11,7" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                <Grid ColumnDefinitions="*,Auto,Auto">
+                                  <TextBlock Name="pickInName" Text="—" FontSize="12.5" Foreground="{StaticResource Text1}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                  <Border Name="pickInTag" Grid.Column="1" CornerRadius="999" Padding="8,2" Background="{StaticResource SkyDim}" Margin="8,0,0,0">
+                                    <TextBlock Name="pickInTagText" Text="虚拟声卡" FontSize="10.5" Foreground="{StaticResource SkyText}"/>
+                                  </Border>
+                                  <Path Grid.Column="2" Data="{StaticResource IconChevron}" Stroke="{StaticResource Text2}" StrokeThickness="1.5" Width="12" Height="12" Stretch="Uniform" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                                </Grid>
+                                <Button.Flyout>
+                                  <Flyout Placement="BottomEdgeAlignedLeft">
+                                    <StackPanel Name="pickInList" Spacing="2" MinWidth="340"/>
+                                  </Flyout>
+                                </Button.Flyout>
+                              </Button>
+                              <TextBlock Name="tvInBadge" Grid.Row="1" Grid.Column="1" Text="" FontSize="12" Margin="0,7,0,0" TextWrapping="Wrap"/>
+                              <TextBlock Text="音量" Grid.Row="2" Classes="label" Margin="0,8,12,0"/>
+                              <Grid Grid.Row="2" Grid.Column="1" ColumnDefinitions="*,Auto" Margin="0,8,0,0">
+                                <Slider Name="volSlider" Minimum="0" Maximum="100" VerticalAlignment="Center">
+                                  <Slider.Resources>
+                                    <StaticResource x:Key="SliderTrackValueFill" ResourceKey="Sky"/>
+                                    <StaticResource x:Key="SliderTrackValueFillPointerOver" ResourceKey="Sky"/>
+                                    <StaticResource x:Key="SliderTrackValueFillPressed" ResourceKey="Sky"/>
+                                    <StaticResource x:Key="SliderThumbBackground" ResourceKey="Sky"/>
+                                    <StaticResource x:Key="SliderThumbBackgroundPointerOver" ResourceKey="Sky"/>
+                                    <StaticResource x:Key="SliderThumbBackgroundPressed" ResourceKey="Sky"/>
+                                  </Slider.Resources>
+                                </Slider>
+                                <TextBlock Name="volVal" Grid.Column="1" Text="70%" Classes="mono" FontSize="11.5" Foreground="{StaticResource Text2}" Width="42" TextAlignment="Right" VerticalAlignment="Center"/>
+                              </Grid>
+                            </Grid>
+                          </StackPanel>
+                        </StackPanel>
+                      </Border>
+                    </StackPanel>
+                  </Grid>
+
+                  <!-- how well the connection does, for those who ask -->
+                  <Border Name="partDetails" Classes="part" Padding="6,2">
+                    <Expander Name="connectionDetails" IsExpanded="False" HorizontalAlignment="Stretch"
+                              HorizontalContentAlignment="Stretch" Margin="0">
+                      <Expander.Header>
+                        <TextBlock Text="连接详情" FontWeight="SemiBold"/>
+                      </Expander.Header>
+                      <StackPanel Margin="16,0,16,14">
+                        <!-- stats strip -->
+                        <Border Classes="card" CornerRadius="12" Margin="0,2,0,0">
+                          <Grid ColumnDefinitions="*,1,*,1,*,1,*,1,*">
+                            <StackPanel Margin="16,11">
+                              <TextBlock Text="丢包率" FontSize="11" Foreground="{StaticResource Text3}"/>
+                              <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                <TextBlock Name="statLoss" Text="--" Classes="mono" FontSize="14.5" FontWeight="SemiBold" Foreground="{StaticResource Text1}"/>
+                                <TextBlock Text=" %" FontSize="11" Foreground="{StaticResource Text2}" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
+                              </StackPanel>
+                            </StackPanel>
+                            <Border Grid.Column="1" Background="{StaticResource Stroke}"/>
+                            <StackPanel Grid.Column="2" Margin="16,11">
+                              <TextBlock Text="抖动" FontSize="11" Foreground="{StaticResource Text3}"/>
+                              <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                <TextBlock Name="statJitter" Text="--" Classes="mono" FontSize="14.5" FontWeight="SemiBold" Foreground="{StaticResource Text1}"/>
+                                <TextBlock Text=" ms" FontSize="11" Foreground="{StaticResource Text2}" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
+                              </StackPanel>
+                            </StackPanel>
+                            <Border Grid.Column="3" Background="{StaticResource Stroke}"/>
+                            <StackPanel Grid.Column="4" Margin="16,11">
+                              <TextBlock Text="抖动缓冲" FontSize="11" Foreground="{StaticResource Text3}"/>
+                              <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                <TextBlock Name="statBuffer" Text="--" Classes="mono" FontSize="14.5" FontWeight="SemiBold" Foreground="{StaticResource Text1}"/>
+                                <TextBlock Name="statBufferNote" Text=" ms · 自适应" FontSize="11" Foreground="{StaticResource Text2}" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
+                              </StackPanel>
+                            </StackPanel>
+                            <Border Grid.Column="5" Background="{StaticResource Stroke}"/>
+                            <StackPanel Grid.Column="6" Margin="16,11">
+                              <TextBlock Text="上行（麦克风）" FontSize="11" Foreground="{StaticResource Text3}"/>
+                              <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                <TextBlock Name="statUp" Text="--" Classes="mono" FontSize="14.5" FontWeight="SemiBold" Foreground="{StaticResource Text1}"/>
+                                <TextBlock Text=" kbps" FontSize="11" Foreground="{StaticResource Text2}" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
+                              </StackPanel>
+                            </StackPanel>
+                            <Border Grid.Column="7" Background="{StaticResource Stroke}"/>
+                            <StackPanel Grid.Column="8" Margin="16,11">
+                              <TextBlock Text="下行（扬声器）" FontSize="11" Foreground="{StaticResource Text3}"/>
+                              <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                <TextBlock Name="statDown" Text="--" Classes="mono" FontSize="14.5" FontWeight="SemiBold" Foreground="{StaticResource Text1}"/>
+                                <TextBlock Text=" kbps" FontSize="11" Foreground="{StaticResource Text2}" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
+                              </StackPanel>
+                            </StackPanel>
+                          </Grid>
+                        </Border>
+
+                        <!-- sparkline -->
+                        <Border Classes="card" CornerRadius="12" Margin="0,14,0,0" Padding="16,12,16,8">
+                          <StackPanel>
+                            <Grid>
+                              <TextBlock Text="延迟 · 近 60 秒" FontSize="11" Foreground="{StaticResource Text3}"/>
+                              <TextBlock Name="sparkNow" Text="当前 -- ms" FontSize="11" Foreground="{StaticResource Text3}" HorizontalAlignment="Right"/>
+                            </Grid>
+                            <local:Sparkline Name="spark" Height="44" Margin="0,4,0,0"/>
+                          </StackPanel>
+                        </Border>
+
+                      </StackPanel>
+                    </Expander>
+                  </Border>
                 </StackPanel>
               </Border>
-
-              <!-- channels -->
-              <Grid Margin="2,22,2,12" ColumnDefinitions="Auto,*,Auto">
-                <TextBlock Text="音频通道" FontSize="14" FontWeight="Bold" Foreground="{StaticResource Text1}"/>
-                <Border Grid.Column="1" Height="1" Background="{StaticResource Stroke}" Margin="14,0" VerticalAlignment="Center"/>
-                <TextBlock Grid.Column="2" Text="两条通道可独立开关" FontSize="11.5" Foreground="{StaticResource Text3}" VerticalAlignment="Center"/>
-              </Grid>
-              <Grid Name="chanGrid" ColumnDefinitions="*,*">
-                <!-- mic channel -->
-                <Border Name="cardMic" Classes="card" Padding="18,16" Margin="0,0,7,0">
-                  <StackPanel>
-                    <Grid ColumnDefinitions="Auto,*,Auto">
-                      <Border Width="34" Height="34" CornerRadius="9" Background="{StaticResource AccentDim}">
-                        <Path Classes="icon" Data="{StaticResource IconMic}" Stroke="{StaticResource AccentText}" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                      </Border>
-                      <StackPanel Grid.Column="1" Margin="10,0,0,0">
-                        <TextBlock Text="麦克风 → 电脑" Classes="cardt"/>
-                        <TextBlock Text="手机的声音送到电脑，当麦克风用" Classes="desc115" Margin="0,1,0,0"/>
-                      </StackPanel>
-                      <local:SwitchControl Name="swMic" Grid.Column="2" Width="42" Height="24" VerticalAlignment="Center"/>
-                    </Grid>
-                    <Grid Margin="0,14,0,0">
-                      <TextBlock Text="麦克风音量" Classes="eyebrow"/>
-                      <TextBlock Name="dbMic" Text="— dB" Classes="mono" FontSize="11.5" Foreground="{StaticResource Text2}" HorizontalAlignment="Right"/>
-                    </Grid>
-                    <local:SegmentMeter Name="meterMic" Height="16" Margin="0,6,0,0" ChannelBrush="{StaticResource Accent}"/>
-                    <TextBlock Text="手机的声音送到哪个设备" FontSize="11" Foreground="{StaticResource Text3}" Margin="0,14,0,5"/>
-                    <Button Name="pickOutBtn" Background="{StaticResource SurfaceIn}" BorderBrush="{StaticResource Stroke}" BorderThickness="1"
-                            CornerRadius="9" Padding="11,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-                      <Grid ColumnDefinitions="*,Auto,Auto">
-                        <TextBlock Name="pickOutName" Text="—" FontSize="12.5" Foreground="{StaticResource Text1}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                        <Border Name="pickOutTag" Grid.Column="1" CornerRadius="999" Padding="8,2" Background="{StaticResource AccentDim}" Margin="8,0,0,0">
-                          <TextBlock Name="pickOutTagText" Text="虚拟声卡" FontSize="10.5" Foreground="{StaticResource AccentText}"/>
-                        </Border>
-                        <Path Grid.Column="2" Data="{StaticResource IconChevron}" Stroke="{StaticResource Text2}" StrokeThickness="1.5" Width="12" Height="12" Stretch="Uniform" Margin="6,0,0,0" VerticalAlignment="Center"/>
-                      </Grid>
-                      <Button.Flyout>
-                        <Flyout Placement="BottomEdgeAlignedLeft">
-                          <StackPanel Name="pickOutList" Spacing="2" MinWidth="340"/>
-                        </Flyout>
-                      </Button.Flyout>
-                    </Button>
-                    <TextBlock Name="tvOutBadge" Text="" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap"/>
-                  </StackPanel>
-                </Border>
-                <!-- speaker channel -->
-                <Border Name="cardSpk" Classes="card" Padding="18,16" Margin="7,0,0,0" Grid.Column="1">
-                  <StackPanel>
-                    <Grid ColumnDefinitions="Auto,*,Auto">
-                      <Border Width="34" Height="34" CornerRadius="9" Background="{StaticResource SkyDim}">
-                        <Path Classes="icon" Data="{StaticResource IconSpeaker}" Stroke="{StaticResource SkyText}" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                      </Border>
-                      <StackPanel Grid.Column="1" Margin="10,0,0,0">
-                        <TextBlock Text="电脑 → 扬声器" Classes="cardt"/>
-                        <TextBlock Text="电脑的声音送到手机播放" Classes="desc115" Margin="0,1,0,0"/>
-                      </StackPanel>
-                      <local:SwitchControl Name="swSpk" Grid.Column="2" Width="42" Height="24" Variant="Sky" VerticalAlignment="Center"/>
-                    </Grid>
-                    <Grid Margin="0,14,0,0">
-                      <TextBlock Text="电脑声音音量" Classes="eyebrow"/>
-                      <TextBlock Name="dbSpk" Text="— dB" Classes="mono" FontSize="11.5" Foreground="{StaticResource Text2}" HorizontalAlignment="Right"/>
-                    </Grid>
-                    <local:SegmentMeter Name="meterSpk" Height="16" Margin="0,6,0,0" ChannelBrush="{StaticResource Sky}"/>
-                    <TextBlock Text="把电脑上哪里的声音送到手机" FontSize="11" Foreground="{StaticResource Text3}" Margin="0,14,0,5"/>
-                    <Button Name="pickInBtn" Background="{StaticResource SurfaceIn}" BorderBrush="{StaticResource Stroke}" BorderThickness="1"
-                            CornerRadius="9" Padding="11,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-                      <Grid ColumnDefinitions="*,Auto,Auto">
-                        <TextBlock Name="pickInName" Text="—" FontSize="12.5" Foreground="{StaticResource Text1}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                        <Border Name="pickInTag" Grid.Column="1" CornerRadius="999" Padding="8,2" Background="{StaticResource SkyDim}" Margin="8,0,0,0">
-                          <TextBlock Name="pickInTagText" Text="虚拟声卡" FontSize="10.5" Foreground="{StaticResource SkyText}"/>
-                        </Border>
-                        <Path Grid.Column="2" Data="{StaticResource IconChevron}" Stroke="{StaticResource Text2}" StrokeThickness="1.5" Width="12" Height="12" Stretch="Uniform" Margin="6,0,0,0" VerticalAlignment="Center"/>
-                      </Grid>
-                      <Button.Flyout>
-                        <Flyout Placement="BottomEdgeAlignedLeft">
-                          <StackPanel Name="pickInList" Spacing="2" MinWidth="340"/>
-                        </Flyout>
-                      </Button.Flyout>
-                    </Button>
-                    <TextBlock Name="tvInBadge" Text="" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap"/>
-                    <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,13,0,0">
-                      <TextBlock Text="手机音量" FontSize="11" Foreground="{StaticResource Text3}" VerticalAlignment="Center"/>
-                      <Slider Name="volSlider" Grid.Column="1" Minimum="0" Maximum="100" Margin="10,0" VerticalAlignment="Center">
-                        <Slider.Resources>
-                          <StaticResource x:Key="SliderTrackValueFill" ResourceKey="Sky"/>
-                          <StaticResource x:Key="SliderTrackValueFillPointerOver" ResourceKey="Sky"/>
-                          <StaticResource x:Key="SliderTrackValueFillPressed" ResourceKey="Sky"/>
-                          <StaticResource x:Key="SliderThumbBackground" ResourceKey="Sky"/>
-                          <StaticResource x:Key="SliderThumbBackgroundPointerOver" ResourceKey="Sky"/>
-                          <StaticResource x:Key="SliderThumbBackgroundPressed" ResourceKey="Sky"/>
-                        </Slider.Resources>
-                      </Slider>
-                      <TextBlock Name="volVal" Grid.Column="2" Text="70%" Classes="mono" FontSize="11.5" Foreground="{StaticResource Text2}" Width="34" TextAlignment="Right" VerticalAlignment="Center"/>
-                    </Grid>
-                  </StackPanel>
-                </Border>
-              </Grid>
-              <!-- Transport measurements remain available without pushing daily audio controls below the fold. -->
-              <Expander Name="connectionDetails" IsExpanded="False" HorizontalAlignment="Stretch"
-                        HorizontalContentAlignment="Stretch" Margin="0,14,0,0">
-                <Expander.Header>
-                  <TextBlock Text="连接详情" FontWeight="SemiBold"/>
-                </Expander.Header>
-                <StackPanel>
-                  <!-- stats strip -->
-                  <Border Classes="card" CornerRadius="12" Margin="0,14,0,0">
-                    <Grid ColumnDefinitions="*,1,*,1,*,1,*,1,*">
-                      <StackPanel Margin="16,11">
-                        <TextBlock Text="丢包率" FontSize="11" Foreground="{StaticResource Text3}"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                          <TextBlock Name="statLoss" Text="--" Classes="mono" FontSize="14.5" FontWeight="SemiBold" Foreground="{StaticResource Text1}"/>
-                          <TextBlock Text=" %" FontSize="11" Foreground="{StaticResource Text2}" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
-                        </StackPanel>
-                      </StackPanel>
-                      <Border Grid.Column="1" Background="{StaticResource Stroke}"/>
-                      <StackPanel Grid.Column="2" Margin="16,11">
-                        <TextBlock Text="抖动" FontSize="11" Foreground="{StaticResource Text3}"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                          <TextBlock Name="statJitter" Text="--" Classes="mono" FontSize="14.5" FontWeight="SemiBold" Foreground="{StaticResource Text1}"/>
-                          <TextBlock Text=" ms" FontSize="11" Foreground="{StaticResource Text2}" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
-                        </StackPanel>
-                      </StackPanel>
-                      <Border Grid.Column="3" Background="{StaticResource Stroke}"/>
-                      <StackPanel Grid.Column="4" Margin="16,11">
-                        <TextBlock Text="抖动缓冲" FontSize="11" Foreground="{StaticResource Text3}"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                          <TextBlock Name="statBuffer" Text="--" Classes="mono" FontSize="14.5" FontWeight="SemiBold" Foreground="{StaticResource Text1}"/>
-                          <TextBlock Name="statBufferNote" Text=" ms · 自适应" FontSize="11" Foreground="{StaticResource Text2}" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
-                        </StackPanel>
-                      </StackPanel>
-                      <Border Grid.Column="5" Background="{StaticResource Stroke}"/>
-                      <StackPanel Grid.Column="6" Margin="16,11">
-                        <TextBlock Text="上行（麦克风）" FontSize="11" Foreground="{StaticResource Text3}"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                          <TextBlock Name="statUp" Text="--" Classes="mono" FontSize="14.5" FontWeight="SemiBold" Foreground="{StaticResource Text1}"/>
-                          <TextBlock Text=" kbps" FontSize="11" Foreground="{StaticResource Text2}" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
-                        </StackPanel>
-                      </StackPanel>
-                      <Border Grid.Column="7" Background="{StaticResource Stroke}"/>
-                      <StackPanel Grid.Column="8" Margin="16,11">
-                        <TextBlock Text="下行（扬声器）" FontSize="11" Foreground="{StaticResource Text3}"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                          <TextBlock Name="statDown" Text="--" Classes="mono" FontSize="14.5" FontWeight="SemiBold" Foreground="{StaticResource Text1}"/>
-                          <TextBlock Text=" kbps" FontSize="11" Foreground="{StaticResource Text2}" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
-                        </StackPanel>
-                      </StackPanel>
-                    </Grid>
-                  </Border>
-
-                  <!-- sparkline -->
-                  <Border Classes="card" CornerRadius="12" Margin="0,14,0,0" Padding="16,12,16,8">
-                    <StackPanel>
-                      <Grid>
-                        <TextBlock Text="延迟 · 近 60 秒" FontSize="11" Foreground="{StaticResource Text3}"/>
-                        <TextBlock Name="sparkNow" Text="当前 -- ms" FontSize="11" Foreground="{StaticResource Text3}" HorizontalAlignment="Right"/>
-                      </Grid>
-                      <local:Sparkline Name="spark" Height="44" Margin="0,4,0,0"/>
-                    </StackPanel>
-                  </Border>
-
-                </StackPanel>
-              </Expander>
               <TextBlock Name="tvTrayHint" Text="关闭窗口将最小化到系统托盘，传输不会中断 · 在手机上也能断开这台电脑"
                          FontSize="11.5" Foreground="{StaticResource Text3}" TextAlignment="Center" Margin="0,14,0,0"/>
             </StackPanel>

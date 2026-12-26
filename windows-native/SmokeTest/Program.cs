@@ -1,6 +1,8 @@
 using System.Net;
 using System.Reflection;
 using Avalonia;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Media.Imaging;
@@ -165,6 +167,7 @@ try
     Dispatcher.UIThread.RunJobs();
     SaveRender(card, Path.Combine(outDir, "toggles-off.png"), 192);
     SaveRender(window, Path.Combine(outDir, "session-off.png"), 192);
+    swMic.IsChecked = true; swSpk.IsChecked = true;
     Console.WriteLine("SMOKE: FB-9 RENDERS OK");
 }
 catch (Exception ex)
@@ -239,7 +242,16 @@ try
     SetField(window, "_selOutput", null); // the same on machines with and without a virtual device
     Invoke(window, "Poll");
     Dispatcher.UIThread.RunJobs();
-    Assert(window.FindControl<Border>("hero")?.IsVisible == true, "connected: hero visible");
+    Assert(window.FindControl<Control>("hero")?.IsVisible == true, "connected: the phone is named");
+    // One phone, one card: what it does for this PC is not spread over the page.
+    var cardPhone = window.FindControl<Border>("cardPhone") ?? throw new InvalidOperationException("cardPhone not found");
+    var apart = new[] { "heroName", "btnDisconnect", "swCam", "camView", "swMic", "meterMic", "pickOutBtn", "swSpk", "meterSpk", "pickInBtn", "volSlider", "connectionDetails" }
+        .Where(n => window.FindControl<Control>(n) is not { } c || !cardPhone.IsLogicalAncestorOf(c)).ToList();
+    Assert(apart.Count == 0, "connected: camera, microphone and speaker are in the phone's card " + string.Join(" ", apart));
+    var switches = window.GetLogicalDescendants().OfType<SwitchControl>().Select(s => (s.Name, s.IsChecked, Peer: ControlAutomationPeer.CreatePeerForElement(s))).ToList();
+    var mute = switches.Where(s => string.IsNullOrWhiteSpace(s.Peer.GetName())
+        || (s.Peer as IToggleProvider)?.ToggleState != (s.IsChecked ? ToggleState.On : ToggleState.Off)).Select(s => s.Name).ToList();
+    Assert(switches.Count >= 9 && mute.Count == 0, $"{switches.Count} switches tell a screen reader what they are for and whether they are on " + string.Join(" ", mute));
     Assert(Text("devStatusWord") == Loc.Tr("传输中"), "connected: status word 传输中");
     Assert(Text("heroEyebrow") == Loc.Tr("● 已连接手机"), "connected: hero eyebrow");
     Assert(Text("statLoss") != "--", "connected: stats strip live");
@@ -250,6 +262,38 @@ try
     Assert(Text("tvVdevWarn").Length > 0, "connected: vdev hint says what is missing");
     Assert(window.FindControl<Button>("btnOpenDriverDir")?.IsVisible == true, "connected: vdev hint offers the sound settings");
     SaveRender(window, Path.Combine(outDir, "state-connected.png"), 96);
+
+    // -- fed state: the camera is on --
+    SetField(engine, "_lastRxUtc", DateTime.UtcNow);
+    SetField(engine, "_cameraRequest", "smoke");
+    Invoke(window, "UpdateCamera");
+    Dispatcher.UIThread.RunJobs();
+    Assert(window.FindControl<SwitchControl>("swCam")?.IsChecked == true && Text("camHint") == engine.CameraStatus && Text("camHint").Length > 0,
+        "camera asked for: the switch is on and the card says what to do on the phone");
+    SaveRender(window, Path.Combine(outDir, "state-camera-asking.png"), 96);
+    SetField(engine, "_latestFrame", TestPicture(640, 360));
+    SetField(engine, "_latestFrameW", 640);
+    SetField(engine, "_latestFrameH", 360);
+    SetField(engine, "_latestFrameIndex", 1L);
+    SetBacking(engine, "CurrentVideoConfig", new VideoStreamConfig(640, 360, 15, 0, false, "back", null));
+    SetBacking(engine, "VideoStreaming", true);
+    SetField(engine, "_lastRxUtc", DateTime.UtcNow);
+    Invoke(window, "UpdateCamera");
+    Dispatcher.UIThread.RunJobs();
+    Assert(window.FindControl<CameraView>("camView")?.HasPicture == true && window.FindControl<Control>("camEmpty")?.IsVisible == false,
+        "camera on: the picture is in the card");
+    SaveRender(window, Path.Combine(outDir, "state-camera.png"), 96);
+    window.Width = window.MinWidth;
+    Dispatcher.UIThread.RunJobs();
+    SaveRender(window, Path.Combine(outDir, "state-camera-narrow.png"), 96);
+    var frame = window.FindControl<Border>("camFrame")!;
+    Assert(Math.Abs(frame.Bounds.Width * 9 / 16 - frame.Bounds.Height) < 2, $"camera on: a 16:9 picture in a narrow window too ({frame.Bounds.Width:F0}x{frame.Bounds.Height:F0})");
+    window.Width = 1160;
+    engine.StopVideo();
+    Invoke(window, "UpdateCamera");
+    Dispatcher.UIThread.RunJobs();
+    Assert(window.FindControl<CameraView>("camView")?.HasPicture == false && window.FindControl<SwitchControl>("swCam")?.IsChecked == false,
+        "camera off: no picture is left standing");
 
     // -- fed state: paused (through the real TogglePause path) --
     SetField(engine, "_lastRxUtc", DateTime.UtcNow);
@@ -316,12 +360,10 @@ try
     // ---- Stage 6: the separate camera window shows a picture that has arrived.
     Console.WriteLine("SMOKE: --- camera window stage ---");
     var vengine = new BridgeEngine(AppConfig.Load(), AppSettings.Load());
-    var picture = new byte[320 * 240 * 4];
-    for (int i = 0; i < picture.Length; i++) picture[i] = i % 4 == 3 ? (byte)255 : (byte)(i / 4 % 320 * (i % 4 + 1));
     void VSetField(string name, object? value) =>
         (typeof(BridgeEngine).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException($"field {name} not found")).SetValue(vengine, value);
-    VSetField("_latestFrame", picture);
+    VSetField("_latestFrame", TestPicture(320, 240));
     VSetField("_latestFrameW", 320);
     VSetField("_latestFrameH", 240);
     VSetField("_latestFrameIndex", 1L);
@@ -516,6 +558,13 @@ catch (Exception ex)
 
 Console.WriteLine("SMOKE: PASS");
 return 0;
+
+static byte[] TestPicture(int width, int height)
+{
+    var bgra = new byte[width * height * 4];
+    for (int i = 0; i < bgra.Length; i++) bgra[i] = i % 4 == 3 ? (byte)255 : (byte)(i / 4 % width * (i % 4 + 1));
+    return bgra;
+}
 
 static string DescribeBrush(object? o) => o switch
 {

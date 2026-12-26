@@ -207,12 +207,15 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:background="@drawable/bg_hero"
+            android:clipToPadding="false"
             android:orientation="vertical">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="-12dp"
                 android:gravity="center_vertical"
+                android:minHeight="40dp"
                 android:orientation="horizontal">
 
                 <TextView
@@ -234,13 +237,24 @@
                     android:textColor="@color/text2"
                     android:textSize="12sp"
                     android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnPcMenu"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:contentDescription="@string/action_more"
+                    android:gravity="center_vertical|end"
+                    android:paddingEnd="4dp"
+                    android:text="⋮"
+                    android:textColor="@color/text2"
+                    android:textSize="20sp"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <TextView
                 android:id="@+id/tvHeroTitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
                 android:text="@string/hero_not_started"
                 android:textColor="@color/text1"
                 android:textSize="20sp"
@@ -255,77 +269,298 @@
                 android:textColor="@color/text2"
                 android:textSize="13sp" />
 
-            <!-- Live meters (connected only) -->
+            <!-- Connected: this phone's camera, microphone and speaker, all in the card of the PC
+                 they work for. As wide as the card, so that the lines between them are too. -->
             <LinearLayout
-                android:id="@+id/meterBlock"
+                android:id="@+id/liveBlock"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
+                android:layout_marginStart="-20dp"
+                android:layout_marginEnd="-20dp"
                 android:orientation="vertical"
                 android:visibility="gone">
 
+                <View style="@style/PartLine" />
+
                 <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal">
+                    android:id="@+id/partCamera"
+                    style="@style/Part">
 
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/label_mic_to_pc"
-                        android:textColor="@color/text1"
-                        android:textSize="13sp" />
+                    <LinearLayout style="@style/PartRow">
 
-                    <TextView
-                        android:id="@+id/tvMicDb"
-                        android:layout_width="wrap_content"
+                        <ImageView
+                            style="@style/PartIcon"
+                            android:src="@drawable/ic_camera"
+                            android:tag="icon" />
+
+                        <LinearLayout style="@style/PartWords">
+
+                            <TextView
+                                style="@style/PartTitle"
+                                android:text="@string/label_camera_to_pc" />
+
+                            <TextView
+                                android:id="@+id/tvCameraState"
+                                style="@style/PartNote"
+                                android:text="@string/camera_card_desc" />
+                        </LinearLayout>
+
+                        <Switch
+                            android:id="@+id/swCamera"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:contentDescription="@string/label_camera_to_pc" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/cameraLive"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        android:fontFamily="monospace"
-                        android:text="-∞ dB"
-                        android:textColor="@color/text2"
-                        android:textSize="12sp" />
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <ImageView
+                            android:id="@+id/ivCamera"
+                            android:layout_width="match_parent"
+                            android:layout_height="190dp"
+                            android:layout_marginTop="12dp"
+                            android:background="@drawable/bg_preview"
+                            android:contentDescription="@string/camera_preview_desc"
+                            android:scaleType="fitCenter" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:orientation="horizontal">
+
+                            <Button
+                                android:id="@+id/btnCameraLens"
+                                android:layout_width="0dp"
+                                android:layout_height="48dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/btn_secondary"
+                                android:text="@string/camera_use_front"
+                                android:textColor="@color/text1"
+                                android:textSize="14sp" />
+
+                            <Button
+                                android:id="@+id/btnCameraQuality"
+                                android:layout_width="0dp"
+                                android:layout_height="48dp"
+                                android:layout_marginStart="10dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/btn_secondary"
+                                android:text="@string/camera_quality_hd"
+                                android:textColor="@color/text1"
+                                android:textSize="14sp" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:text="@string/camera_use_on_pc"
+                            android:textColor="@color/text1"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            style="@style/PartNote"
+                            android:layout_marginTop="6dp"
+                            android:text="@string/camera_keep_open" />
+                    </LinearLayout>
                 </LinearLayout>
 
-                <LinearLayout
-                    android:id="@+id/meterMic"
-                    android:layout_width="match_parent"
-                    android:layout_height="22dp"
-                    android:layout_marginTop="6dp"
-                    android:orientation="horizontal" />
+                <View style="@style/PartLine" />
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:orientation="horizontal">
+                <LinearLayout style="@style/Part">
 
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/label_pc_to_speaker"
-                        android:textColor="@color/text1"
-                        android:textSize="13sp" />
+                    <LinearLayout style="@style/PartRow">
 
-                    <TextView
-                        android:id="@+id/tvSpkDb"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        android:fontFamily="monospace"
-                        android:text="-∞ dB"
-                        android:textColor="@color/text2"
-                        android:textSize="12sp" />
+                        <ImageView
+                            style="@style/PartIcon"
+                            android:src="@drawable/ic_mic"
+                            android:tag="icon" />
+
+                        <LinearLayout style="@style/PartWords">
+
+                            <TextView
+                                style="@style/PartTitle"
+                                android:text="@string/label_mic_to_pc" />
+
+                            <TextView
+                                android:id="@+id/tvMicState"
+                                style="@style/PartNote"
+                                android:text="@string/mic_card_desc" />
+                        </LinearLayout>
+
+                        <Switch
+                            android:id="@+id/cbMic"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:checked="true"
+                            android:contentDescription="@string/label_mic_to_pc" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        style="@style/PartRow"
+                        android:layout_marginTop="12dp">
+
+                        <LinearLayout
+                            android:id="@+id/meterMic"
+                            android:layout_width="0dp"
+                            android:layout_height="14dp"
+                            android:layout_weight="1"
+                            android:orientation="horizontal" />
+
+                        <TextView
+                            android:id="@+id/tvMicDb"
+                            style="@style/PartLevel"
+                            android:text="-∞ dB" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        style="@style/PartRow"
+                        android:layout_marginTop="12dp">
+
+                        <LinearLayout style="@style/PartWords">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/label_echo_suppression"
+                                android:textColor="@color/text1"
+                                android:textSize="14sp" />
+
+                            <TextView
+                                android:id="@+id/tvEchoStatus"
+                                style="@style/PartNote"
+                                android:text="@string/echo_on" />
+                        </LinearLayout>
+
+                        <Switch
+                            android:id="@+id/swEcho"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:checked="true"
+                            android:contentDescription="@string/label_echo_suppression" />
+                    </LinearLayout>
                 </LinearLayout>
 
-                <LinearLayout
-                    android:id="@+id/meterSpk"
-                    android:layout_width="match_parent"
-                    android:layout_height="22dp"
-                    android:layout_marginTop="6dp"
-                    android:orientation="horizontal" />
+                <View style="@style/PartLine" />
+
+                <LinearLayout style="@style/Part">
+
+                    <LinearLayout style="@style/PartRow">
+
+                        <ImageView
+                            style="@style/PartIcon"
+                            android:src="@drawable/ic_speaker"
+                            android:tag="icon-sky" />
+
+                        <LinearLayout style="@style/PartWords">
+
+                            <TextView
+                                style="@style/PartTitle"
+                                android:text="@string/label_pc_to_speaker" />
+
+                            <TextView
+                                android:id="@+id/tvSpkState"
+                                style="@style/PartNote"
+                                android:text="@string/speaker_card_desc" />
+                        </LinearLayout>
+
+                        <Switch
+                            android:id="@+id/cbSpeaker"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:checked="true"
+                            android:contentDescription="@string/label_pc_to_speaker"
+                            android:tag="sky" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        style="@style/PartRow"
+                        android:layout_marginTop="12dp">
+
+                        <LinearLayout
+                            android:id="@+id/meterSpk"
+                            android:layout_width="0dp"
+                            android:layout_height="14dp"
+                            android:layout_weight="1"
+                            android:orientation="horizontal" />
+
+                        <TextView
+                            android:id="@+id/tvSpkDb"
+                            style="@style/PartLevel"
+                            android:text="-∞ dB" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        style="@style/PartRow"
+                        android:layout_marginTop="12dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/label_playback_volume"
+                            android:textColor="@color/text1"
+                            android:textSize="14sp" />
+
+                        <SeekBar
+                            android:id="@+id/seekVolume"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:layout_weight="1"
+                            android:contentDescription="@string/label_playback_volume"
+                            android:tag="sky" />
+                    </LinearLayout>
+
+                    <!-- Only when this PC's own volume is so low that the speaker seems broken -->
+                    <TextView
+                        android:id="@+id/tvPcVolume"
+                        style="@style/PartNote"
+                        android:gravity="center_vertical"
+                        android:minHeight="40dp"
+                        android:textColor="@color/warn"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/tvLoopGuardNote"
+                        style="@style/PartNote"
+                        android:layout_marginTop="6dp"
+                        android:text="@string/loop_guard_note"
+                        android:textColor="@color/warn"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <View
+                    style="@style/PartLine"
+                    android:layout_marginBottom="10dp" />
+            </LinearLayout>
+
+            <!-- About this one PC, so only while it is the only one connected -->
+            <LinearLayout
+                android:id="@+id/rowAutoConnect"
+                style="@style/PartRow"
+                android:minHeight="40dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/tvAutoConnect"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/label_auto_connect"
+                    android:textColor="@color/text1"
+                    android:textSize="14sp" />
+
+                <Switch
+                    android:id="@+id/swAutoConnect"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="@string/label_auto_connect" />
             </LinearLayout>
 
             <!-- Chips -->
@@ -371,16 +606,34 @@
                 android:textSize="12sp"
                 android:visibility="gone" />
 
-            <TextView
-                android:id="@+id/btnStats"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:minHeight="40dp"
-                android:gravity="center_vertical"
-                android:textColor="@color/text3"
-                android:textSize="12sp"
-                android:visibility="gone" />
+            <LinearLayout
+                android:id="@+id/rowActions"
+                style="@style/PartRow"
+                android:layout_marginTop="6dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/btnStats"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center_vertical"
+                    android:minHeight="44dp"
+                    android:textColor="@color/text2"
+                    android:textSize="13sp" />
+
+                <Button
+                    android:id="@+id/btnDisconnect"
+                    android:layout_width="wrap_content"
+                    android:layout_height="44dp"
+                    android:background="@drawable/btn_secondary"
+                    android:paddingStart="22dp"
+                    android:paddingEnd="22dp"
+                    android:text="@string/action_stop"
+                    android:textColor="@color/error"
+                    android:textSize="14sp"
+                    android:visibility="gone" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- Primary button: start or resume -->
@@ -394,281 +647,6 @@
             android:tag="fill"
             android:textSize="16sp"
             android:textStyle="bold" />
-
-        <!-- Camera (connected only): same shape as the sound channels below -->
-        <LinearLayout
-            android:id="@+id/cardCamera"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:background="@drawable/bg_card"
-            android:orientation="vertical"
-            android:visibility="gone">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/label_camera_to_pc"
-                    android:textColor="@color/text1"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
-
-                <Switch
-                    android:id="@+id/swCamera"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:contentDescription="@string/label_camera_to_pc" />
-            </LinearLayout>
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/camera_card_desc"
-                android:textColor="@color/text2"
-                android:textSize="13sp" />
-
-            <TextView
-                android:id="@+id/tvCameraState"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="@string/camera_state_off"
-                android:textColor="@color/text3"
-                android:textSize="12sp" />
-
-            <LinearLayout
-                android:id="@+id/cameraLive"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <ImageView
-                    android:id="@+id/ivCamera"
-                    android:layout_width="match_parent"
-                    android:layout_height="190dp"
-                    android:layout_marginTop="12dp"
-                    android:background="@color/surface_in"
-                    android:contentDescription="@string/camera_preview_desc"
-                    android:scaleType="fitCenter" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:orientation="horizontal">
-
-                    <Button
-                        android:id="@+id/btnCameraLens"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/btn_secondary"
-                        android:text="@string/camera_use_front"
-                                    android:textColor="@color/text1"
-                        android:textSize="14sp" />
-
-                    <Button
-                        android:id="@+id/btnCameraQuality"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_marginStart="10dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/btn_secondary"
-                        android:text="@string/camera_quality_hd"
-                                    android:textColor="@color/text1"
-                        android:textSize="14sp" />
-                </LinearLayout>
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:text="@string/camera_use_on_pc"
-                    android:textColor="@color/text1"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:text="@string/camera_keep_open"
-                    android:textColor="@color/text2"
-                    android:textSize="12sp" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <!-- Channel cards (connected only) -->
-        <LinearLayout
-            android:id="@+id/channelSection"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:visibility="gone">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/bg_card"
-                android:orientation="vertical">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/label_mic_to_pc"
-                        android:textColor="@color/text1"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
-
-                    <Switch
-                        android:id="@+id/cbMic"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:checked="true" />
-                </LinearLayout>
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/mic_card_desc"
-                    android:textColor="@color/text2"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/tvMicState"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:text="@string/mic_state_sending"
-                    android:textColor="@color/text2"
-                    android:textSize="12sp" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/label_echo_suppression"
-                        android:textColor="@color/text1"
-                        android:textSize="14sp" />
-
-                    <Switch
-                        android:id="@+id/swEcho"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:checked="true" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/tvEchoStatus"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/echo_on"
-                    android:textColor="@color/text2"
-                    android:textSize="12sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/bg_card"
-                android:orientation="vertical">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/label_pc_to_speaker"
-                        android:textColor="@color/text1"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
-
-                    <Switch
-                        android:id="@+id/cbSpeaker"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:checked="true"
-                        android:tag="sky" />
-                </LinearLayout>
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/speaker_card_desc"
-                    android:textColor="@color/text2"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/tvSpkState"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:text="@string/speaker_state_playing"
-                    android:textColor="@color/text2"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:id="@+id/tvLoopGuardNote"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:text="@string/loop_guard_note"
-                    android:textColor="@color/warn"
-                    android:textSize="12sp"
-                    android:visibility="gone" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/label_playback_volume"
-                        android:textColor="@color/text2"
-                        android:textSize="13sp" />
-
-                    <SeekBar
-                        android:id="@+id/seekVolume"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
-                        android:layout_weight="1"
-                        android:tag="sky" />
-                </LinearLayout>
-            </LinearLayout>
-        </LinearLayout>
 
         <!-- Device section: the home centrepiece (one card per PC, built in code) -->
         <LinearLayout
@@ -717,7 +695,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:minHeight="48dp"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="12dp"
             android:background="@drawable/btn_outline"
             android:text="@string/action_pair_new_pc"
             android:tag="outline"

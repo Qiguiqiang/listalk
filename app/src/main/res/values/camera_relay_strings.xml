@@ -2,7 +2,6 @@
     <string name="label_camera_to_pc">Camera → PC</string>
     <string name="camera_card_desc">Sends this phone’s picture to the PC, as a webcam for calls and streaming</string>
     <string name="camera_idle_hint">Once connected, this phone can also be the PC’s webcam</string>
-    <string name="camera_state_off">Off</string>
     <string name="camera_state_unsupported">LisTalkCam on this PC has no camera support. Update it first</string>
     <string name="camera_state_waiting">Waiting for the PC…</string>
     <string name="camera_state_opening">Opening the camera…</string>

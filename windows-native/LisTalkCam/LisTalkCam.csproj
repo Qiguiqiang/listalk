@@ -22,7 +22,8 @@
     <PackageReference Include="Avalonia.Win32" Version="11.2.0" />
     <PackageReference Include="Avalonia.Skia" Version="11.2.0" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.0" />
-    <PackageReference Include="NAudio" Version="2.2.1" />
+    <!-- Not the whole of NAudio: that brings all of Windows Forms into the package, unused. -->
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
     <PackageReference Include="QRCoder" Version="1.6.0" />
     <PackageReference Include="Makaretu.Dns.Multicast" Version="0.27.0" />
   </ItemGroup>

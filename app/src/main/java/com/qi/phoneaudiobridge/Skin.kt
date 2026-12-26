@@ -13,6 +13,7 @@ import android.os.Build
 import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.RadioButton
 import android.widget.SeekBar
 import android.widget.Switch
@@ -71,6 +72,8 @@ class Skin(private val context: Context, setting: String = AppSettings.accent(co
             v.tag == "accent" -> (v as TextView).setTextColor(accentText)
             v.tag == "outline" -> { v.backgroundTintList = flat(accent); (v as TextView).setTextColor(accentText) }
             v.tag == "fill" -> { v.backgroundTintList = flat(accent); (v as TextView).setTextColor(onAccent) }
+            v.tag == "icon" -> { v.backgroundTintList = flat(accentDim); (v as ImageView).imageTintList = flat(accentText) }
+            v.tag == "icon-sky" -> { v.backgroundTintList = flat(dim(sky)); (v as ImageView).imageTintList = flat(skyText) }
         }
         if (v is ViewGroup) for (i in 0 until v.childCount) paint(v.getChildAt(i))
     }

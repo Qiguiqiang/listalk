@@ -51,9 +51,9 @@ import kotlin.math.log10
 import kotlin.math.roundToInt
 
 /**
- * The one screen of the app: an overview, one card per PC (three states, per-device toggles,
- * auto-connect switch that stays live on offline cards), unpaired rows, the add-a-PC card, the
- * pairing overlays (QR scan, 6-digit code, comparing the codes) and the settings.
+ * The one screen of the app: the card of the connected PC with this phone's camera, microphone and
+ * speaker, the other PCs below it (one card each when several are connected), the pairing overlays
+ * (QR scan, 6-digit code, comparing the codes) and the settings.
  */
 class MainActivity : Activity() {
 
@@ -83,7 +83,9 @@ class MainActivity : Activity() {
     private lateinit var tvHeroTitle: TextView
     private lateinit var tvHeroSub: TextView
     private lateinit var tvLatencyBadge: TextView
-    private lateinit var meterBlock: LinearLayout
+    private lateinit var heroCard: View
+    private lateinit var btnPcMenu: View
+    private lateinit var liveBlock: View
     private lateinit var meterMic: LinearLayout
     private lateinit var meterSpk: LinearLayout
     private lateinit var tvMicDb: TextView
@@ -91,10 +93,18 @@ class MainActivity : Activity() {
     private lateinit var chipRow: LinearLayout
     private lateinit var chipRate: TextView
     private lateinit var tvStats: TextView
-    private lateinit var channelSection: LinearLayout
+    private lateinit var rowAutoConnect: View
+    private lateinit var tvAutoConnect: TextView
+    private lateinit var swAutoConnect: Switch
+    private lateinit var rowActions: View
+    private lateinit var btnDisconnect: Button
+    private lateinit var deviceSection: View
     private lateinit var deviceContainer: LinearLayout
+    private lateinit var swMic: Switch
     private lateinit var tvMicState: TextView
+    private lateinit var swSpeaker: Switch
     private lateinit var tvSpkState: TextView
+    private lateinit var tvPcVolume: TextView
     private lateinit var tvLoopGuardNote: TextView
     private lateinit var bannerHeadset: View
     private lateinit var tvHeadsetText: TextView
@@ -104,7 +114,6 @@ class MainActivity : Activity() {
     private lateinit var btnStop: Button
     private lateinit var btnStats: TextView
     private var showStats = false
-    private lateinit var cardCamera: View
     private lateinit var swCamera: Switch
     private lateinit var tvCameraState: TextView
     private lateinit var cameraLive: View
@@ -163,6 +172,11 @@ class MainActivity : Activity() {
     private var bannerIps: List<String> = emptyList()
     private var flashDeviceId: String? = null
     private var flashUntilMs = 0L
+
+    /** The PC the top card belongs to: the only one connected. With several, that card is about
+     * this phone, and each PC has one of its own below. */
+    private var onlyPc: AudioEngine.DeviceView? = null
+    private var syncing = false // a switch is being moved to where it belongs; nobody tapped it
 
     // Pairing flow state. PCs are followed by device id, never by address: one on cable
     // and Wi-Fi at once shows up under both, and may switch in the middle of pairing.
@@ -674,7 +688,9 @@ class MainActivity : Activity() {
         tvHeroTitle = findViewById(R.id.tvHeroTitle)
         tvHeroSub = findViewById(R.id.tvHeroSub)
         tvLatencyBadge = findViewById(R.id.tvLatencyBadge)
-        meterBlock = findViewById(R.id.meterBlock)
+        heroCard = findViewById(R.id.heroCard)
+        btnPcMenu = findViewById(R.id.btnPcMenu)
+        liveBlock = findViewById(R.id.liveBlock)
         meterMic = findViewById(R.id.meterMic)
         meterSpk = findViewById(R.id.meterSpk)
         tvMicDb = findViewById(R.id.tvMicDb)
@@ -682,10 +698,18 @@ class MainActivity : Activity() {
         chipRow = findViewById(R.id.chipRow)
         chipRate = findViewById(R.id.chipRate)
         tvStats = findViewById(R.id.tvStats)
-        channelSection = findViewById(R.id.channelSection)
+        rowAutoConnect = findViewById(R.id.rowAutoConnect)
+        tvAutoConnect = findViewById(R.id.tvAutoConnect)
+        swAutoConnect = findViewById(R.id.swAutoConnect)
+        rowActions = findViewById(R.id.rowActions)
+        btnDisconnect = findViewById(R.id.btnDisconnect)
+        deviceSection = findViewById(R.id.deviceSection)
         deviceContainer = findViewById(R.id.deviceContainer)
+        swMic = findViewById(R.id.cbMic)
         tvMicState = findViewById(R.id.tvMicState)
+        swSpeaker = findViewById(R.id.cbSpeaker)
         tvSpkState = findViewById(R.id.tvSpkState)
+        tvPcVolume = findViewById(R.id.tvPcVolume)
         tvLoopGuardNote = findViewById(R.id.tvLoopGuardNote)
         bannerHeadset = findViewById(R.id.bannerHeadset)
         tvHeadsetText = findViewById(R.id.tvHeadsetText)
@@ -693,12 +717,12 @@ class MainActivity : Activity() {
         btnStart = findViewById(R.id.btnStart)
         btnStop = findViewById(R.id.btnStop)
         btnStats = findViewById(R.id.btnStats)
-        cardCamera = findViewById(R.id.cardCamera)
-        easeLayout(findViewById<ViewGroup>(R.id.homeScroll).getChildAt(0) as ViewGroup); easeLayout(cardCamera as ViewGroup)
+        for (group in listOf(homeScroll.getChildAt(0), heroCard, findViewById<View>(R.id.partCamera))) easeLayout(group as ViewGroup)
         swCamera = findViewById(R.id.swCamera)
         tvCameraState = findViewById(R.id.tvCameraState)
         cameraLive = findViewById(R.id.cameraLive)
         ivCamera = findViewById(R.id.ivCamera)
+        ivCamera.clipToOutline = true
         btnCameraLens = findViewById(R.id.btnCameraLens)
         btnCameraQuality = findViewById(R.id.btnCameraQuality)
         tvCameraIdle = findViewById(R.id.tvCameraIdle)
@@ -741,8 +765,14 @@ class MainActivity : Activity() {
             AudioEngine.stop()
         }
         btnStats.setOnClickListener { showStats = !showStats; refreshUi() }
+        btnPcMenu.setOnClickListener { onlyPc?.let { pc -> showDeviceMenu(it, pc) } }
+        btnDisconnect.setOnClickListener { onlyPc?.let { pc -> AudioEngine.disconnectDevice(pc.ip) }; refreshUi() }
+        tvPcVolume.setOnClickListener { onlyPc?.deviceId?.let { id -> AudioEngine.setSpeakerVolume(id, .7f) }; refreshUi() }
+        swAutoConnect.setOnCheckedChangeListener { _, on ->
+            if (!syncing) onlyPc?.deviceId?.let { AudioEngine.setAutoConnect(it, on) }
+        }
         swCamera.setOnCheckedChangeListener { _, on ->
-            if (syncingCamera) return@setOnCheckedChangeListener
+            if (syncing) return@setOnCheckedChangeListener
             if (on) startCameraShare() else AudioEngine.endCameraShare()
             refreshUi()
         }
@@ -766,12 +796,20 @@ class MainActivity : Activity() {
             bannerReturnAsk.visibility = View.GONE
         }
 
-        val swMic = findViewById<Switch>(R.id.cbMic)
-        val swSpk = findViewById<Switch>(R.id.cbSpeaker)
-        swMic.isChecked = AudioEngine.micEnabled
-        swSpk.isChecked = AudioEngine.speakerEnabled
-        swMic.setOnCheckedChangeListener { _, checked -> AudioEngine.micEnabled = checked }
-        swSpk.setOnCheckedChangeListener { _, checked -> AudioEngine.speakerEnabled = checked }
+        // Switched on means that sound flows. So whatever was off for this PC alone, from a time
+        // when several were connected, comes back on as well.
+        swMic.setOnCheckedChangeListener { _, on ->
+            if (syncing) return@setOnCheckedChangeListener
+            AudioEngine.micEnabled = on
+            if (on) onlyPc?.deviceId?.let { AudioEngine.setMicSend(it, true) }
+            refreshUi()
+        }
+        swSpeaker.setOnCheckedChangeListener { _, on ->
+            if (syncing) return@setOnCheckedChangeListener
+            AudioEngine.speakerEnabled = on
+            if (on) onlyPc?.deviceId?.let { AudioEngine.setSpeakerRecv(it, true); AudioEngine.setMuted(it, false) }
+            refreshUi()
+        }
 
         // Playback rides the MEDIA stream (USAGE_MEDIA): this slider is
         // the same STREAM_MUSIC index the hardware keys and the system
@@ -857,12 +895,10 @@ class MainActivity : Activity() {
     // ---------------- meters ----------------
 
     private fun buildMeter(container: LinearLayout, out: ArrayList<View>) {
-        val d = resources.displayMetrics.density
-        val h = (22 * d).toInt(); val gap = (3 * d).toInt()
         for (i in 0 until 24) {
             val v = View(this)
-            val lp = LinearLayout.LayoutParams(0, h, 1f)
-            if (i > 0) lp.marginStart = gap
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            if (i > 0) lp.marginStart = dp(3)
             v.layoutParams = lp
             v.setBackgroundResource(R.drawable.bg_meter_seg)
             container.addView(v)
@@ -891,9 +927,8 @@ class MainActivity : Activity() {
     }
 
     // ---------------- camera ----------------
-    // The camera opens only after a tap here: this card's switch, or "allow"
+    // The camera opens only after a tap here: the switch on the card, or "allow"
     // on the question that appears when a PC asks.
-    private var syncingCamera = false
     private var afterCameraPermission: (() -> Unit)? = null
     private var cameraAsk: AlertDialog? = null
     private var cameraAskFor: AudioEngine.CameraTarget? = null
@@ -948,15 +983,12 @@ class MainActivity : Activity() {
         // Sharing ends when the app leaves the screen, so the screen must not time out.
         if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        cardCamera.visibility = if (connected) View.VISIBLE else View.GONE
         tvCameraIdle.visibility = if (connected) View.GONE else View.VISIBLE
         cameraLive.visibility = if (on) View.VISIBLE else View.GONE
         refreshCameraAsk()
         if (!connected) return
         val supported = e.cameraPcs().isNotEmpty()
-        syncingCamera = true
-        swCamera.isChecked = on || e.cameraOffering
-        syncingCamera = false
+        setSwitch(swCamera, on || e.cameraOffering)
         swCamera.isEnabled = on || supported
         val note = e.cameraNote
         tvCameraState.text = when {
@@ -965,9 +997,13 @@ class MainActivity : Activity() {
             e.cameraOffering -> getString(R.string.camera_state_waiting)
             !supported -> getString(if (e.userPaused) R.string.state_paused else R.string.camera_state_unsupported)
             note != null -> getString(note)
-            else -> getString(R.string.camera_state_off)
+            else -> getString(R.string.camera_card_desc)
         }
-        tvCameraState.setTextColor(if (on || e.cameraOffering || (note != null && supported)) warn else text3)
+        tvCameraState.setTextColor(when {
+            on && e.cameraStreaming -> accent
+            on || e.cameraOffering || (note != null && supported) -> warn
+            else -> text2
+        })
         if (!on) { shownPreview = null; ivCamera.setImageDrawable(null); return }
         val p = AppSettings.prefs(this)
         btnCameraLens.setText(if (p.getBoolean(AppSettings.KEY_CAMERA_FRONT, false)) R.string.camera_use_back else R.string.camera_use_front)
@@ -1132,6 +1168,15 @@ class MainActivity : Activity() {
 
     // ---------------- main refresh ----------------
 
+    /** Moves a switch to where it belongs without acting as if it had been tapped. Not when it is
+     * there already: that would restart its animation ten times a second. */
+    private fun setSwitch(sw: Switch, on: Boolean) {
+        if (sw.isChecked == on) return
+        syncing = true
+        sw.isChecked = on
+        syncing = false
+    }
+
     private fun refreshUi() {
         val e = AudioEngine
         val now = System.currentTimeMillis()
@@ -1188,12 +1233,13 @@ class MainActivity : Activity() {
 
         // hero / overview
         val asking = views.firstOrNull { it.asking }
+        val only = conn.singleOrNull()
+        onlyPc = only
         (tvHeroEyebrow.parent as View).visibility = if (e.running) View.VISIBLE else View.GONE
         when {
             conn.isNotEmpty() -> {
                 tvHeroEyebrow.text = getString(R.string.hero_live_eyebrow)
                 tvHeroEyebrow.setTextColor(accent)
-                val only = conn.singleOrNull()
                 tvHeroTitle.text = only?.name ?: resources.getQuantityString(R.plurals.pcs_connected, conn.size, conn.size)
                 tvHeroSub.text = if (only == null) conn.joinToString(getString(R.string.list_separator)) { it.name }
                     else ((now - only.connectedSinceMs) / 1000).coerceAtLeast(0).let { getString(R.string.elapsed_streaming, it / 60, it % 60) }
@@ -1214,7 +1260,8 @@ class MainActivity : Activity() {
                 tvHeroEyebrow.text = getString(R.string.hero_searching_eyebrow)
                 tvHeroEyebrow.setTextColor(warn)
                 tvHeroTitle.text = if (onlineCount > 0) getString(R.string.hero_online_not_streaming, onlineCount) else getString(R.string.status_searching_pc)
-                tvHeroSub.text = troubleText() ?: getString(R.string.hero_auto_hint)
+                tvHeroSub.text = troubleText() ?: getString(
+                    if (views.any { it.paired && it.online && !it.connecting }) R.string.hero_tap_connect else R.string.hero_auto_hint)
             }
             else -> {
                 tvHeroTitle.text = getString(R.string.hero_not_started)
@@ -1227,6 +1274,7 @@ class MainActivity : Activity() {
         tvLatencyBadge.visibility = if (conn.isEmpty()) View.GONE else View.VISIBLE
         when {
             conn.isEmpty() -> Unit
+            only?.versionMismatch == true -> badge(tvLatencyBadge, getString(R.string.badge_pc_version_mismatch), error)
             rtt < 0 -> badge(tvLatencyBadge, getString(R.string.latency_measuring), text2)
             rtt < 30 -> badge(tvLatencyBadge, getString(R.string.latency_good, rtt), skin.okText)
             rtt <= 80 -> badge(tvLatencyBadge, getString(R.string.latency_fair, rtt), warn)
@@ -1234,53 +1282,78 @@ class MainActivity : Activity() {
         }
 
         val connVis = if (conn.isNotEmpty()) View.VISIBLE else View.GONE
-        meterBlock.visibility = connVis
+        liveBlock.visibility = connVis
         val statsVis = if (conn.isNotEmpty() && showStats) View.VISIBLE else View.GONE
         chipRow.visibility = statsVis
         tvStats.visibility = statsVis
-        btnStats.visibility = connVis
+        rowActions.visibility = connVis
         btnStats.text = getString(R.string.conn_details) + if (showStats) " ▴" else " ▾"
-        channelSection.visibility = connVis
+        val onlyVis = if (only != null) View.VISIBLE else View.GONE
+        btnPcMenu.visibility = onlyVis
+        rowAutoConnect.visibility = onlyVis
+        btnDisconnect.visibility = onlyVis
+        if (only != null) {
+            setSwitch(swAutoConnect, only.autoConnect)
+            tvAutoConnect.setText(if (only.justAutoConnected) R.string.card_auto_connected_just_now else R.string.label_auto_connect)
+            tvAutoConnect.setTextColor(if (only.justAutoConnected) accent else text1)
+        }
+        // The only PC there is has the card above, so there is nothing left to list.
+        deviceSection.visibility = if (only != null && views.size == 1) View.GONE else View.VISIBLE
+        val flash = only != null && flashing(only, now)
+        if (flash != (heroCard.foreground != null)) {
+            heroCard.foreground = if (flash) getDrawable(R.drawable.fg_flash) else null
+            heroCard.foregroundTintList = Skin.flat(skin.accent)
+        }
         refreshCamera(conn.isNotEmpty())
         if (conn.isNotEmpty()) {
-            paintMeter(micSegs, e.micLevel, skin.accent, e.micEnabled)
-            paintMeter(spkSegs, e.speakerLevel, skin.sky, e.speakerEnabled)
-            tvMicDb.text = levelDb(e.micLevel)
-            tvSpkDb.text = levelDb(e.speakerLevel)
+            val micOn = e.micEnabled && only?.micSend != false
+            val speakerOn = e.speakerEnabled && only?.speakerRecv != false && only?.muted != true
+            setSwitch(swMic, micOn)
+            setSwitch(swSpeaker, speakerOn)
+            paintMeter(micSegs, e.micLevel, skin.accent, micOn)
+            paintMeter(spkSegs, e.speakerLevel, skin.sky, speakerOn)
+            tvMicDb.text = levelDb(if (micOn) e.micLevel else 0f)
+            tvSpkDb.text = levelDb(if (speakerOn) e.speakerLevel else 0f)
+            // Each PC has a volume of its own, 70 % to begin with, set by the slider there. Worth
+            // a word only when it is so low that the speaker seems broken.
+            val volume = only?.let { Protocol.percentForGain(it.speakerVolume) } ?: 100
+            tvPcVolume.visibility = if (speakerOn && volume < 30) View.VISIBLE else View.GONE
+            tvPcVolume.text = getString(R.string.pc_volume_low, volume)
             if (e.currentRateCode == Protocol.RATE_48K) {
                 chipRate.text = "48 kHz"; chipRate.setTextColor(text1)
             } else {
                 chipRate.text = getString(R.string.chip_rate_optimized, e.sampleRateHz / 1000); chipRate.setTextColor(warn)
             }
-            tvStats.text = getString(
+            tvStats.text = (only?.let { pcLine(it) + "\n" } ?: "") + getString(
                 R.string.stats_format,
-                conn.count { it.micSend }, conn.count { it.speakerRecv },
+                conn.count { micOn && it.micSend }, conn.count { speakerOn && it.speakerRecv },
                 e.worstLossPct, e.worstJitterMs, e.displayBufferMs, e.rxPackets
             )
             // mic state (board item #3): a call-paused uplink and a
             // watchdog-rebuilt capture are named, not silent.
             tvMicState.text = when {
-                !e.micEnabled -> getString(R.string.state_paused)
+                !micOn -> getString(R.string.mic_card_desc)
                 e.uplinkCallPaused -> getString(R.string.mic_state_call_paused)
+                e.captureSilenced -> getString(R.string.mic_state_taken)
                 e.captureFaultActive -> "⚠ ${e.captureFaultText ?: getString(R.string.capture_fault_rebuilt)}"
                 else -> getString(R.string.mic_state_sending)
             }
             tvMicState.setTextColor(when {
-                !e.micEnabled -> text3
-                e.uplinkCallPaused -> warn
+                !micOn -> text2
+                e.uplinkCallPaused || e.captureSilenced -> warn
                 e.captureFaultActive -> error
                 else -> accent
             })
             findViewById<TextView>(R.id.tvEchoStatus).text = echoStatusText()
             tvSpkState.text = when {
-                !e.speakerEnabled -> getString(R.string.state_paused)
+                !speakerOn -> getString(R.string.speaker_card_desc)
                 e.downlinkFocusPaused -> getString(R.string.speaker_state_focus_paused)
                 e.playoutFaultActive -> "⚠ ${e.playoutFaultText ?: getString(R.string.playout_fault_default)}"
                 e.downlinkDucked -> getString(R.string.speaker_state_ducked)
                 else -> getString(if (conn.size > 1) R.string.speaker_state_playing_mix else R.string.speaker_state_playing)
             }
             tvSpkState.setTextColor(when {
-                !e.speakerEnabled -> text3
+                !speakerOn -> text2
                 e.downlinkFocusPaused -> warn
                 e.playoutFaultActive -> error
                 e.downlinkDucked -> text2
@@ -1444,8 +1517,9 @@ class MainActivity : Activity() {
 
     private fun rebuildDeviceCards(views: List<AudioEngine.DeviceView>, now: Long) {
         deviceContainer.removeAllViews()
-        val paired = views.filter { it.paired }
-        val fresh = views.filter { !it.paired }
+        val below = views.filter { it !== onlyPc } // that one has the card at the top
+        val paired = below.filter { it.paired }
+        val fresh = below.filter { !it.paired }
         val expanded = paired.filter { formOf(it) == InteractionPolicy.DeviceForm.CARD }
         val compact = paired.filter { formOf(it) == InteractionPolicy.DeviceForm.CHIP }
             .sortedWith { a, b ->
@@ -1587,6 +1661,17 @@ class MainActivity : Activity() {
         status.layoutParams = slp
         row.addView(status)
 
+        if (v.online && !v.autoPaused) {
+            val connect = TextView(this)
+            connect.text = getString(R.string.action_connect)
+            connect.setTextColor(accent); connect.textSize = 14f
+            connect.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            connect.gravity = Gravity.CENTER
+            connect.setPadding(dp(14), 0, dp(6), 0)
+            connect.setOnClickListener { AudioEngine.connectDevice(v.ip); lastCardSignature = "" }
+            row.addView(connect, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+
         val chevron = TextView(this)
         chevron.text = "▾"
         chevron.setTextColor(text3); chevron.textSize = 14f
@@ -1643,11 +1728,19 @@ class MainActivity : Activity() {
 
     /** A PC that was just paired lights up; a connected one has a bar at its side. */
     private fun mark(card: View, v: AudioEngine.DeviceView, now: Long) {
-        val flash = v.deviceId != null && v.deviceId == flashDeviceId && now < flashUntilMs
+        val flash = flashing(v, now)
         if (!flash && !v.connected) return
         card.foreground = getDrawable(if (flash) R.drawable.fg_flash else R.drawable.fg_live)
         card.foregroundTintList = Skin.flat(skin.accent)
     }
+
+    private fun flashing(v: AudioEngine.DeviceView, now: Long): Boolean =
+        v.deviceId != null && v.deviceId == flashDeviceId && now < flashUntilMs
+
+    /** What the PC runs, where it is and which version it has. */
+    private fun pcLine(v: AudioEngine.DeviceView): String =
+        "${v.os.ifEmpty { getString(R.string.pc_default_name) }} · ${v.ip}" +
+            if (v.pcAppVersion.isNotEmpty()) getString(R.string.card_sub_pc_version_suffix, v.pcAppVersion) else ""
 
     private fun buildPairedCard(v: AudioEngine.DeviceView, now: Long): View {
         val card = LinearLayout(this)
@@ -1701,7 +1794,7 @@ class MainActivity : Activity() {
         nameRow.addView(more)
         header.addView(nameRow)
         val sub = TextView(this)
-        sub.text = "${v.os.ifEmpty { getString(R.string.pc_default_name) }} · ${v.ip}" + if (v.pcAppVersion.isNotEmpty()) getString(R.string.card_sub_pc_version_suffix, v.pcAppVersion) else ""
+        sub.text = pcLine(v)
         sub.setTextColor(text2); sub.textSize = 12f; sub.typeface = android.graphics.Typeface.MONOSPACE
         header.addView(sub)
         card.addView(header)
@@ -1769,15 +1862,12 @@ class MainActivity : Activity() {
             row.addView(sw)
             return row
         }
-        // With a single PC these repeat the two switches above, so they stay away unless one is off.
-        if (!v.connected || AudioEngine.connectedCount > 1 || !v.micSend || !v.speakerRecv) {
-            channels.addView(switchRow(getString(R.string.switch_mic_to_this_pc), v.micSend, null) { c ->
-                v.deviceId?.let { AudioEngine.setMicSend(it, c) }
-            })
-            channels.addView(switchRow(getString(R.string.switch_speaker_from_this_pc), v.speakerRecv, "sky") { c ->
-                v.deviceId?.let { AudioEngine.setSpeakerRecv(it, c) }
-            })
-        }
+        channels.addView(switchRow(getString(R.string.switch_mic_to_this_pc), v.micSend, null) { c ->
+            v.deviceId?.let { AudioEngine.setMicSend(it, c) }
+        })
+        channels.addView(switchRow(getString(R.string.switch_speaker_from_this_pc), v.speakerRecv, "sky") { c ->
+            v.deviceId?.let { AudioEngine.setSpeakerRecv(it, c) }
+        })
 
         // per-device volume + mute
         val volRow = LinearLayout(this); volRow.orientation = LinearLayout.HORIZONTAL; volRow.gravity = Gravity.CENTER_VERTICAL

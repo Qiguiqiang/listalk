@@ -7,7 +7,7 @@ The phone's picture becomes a virtual camera on the PC. It is called **LisTalkCa
 ## Switch it on
 
 1. Pair and connect the phone.
-2. On the phone switch on **Camera → PC**. The first time Android asks for the camera permission. You can also press **Turn camera on** on the PC and then **Allow** on the phone.
+2. On the card of the connected PC on the phone, switch on **Camera → PC**. The first time Android asks for the camera permission. The switch of the same name on the PC does it too; then tap **Allow** on the phone.
 3. In the meeting app, OBS or the browser, pick **LisTalkCam** as the camera. If it is not in the list, close that app and open it again.
 
 Lens and quality are switched on the phone. Held sideways, the phone fills the picture; held upright, there are black bars at the sides. The picture is never stretched.

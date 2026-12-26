@@ -1,10 +1,13 @@
 using Avalonia;
 using Avalonia.Animation;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace LisTalkCam;
 
@@ -259,6 +262,21 @@ public sealed class SwitchControl : Control
     {
         base.OnKeyDown(e);
         if (e.Key is Key.Space or Key.Enter) { Toggle(); e.Handled = true; }
+    }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+
+    /// <summary>To a screen reader a drawn switch is nothing at all. This says that it is one, whether
+    /// it is on, and what it is for: the title in its row, in the language shown.</summary>
+    private sealed class Peer(SwitchControl owner) : ControlAutomationPeer(owner), IToggleProvider
+    {
+        public ToggleState ToggleState => owner.IsChecked ? ToggleState.On : ToggleState.Off;
+        public void Toggle() { if (owner.IsEffectivelyEnabled) owner.Toggle(); }
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Button;
+        protected override string? GetNameCore() => owner.GetVisualAncestors().Take(2)
+            .SelectMany(row => row.GetVisualDescendants().OfType<TextBlock>()).FirstOrDefault()?.Text;
+        protected override bool IsControlElementCore() => true;
+        protected override bool IsContentElementCore() => true;
     }
 
     public override void Render(DrawingContext ctx)

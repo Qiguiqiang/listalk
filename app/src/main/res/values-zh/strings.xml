@@ -138,6 +138,7 @@
     <string name="status_searching_pc">正在寻找你的电脑…</string>
     <string name="hero_online_not_streaming">%1$d 台在线 · 未传输</string>
     <string name="hero_auto_hint">配对过的电脑一出现就会自动连接</string>
+    <string name="hero_tap_connect">点下面的「连接」就能用</string>
     <string name="latency_measuring">测速中…</string>
     <string name="latency_good">%1$.0f ms · 流畅</string>
     <string name="latency_fair">%1$.0f ms · 一般</string>
@@ -184,6 +185,7 @@
     <string name="switch_speaker_from_this_pc">电脑声音 → 手机扬声器</string>
     <string name="card_volume_label">这台的音量</string>
     <string name="card_volume_note">只调这台电脑，整体大小用手机音量键</string>
+    <string name="pc_volume_low">这台电脑的音量只有 %1$d%%，点这里调高</string>
     <string name="muted_label">静音</string>
     <string name="action_stop">断开</string>
     <string name="action_pair">配对</string>
@@ -263,6 +265,7 @@
     <string name="notif_text_call_paused">通话中：麦克风已暂停发送</string>
     <string name="notif_text_focus_paused">其他应用正在播放，电脑声音已暂停</string>
     <string name="mic_state_call_paused">通话中，麦克风已暂停发送</string>
+    <string name="mic_state_taken">麦克风正被其他应用占用，电脑暂时听不到</string>
     <string name="speaker_state_focus_paused">已暂停（其他应用正在播放）</string>
     <string name="speaker_state_ducked">已降低音量（其他应用正在播放）</string>
     <string name="capture_fault_rebuilt">麦克风采集异常，已自动重建</string>

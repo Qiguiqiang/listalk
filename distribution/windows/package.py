@@ -42,6 +42,8 @@ target = next(reversed(embedded['targets'].values()))
 app = f'LisTalkCam/{version}'
 assert app in target and any(k.startswith('runtimepack.Microsoft.NETCore.App.Runtime.win-x64/10.0.') for k in target)
 assert not any('dbus' in k.lower() or k.lower().startswith('avalonia.x11/') for k in target)
+# Windows Forms and WPF: over a quarter more to download, for windows this program does not have.
+assert not any(k.startswith('runtimepack.Microsoft.WindowsDesktop.App') for k in target)
 
 files = {
     'LisTalkCam.exe': exe,
@@ -55,7 +57,8 @@ for f in (here / 'licenses').iterdir():
 # Packages that come without their licence text; licenses/ here has it.
 UPSTREAM = {'avalonia': 'avalonia', 'common.logging': 'commonlogging', 'common.logging.core': 'commonlogging',
             'ipnetwork2': 'ipnetwork', 'makaretu.dns': 'dns', 'makaretu.dns.multicast': 'mdns',
-            'microcom.runtime': 'microcom', 'qrcoder': 'qrcoder', 'simplebase': 'simplebase'}
+            'microcom.runtime': 'microcom', 'naudio.core': 'naudio', 'naudio.wasapi': 'naudio',
+            'qrcoder': 'qrcoder', 'simplebase': 'simplebase'}
 notices = ['Libraries inside LisTalkCam.exe. None of their authors endorses LisTalkCam.']
 for key, entry in target.items():
     if key == app or not any(entry.get(k) for k in ('runtime', 'native', 'runtimeTargets', 'resources')):
@@ -74,11 +77,9 @@ for key, entry in target.items():
         texts.append(f'licenses/upstream/{UPSTREAM[lower]}.txt')
     elif lower.startswith('avalonia.') and not own:
         texts.append('licenses/upstream/avalonia.txt')
-    elif lower.startswith('naudio.') and not own:
-        texts.append('licenses/naudio/license.txt')
     elif lower == 'microsoft.windows.sdk.net.ref':
         texts.append('licenses/upstream/windows-sdk.rtf')
-    assert texts and all(t in files or t == 'licenses/naudio/license.txt' for t in texts), key
+    assert texts and all(t in files for t in texts), key
     about = [spec.findtext('.//{*}copyright') or spec.findtext('.//{*}authors') or '', ', '.join(texts),
              spec.findtext('.//{*}projectUrl') or '']
     notices.append('\n  '.join([f'{name} {ver}', *filter(None, about)]))

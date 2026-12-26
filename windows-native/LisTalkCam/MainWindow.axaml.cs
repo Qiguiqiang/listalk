@@ -280,25 +280,17 @@ public partial class MainWindow : Window
             bool single = e.NewSize.Width < 720;
             if (single == _chanSingle) return;
             _chanSingle = single;
-            if (single)
-            {
-                chanGrid.ColumnDefinitions = new ColumnDefinitions("*");
-                chanGrid.RowDefinitions = new RowDefinitions("Auto,Auto");
-                Grid.SetColumn(cardSpk, 0); Grid.SetRow(cardSpk, 1);
-                cardMic.Margin = new Thickness(0); cardSpk.Margin = new Thickness(0, 14, 0, 0);
-            }
-            else
-            {
-                chanGrid.ColumnDefinitions = new ColumnDefinitions("*,*");
-                chanGrid.RowDefinitions = new RowDefinitions("Auto");
-                Grid.SetColumn(cardSpk, 1); Grid.SetRow(cardSpk, 0);
-                cardMic.Margin = new Thickness(0, 0, 7, 0); cardSpk.Margin = new Thickness(7, 0, 0, 0);
-            }
+            chanGrid.ColumnDefinitions = new ColumnDefinitions(single ? "*" : "*,*");
+            chanGrid.RowDefinitions = new RowDefinitions(single ? "Auto,Auto" : "Auto");
+            Grid.SetColumn(partSound, single ? 0 : 1); Grid.SetRow(partSound, single ? 1 : 0);
+            partCam.BorderThickness = new Thickness(0, 1, single ? 0 : 1, 0);
         };
+        // At least the shape of the picture other apps get; taller if the sound beside it needs the room.
+        camFrame.SizeChanged += (_, e) => { if (e.WidthChanged) camFrame.MinHeight = Math.Clamp(e.NewSize.Width * 9 / 16, 160, 380); };
 
         // hero / service actions
         camView.Attach(_engine);
-        btnCam.Click += (_, _) => ToggleCamera();
+        swCam.CheckedChanged += (_, _) => ToggleCamera();
         btnCamWindow.Click += (_, _) =>
         {
             if (_cameraWindow is not null) { _cameraWindow.Activate(); return; }
@@ -493,7 +485,7 @@ public partial class MainWindow : Window
         if (_trayExit is not null) _trayExit.Header = Loc.Tr("退出听说看");
         if (_trayMic is not null) _trayMic.Header = Loc.Tr("麦克风 → 电脑");
         if (_traySpk is not null) _traySpk.Header = Loc.Tr("电脑 → 扬声器");
-        if (_trayCam is not null) _trayCam.Header = Loc.Tr("手机摄像头 → 电脑");
+        if (_trayCam is not null) _trayCam.Header = Loc.Tr("摄像头 → 电脑");
         _cameraWindow?.ShowTitle();
         ShowDevices();
         SyncPauseLabels(); // pause labels are event-driven, not Poll-driven
@@ -511,8 +503,8 @@ public partial class MainWindow : Window
 
     private void UpdateChannelCards()
     {
-        cardMic.Opacity = _settings.MicToPc ? 1.0 : 0.62;
-        cardSpk.Opacity = _settings.PcToPhone ? 1.0 : 0.62;
+        bodyMic.Opacity = _settings.MicToPc ? 1.0 : 0.5;
+        bodySpk.Opacity = _settings.PcToPhone ? 1.0 : 0.5;
     }
 
     // ---------------- audio device pickers ----------------
@@ -928,7 +920,7 @@ public partial class MainWindow : Window
         _trayMic.Click += (_, _) => SetChannelFromTray(mic: true);
         _traySpk = new NativeMenuItem(Loc.Tr("电脑 → 扬声器")) { ToggleType = NativeMenuItemToggleType.CheckBox, IsChecked = _settings.PcToPhone };
         _traySpk.Click += (_, _) => SetChannelFromTray(mic: false);
-        _trayCam = new NativeMenuItem(Loc.Tr("手机摄像头 → 电脑")) { ToggleType = NativeMenuItemToggleType.CheckBox, IsEnabled = false };
+        _trayCam = new NativeMenuItem(Loc.Tr("摄像头 → 电脑")) { ToggleType = NativeMenuItemToggleType.CheckBox, IsEnabled = false };
         _trayCam.Click += (_, _) =>
         {
             ToggleCamera();
@@ -1039,23 +1031,23 @@ public partial class MainWindow : Window
         UpdateCamera();
     }
 
-    /// <summary>The camera card, its tray item and the separate window all follow the engine here.</summary>
+    /// <summary>The camera's part of the card, its tray item and the separate window follow the engine here.</summary>
     private void UpdateCamera()
     {
         bool on = _engine.CameraRequested, live = _engine.CameraLive, able = _engine.Connected && _engine.PhoneVideoCapable;
-        btnCam.Content = live ? Loc.T("关闭摄像头", "Turn camera off") : on ? Loc.T("取消", "Cancel") : Loc.T("打开摄像头", "Turn camera on");
-        btnCam.IsEnabled = on || able;
-        btnCam.Classes.Set("pri", !on && able);
-        string status = _engine.CameraStatus;
-        if (status.Length == 0 && live && _engine.CurrentVideoConfig is { } c)
-            status = c.Rotation % 180 == 0 ? $"{c.Width}×{c.Height} · {_engine.CameraFps} fps" : $"{c.Height}×{c.Width} · {_engine.CameraFps} fps";
-        else if (status.Length == 0)
-            status = !_engine.Connected ? Loc.T("连上手机后，可以把它当这台电脑的摄像头用", "Once a phone is connected, it can be this PC's camera")
-                : !able ? Loc.T("手机上的听说看版本较旧，更新后才能使用摄像头", "Update LisTalkCam on the phone to use its camera")
-                : Loc.T("把手机当这台电脑的摄像头用，打开时需要在手机上点「允许」", "Use the phone as this PC's camera. The phone asks before it opens");
-        camStatus.Text = status;
-        camBody.IsVisible = on;
-        camSpinner.IsVisible = on && !live;
+        swCam.IsChecked = on;
+        swCam.IsEnabled = on || able;
+        camStatus.Text = live && _engine.CurrentVideoConfig is { } c
+            ? (c.Rotation % 180 == 0 ? $"{c.Width}×{c.Height}" : $"{c.Height}×{c.Width}") + $" · {_engine.CameraFps} fps"
+            : Loc.T("手机的画面送到电脑，当摄像头用", "The phone's picture goes to the PC as a camera");
+        string note = _engine.CameraStatus;
+        camHint.Text = note.Length != 0 ? note
+            : !_engine.Connected ? Loc.T("连上手机后，画面显示在这里", "Once a phone is connected, its picture shows here")
+            : !able ? Loc.T("手机上的听说看版本较旧，更新后才能使用摄像头", "Update LisTalkCam on the phone to use its camera")
+            : Loc.T("打开开关，再到手机上点「允许」，画面就显示在这里", "Turn the switch on and tap Allow on the phone, and the picture shows here");
+        camEmpty.IsVisible = !live;
+        camIcon.IsVisible = !on;
+        camSpinner.IsVisible = on;
         btnCamWindow.IsVisible = live;
         if (live) camView.Refresh(); else camView.Clear();
         if (!on) _cameraWindow?.Close();
@@ -1063,7 +1055,9 @@ public partial class MainWindow : Window
         camHowTo.Text = !DesktopCamera.Available ? Loc.T("这个版本不带虚拟摄像头，画面只能在这里看。", "This build has no virtual camera, so the picture is only shown here.")
             : !cam.Enabled ? Loc.T("「给其他软件当摄像头用」已关闭，画面只在这里显示。可以在「设置」里打开。", "“Use as a camera in other apps” is off, so the picture is only shown here. Turn it on in Settings.")
             : cam.Error is { } error ? Loc.F("其他软件暂时用不了这个画面：{0}", "Other apps cannot use the picture right now: {0}", error)
-            : Loc.T("在那个软件的摄像头列表里选「LisTalkCam」。列表里没有的话，把那个软件关掉重开。", "Choose “LisTalkCam” in that app's camera list. If it is not there, close and reopen the app.");
+            : live ? Loc.T("✓ 在其他软件里，摄像头选「LisTalkCam」。列表里没有就把那个软件重开一次", "✓ In other apps, choose “LisTalkCam” as the camera. If it is not listed, reopen the app")
+            : Loc.T("打开后，其他软件的摄像头列表里会有「LisTalkCam」", "Once it is on, other apps list “LisTalkCam” as a camera");
+        camHowTo.Foreground = !live ? Text2 : DesktopCamera.Available && cam.Enabled && cam.Error is null ? Accent : Warn;
         if (_trayCam is not null) { _trayCam.IsChecked = on; _trayCam.IsEnabled = on || able; }
     }
 
@@ -1203,7 +1197,6 @@ public partial class MainWindow : Window
             heroName.Text = _engine.PeerName;
             heroSub.Text = $"{_engine.Peer?.Address} · {Protocol.RateHz(_engine.RateCode) / 1000} kHz" +
                 (_engine.PhoneAppVersion.Length > 0 ? Loc.F(" · 手机端 {0}", " · phone app {0}", _engine.PhoneAppVersion) : "");
-            tbChipRate.Text = $"{Protocol.RateHz(_engine.RateCode) / 1000} kHz";
             if (s.RttMs >= 0)
             {
                 string word = s.RttMs < 30 ? Loc.Tr("流畅") : (s.RttMs <= 80 ? Loc.Tr("一般") : Loc.Tr("偏高"));
@@ -1313,6 +1306,7 @@ public partial class MainWindow : Window
             chipMismatch.IsVisible = false;
             if (_tray is not null && _settings.Notifications) _tray.ToolTipText = Loc.Tr("听说看 · 等待手机连接");
         }
+        partDetails.IsVisible = hero.IsVisible;
         _lastRx = s.Rx; _lastTx = s.Tx;
 
         // loop / routing warnings (defect 5b): always visible while active
