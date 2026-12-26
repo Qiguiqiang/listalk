@@ -16,7 +16,7 @@ void Want(bool actual,string message){if(!actual)throw new Exception(message);Co
 void Wait(Func<bool> p,string m)=>Want(SpinWait.SpinUntil(p,3000),m);
 if(args.Length>1 && args[0]=="--kotlin-peer"){
     // the real phone code against the real engine: args = java command line, the port is added
-    var qa=new AppConfig{DeviceId="qa-pc",Token="qa-only",PairCode="123456",PairCodeExpires=double.MaxValue};
+    var qa=new AppConfig{DeviceId="qa-pc",Token="qa-only",PairCode="123456",PairCodeExpires=DateTimeOffset.UtcNow.ToUnixTimeSeconds()+600};
     var e=new BridgeEngine(qa,new AppSettings()); var t=e.StartLoopbackFixture();
     var psi=new System.Diagnostics.ProcessStartInfo(args[1]){RedirectStandardOutput=true};
     foreach(var a in args[2..])psi.ArgumentList.Add(a); psi.ArgumentList.Add(t.endpoint.Port.ToString());
