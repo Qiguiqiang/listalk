@@ -38,11 +38,14 @@ C# 和 Avalonia，在 `windows-native/LisTalkCam`。
 | `BridgeEngine.cs` | 协议的电脑这一端，同一时间连一台手机 |
 | `SecureChannel.cs` | 和手机端相同 |
 | `AudioService.cs`、`AudioRoutePolicy.cs` | 通过 WASAPI 播放和录音；会把手机声音原样送回去的接法会被拒绝 |
-| `CameraSession.cs`、`VirtualCameraChannel.cs`、`DesktopCamera.cs` | 接收画面，放进共享内存，登记虚拟摄像头 |
+| `CameraSession.cs`、`VirtualCameraChannel.cs` | 接收画面，放进共享内存 |
+| `DesktopCamera.cs`、`SystemCamera.cs`、`DirectShowCamera.cs` | 给其他软件用的虚拟摄像头 |
 | `Firewall.cs` | 检查 Windows 防火墙有没有放行手机，并提供放行 |
 | `Loc.cs`、`Skin.cs` | 语言和颜色 |
 
-**虚拟摄像头。** `windows-native/DirectShowCamera` 是一个小 DLL，有 32 位和 64 位两份，打包在 exe 里。Windows 把它载入正在用摄像头的软件，由它从共享内存读取最新画面。它只登记在当前用户名下，不需要管理员权限。
+**虚拟摄像头。** 应用用 `MFCreateVirtualCamera` 向 Windows 11 申请一个虚拟摄像头，应用运行时它就在，所有软件都能看到。Windows 的相机服务从一个小 DLL（`windows-native/SystemCamera`）取画面，但只载入登记给整台电脑的 DLL，所以 `SystemCamera.cs` 会以管理员身份再启动一次本程序来登记，只需一次。相机服务看不到用户会话里的内存，因此共享内存由这个 DLL 创建，只允许这一个用户打开，应用再向自己的摄像头询问它的名字。
+
+登记之前用的是 `windows-native/DirectShowCamera`，有 32 位和 64 位两份。它只登记在当前用户名下，不需要管理员权限，由 Windows 载入正在用摄像头的软件，看得到它的软件少一些。两者同一时间只登记一个，都打包在 exe 里。
 
 **在别的软件里当麦克风**需要虚拟声卡，例如 VB-CABLE。[`driver/`](../driver/README.zh-CN.md) 里的驱动还没有完成。
 

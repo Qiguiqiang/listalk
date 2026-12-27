@@ -12,6 +12,8 @@ if(args.Length==2 && args[0]=="--make-jpeg"){
     using var img=SKImage.FromBitmap(bitmap); using var bytes=img.Encode(SKEncodedImageFormat.Jpeg,80);
     File.WriteAllBytes(args[1],bytes.ToArray());return;
 }
+// Never the settings, pairings and log of the person running this.
+Environment.SetEnvironmentVariable("LISTALK_PROFILE_DIR",Directory.CreateTempSubdirectory("listalkcam-check-").FullName);
 void Want(bool actual,string message){if(!actual)throw new Exception(message);Console.WriteLine("PASS "+message);}
 void Wait(Func<bool> p,string m)=>Want(SpinWait.SpinUntil(p,3000),m);
 if(args.Length>1 && args[0]=="--kotlin-peer"){

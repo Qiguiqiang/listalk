@@ -1,11 +1,14 @@
 #pragma once
-// Shared-memory frame channel between the app (writer) and the camera DLL
-// (reader), which runs inside whichever other app has the camera open.
+// Shared-memory frame channel between the app (writer) and a camera DLL
+// (reader). The DirectShow camera runs inside whichever other app has it open
+// and reads what the app has created. The system camera runs in Windows' camera
+// service, which creates the memory itself, and the app opens it.
 //
 // The byte layout below is a protocol: VirtualCameraChannel.cs mirrors these
 // exact offsets, and FrameChannelCore.h implements both sides over a raw
-// buffer. Change one side, change the other, and give the mapping a new name
-// (it is put together in Camera.cpp and in VirtualCameraChannel.cs).
+// buffer. Change one side, change the other, give the mappings new names (put
+// together in Camera.cpp, SystemCamera/Source.cpp and VirtualCameraChannel.cs)
+// and raise SystemCamera.Revision.
 
 #include <cstdint>
 
@@ -43,7 +46,7 @@ enum HeaderField : uint32_t {
     kOffLatestSeq = 40,         // u64 sequence of newest complete frame (0 = none)
     kOffLatestTimestampUs = 48, // u64 writer monotonic µs at publish (diagnostic)
     kOffActive = 56,            // u32 1 while the feeder is publishing
-    kOffReserved = 60,          // u32 zero
+    kOffLookedMs = 60,          // u32 system camera only: GetTickCount() when it last took a picture
 };
 
 // Slot field offsets, relative to SlotOffset(i). Pixels follow the slot

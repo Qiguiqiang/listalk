@@ -13,18 +13,19 @@ public readonly record struct VirtualCameraFormat(
 }
 
 /// <summary>
-/// Writer side of the shared-memory frame channel read by the LisTalkCam
-/// camera DLL (windows-native/DirectShowCamera) inside whichever app has
-/// the camera open.
+/// Writer side of the shared-memory frame channel read by the two camera
+/// DLLs: the DirectShow one inside whichever app has the camera open, and
+/// the system camera inside Windows' camera service.
 ///
 /// The byte layout is a protocol, defined in
 /// windows-native/DirectShowCamera/SharedFrameChannel.h and implemented
 /// for both sides in FrameChannelCore.h — this class is a field-for-
 /// field mirror of that header's writer. Change one, change the other.
 ///
-/// The mapping is named after the user's SID, lives in the current
-/// session and can be opened by this user only: other accounts on the PC
-/// see the camera's "off" picture, never the phone's.
+/// Only this user can open the memory, so other accounts on the PC see the
+/// camera's "off" picture, never the phone's. For the DirectShow camera it
+/// is made here, named after the user's SID, in the current session. For the
+/// system camera the service makes it and says what it is called.
 ///
 /// Concurrency (single writer = this class, single reader = the DLL):
 /// pixels and slot meta first, memory barrier, slot sequence, barrier,
@@ -49,7 +50,7 @@ public sealed class VirtualCameraChannel : IDisposable
     private const int OffMagic = 0, OffVersion = 4, OffHeaderBytes = 8, OffSlotCount = 12;
     private const int OffFrameWidth = 16, OffFrameHeight = 20, OffStride = 24, OffFps = 28;
     private const int OffRotation = 32, OffMirrored = 36, OffLatestSeq = 40;
-    private const int OffLatestTimestampUs = 48, OffActive = 56;
+    private const int OffLatestTimestampUs = 48, OffActive = 56, OffLookedMs = 60;
 
     private const int SlotOffSeq = 0, SlotOffTimestampUs = 8, SlotOffWidth = 16;
     private const int SlotOffHeight = 20, SlotOffStride = 24, SlotOffPixels = 32;
@@ -126,6 +127,22 @@ public sealed class VirtualCameraChannel : IDisposable
             if (sd != IntPtr.Zero) LocalFree(sd);
         }
     }
+
+    /// <summary>The system camera's memory, made by Windows' camera service.</summary>
+    public bool OpenExisting(string name)
+    {
+        const uint access = 0x0002 | 0x0004; // FILE_MAP_WRITE | FILE_MAP_READ
+        _mapping = OpenFileMappingW(access, false, name);
+        if (_mapping != IntPtr.Zero) _view = MapViewOfFile(_mapping, access, 0, 0, (UIntPtr)TotalBytes);
+        if (_view == IntPtr.Zero) LastError = $"the camera's memory cannot be opened: {Marshal.GetLastWin32Error()}";
+        else if (Marshal.ReadInt32(_view, OffMagic) != unchecked((int)Magic) || Marshal.ReadInt32(_view, OffVersion) != ChannelVersion)
+            LastError = "the camera belongs to another version";
+        if (LastError is not null) Dispose();
+        return LastError is null;
+    }
+
+    /// <summary>System camera only: a program has taken a picture within the last two seconds.</summary>
+    public bool Looked => _view != IntPtr.Zero && unchecked((uint)(Environment.TickCount - Marshal.ReadInt32(_view, OffLookedMs))) < 2000;
 
     private void Init()
     {
@@ -218,6 +235,10 @@ public sealed class VirtualCameraChannel : IDisposable
     private static extern IntPtr CreateFileMappingW(
         IntPtr hFile, ref SECURITY_ATTRIBUTES lpFileMappingAttributes,
         uint flProtect, uint dwMaximumSizeHigh, uint dwMaximumSizeLow, string lpName);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr OpenFileMappingW(
+        uint dwDesiredAccess, [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle, string lpName);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern IntPtr MapViewOfFile(

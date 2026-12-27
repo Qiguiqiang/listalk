@@ -22,6 +22,7 @@ internal static class Program
     {
         if (args is ["--self-check"]) return SelfCheck();
         if (args is ["--profile-self-check"]) return ProfileSelfCheck();
+        if (args is [SystemCamera.InstallArg or SystemCamera.RemoveArg]) return SystemCamera.SetUp(args[0] == SystemCamera.InstallArg);
 
         AppConfig.TakeOverOldFolder();
         StartupLog.Stage($"process start (v{UpdateChecker.CurrentVersion}), args=[{string.Join(" ", args)}]");

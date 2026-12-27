@@ -80,10 +80,12 @@ jobs:
           dotnet run --project windows-native/ProductChecks
           dotnet run --project windows-native/UpdateUiChecks
       # Becomes part of the exe, so it is built, and tests itself, first.
-      - name: Virtual camera
+      - name: Virtual cameras
         run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File windows-native/DirectShowCamera/build.ps1
-          if ($LASTEXITCODE) { throw 'Virtual camera failed' }
+          # Windows Server comes without Media Foundation, which the camera of Windows 11 is made of.
+          if (-not (Test-Path "$env:SystemRoot\System32\mfreadwrite.dll")) { Install-WindowsFeature Server-Media-Foundation | Format-List Success, RestartNeeded }
+          powershell -NoProfile -ExecutionPolicy Bypass -File windows-native/build-cameras.ps1
+          if ($LASTEXITCODE) { throw 'A virtual camera failed' }
       - name: Every window, in both languages
         run: dotnet run --project windows-native/SmokeTest -- out/pictures
       - name: Package

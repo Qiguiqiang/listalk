@@ -78,10 +78,9 @@ inline FrameFormat ReadFormat(const uint8_t* base) {
 
 // ---- writer side (production writer is C#; this is its reference) ----
 
-// Initialize a freshly created mapping. Only the creator calls this,
-// and only when the mapping did not already exist.
-inline void WriterInit(uint8_t* base) {
-    std::memset(base, 0, kTotalBytes);
+// Mark a freshly created mapping, whose pages are zero. Only the creator calls
+// this, and only when the mapping did not already exist.
+inline void Stamp(uint8_t* base) {
     StoreU32(base + kOffMagic, kMagic);
     StoreU32(base + kOffVersion, kVersion);
     StoreU32(base + kOffHeaderBytes, kHeaderBytes);
@@ -143,7 +142,7 @@ inline uint64_t WriterPublish(uint8_t* base, const uint8_t* bgra, uint32_t width
     return seq;
 }
 
-// ---- reader side (production reader is FrameChannel.cpp) ----
+// ---- reader side ----
 
 struct FrameView {
     uint32_t width = 0;

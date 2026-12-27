@@ -294,9 +294,10 @@
                               <local:CameraView Name="camView"/>
                             </Panel>
                           </Border>
-                          <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,10,0,0">
+                          <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" Margin="0,10,0,0">
                             <TextBlock Name="camHowTo" Text="" FontSize="12" LineHeight="17" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                            <Button Name="btnCamWindow" Grid.Column="1" Classes="btn sm" Content="单独窗口" Margin="12,0,0,0" IsVisible="False"/>
+                            <Button Name="btnCamSetUp" Grid.Column="1" Classes="btn sm pri" Margin="12,0,0,0" VerticalAlignment="Center" IsVisible="False"/>
+                            <Button Name="btnCamWindow" Grid.Column="2" Classes="btn sm" Content="单独窗口" Margin="8,0,0,0" VerticalAlignment="Center" IsVisible="False"/>
                           </Grid>
                       </Grid>
                     </Border>
@@ -636,9 +637,18 @@
                     <Grid ColumnDefinitions="*,Auto">
                       <StackPanel Margin="0,0,14,0">
                         <TextBlock Text="给其他软件当摄像头用" Classes="t135"/>
-                        <TextBlock Text="第一次打开手机摄像头后，会议、直播软件的摄像头列表里会多出「LisTalkCam」。关掉这一项会把它从列表里移除，画面只在听说看里显示。Windows 自带的「相机」和以管理员身份运行的软件看不到它" Classes="desc115" LineHeight="17" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        <TextBlock Text="其他软件的摄像头列表里会有「LisTalkCam」，选它就能用手机的画面。关掉这一项会把它从列表里移除，画面只在听说看里显示" Classes="desc115" LineHeight="17" TextWrapping="Wrap" Margin="0,2,0,0"/>
                       </StackPanel>
                       <local:SwitchControl Name="swDesktopCam" Grid.Column="1" Width="38" Height="22" Small="True" VerticalAlignment="Center"/>
+                    </Grid>
+                  </Border>
+                  <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="18,12">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <StackPanel Margin="0,0,14,0">
+                        <TextBlock Text="虚拟摄像头" Classes="t135"/>
+                        <TextBlock Name="tvSystemCam" Text="" Classes="desc115" LineHeight="17" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                      </StackPanel>
+                      <Button Name="btnSystemCam" Grid.Column="1" Classes="btn sm" VerticalAlignment="Center"/>
                     </Grid>
                   </Border>
                 </StackPanel>

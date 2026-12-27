@@ -99,7 +99,7 @@ struct Publisher { // the app's side of the shared memory
     Want(h && GetLastError() != ERROR_ALREADY_EXISTS, "no other publisher (quit LisTalkCam first)");
     LocalFree(sid);
     p = static_cast<uint8_t *>(MapViewOfFile(h, FILE_MAP_WRITE, 0, 0, srvcam::kTotalBytes));
-    srvcam::WriterInit(p);
+    srvcam::Stamp(p);
   }
   ~Publisher() {
     UnmapViewOfFile(p);

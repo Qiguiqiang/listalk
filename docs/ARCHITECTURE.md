@@ -38,11 +38,14 @@ C# with Avalonia, in `windows-native/LisTalkCam`.
 | `BridgeEngine.cs` | The PC end of the protocol, one phone at a time |
 | `SecureChannel.cs` | The same as on the phone |
 | `AudioService.cs`, `AudioRoutePolicy.cs` | Playing and recording through WASAPI; refuses a route that would send the phone's sound back to it |
-| `CameraSession.cs`, `VirtualCameraChannel.cs`, `DesktopCamera.cs` | Receives pictures, puts them into shared memory, registers the virtual camera |
+| `CameraSession.cs`, `VirtualCameraChannel.cs` | Receives pictures and puts them into shared memory |
+| `DesktopCamera.cs`, `SystemCamera.cs`, `DirectShowCamera.cs` | The virtual camera for other apps |
 | `Firewall.cs` | Tells whether Windows Firewall lets phones in, and offers to allow it |
 | `Loc.cs`, `Skin.cs` | Language and colours |
 
-**Virtual camera.** `windows-native/DirectShowCamera` is a small DLL, 32 and 64 bit, inside the exe. Windows loads it into the app that uses the camera, where it reads the newest picture from shared memory. It is registered for the current user, without administrator rights.
+**Virtual camera.** The app asks Windows 11 for one with `MFCreateVirtualCamera`. It exists while the app runs, and every app lists it. The camera service of Windows gets the pictures from a small DLL, `windows-native/SystemCamera`, which it loads only if it is registered for the whole PC. For that `SystemCamera.cs` starts the program a second time as administrator, once. The service cannot see the memory of a user's session, so the DLL makes the shared memory, lets nobody but that user open it, and the app asks its own camera for the name.
+
+Until this has been set up there is `windows-native/DirectShowCamera`, 32 and 64 bit. It is registered for the current user, without administrator rights, and Windows loads it into the app that uses the camera. Fewer apps see it. Only one of the two is registered at a time, and both are inside the exe.
 
 **Microphone in other apps** needs a virtual sound card, for example VB-CABLE. The driver in [`driver/`](../driver/README.md) is unfinished.
 

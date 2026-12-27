@@ -30,13 +30,13 @@
   <ItemGroup>
     <AvaloniaResource Include="listalkcam.ico" />
   </ItemGroup>
-  <!-- The virtual camera, built by windows-native/DirectShowCamera/build.ps1. Inside the exe, so
-       the package needs to carry nothing extra. Without it everything else still works. -->
+  <!-- The virtual cameras, built by windows-native/build-cameras.ps1. Inside the exe, so the
+       package needs to carry nothing extra. Without them everything else still works. -->
   <ItemGroup>
-    <EmbeddedResource Include="..\DirectShowCamera\bin\LisTalkCamera*.dll" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\DirectShowCamera\bin\LisTalkCamera*.dll;..\SystemCamera\bin\LisTalkCamSystem64.dll" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
   <Target Name="CameraDllCheck" BeforeTargets="CoreCompile">
-    <Warning Condition="!Exists('..\DirectShowCamera\bin\LisTalkCamera64.dll') Or !Exists('..\DirectShowCamera\bin\LisTalkCamera32.dll')"
-             Text="Camera DLLs not built: other apps will not get the virtual camera. Run windows-native/DirectShowCamera/build.ps1 first." />
+    <Warning Condition="!Exists('..\DirectShowCamera\bin\LisTalkCamera64.dll') Or !Exists('..\DirectShowCamera\bin\LisTalkCamera32.dll') Or !Exists('..\SystemCamera\bin\LisTalkCamSystem64.dll')"
+             Text="Camera DLLs not built: other apps will not get the virtual camera. Run windows-native/build-cameras.ps1 first." />
   </Target>
 </Project>

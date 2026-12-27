@@ -6,7 +6,7 @@
 
 **[下载最新版](https://github.com/Qiguiqiang/listalk/releases/latest)**：手机用的 APK 和 Windows 用的 ZIP 在同一个发布里，两端请用同一个版本。
 
-- **摄像头。** 手机的画面在电脑上是一个名叫 LisTalkCam 的摄像头，会议、直播软件都能选。
+- **摄像头。** 手机的画面在电脑上是一个名叫 LisTalkCam 的摄像头，Windows 的「相机」、Teams、腾讯会议、OBS、浏览器等软件都能选。
 - **麦克风和扬声器同时用。** 手机会把自己喇叭放出来的声音从麦克风里去掉，对方听不到回声。
 - **一台手机，多台电脑。** 每台电脑都能听到麦克风；各台电脑的声音混在一起播放，音量分开调。
 - **两端怎么连网都行。** Wi-Fi、mesh 组网、网线、USB 网络共享，或者 OpenVPN、WireGuard、Tailscale 这类 VPN。
@@ -30,7 +30,7 @@
 
 ## 摄像头
 
-手机上打开**「摄像头 → 电脑」**，再到别的软件的摄像头列表里选 **LisTalkCam**。详见[把手机当摄像头用](docs/CAMERA.zh-CN.md)。
+第一次用时，在电脑上点摄像头画面下方的**「安装」**。Windows 会请求一次管理员同意，之后所有软件都能选到它。手机上打开**「摄像头 → 电脑」**，再到别的软件的摄像头列表里选 **LisTalkCam**。详见[把手机当摄像头用](docs/CAMERA.zh-CN.md)。
 
 ## 在别的软件里当麦克风
 
@@ -58,7 +58,7 @@ Windows 上要有对应的声卡，别的软件才能选到这个麦克风。请
 ## 目前的限制
 
 - 共享摄像头时，手机上的听说看要留在屏幕上。
-- Windows 自带的「相机」和以管理员身份运行的软件，看不到这个虚拟摄像头。
+- 和普通摄像头一样，同一时间只能有一个软件使用这个虚拟摄像头。
 - 设备名和地址在网络里是可见的。加密用的是标准算法（P-256、AES-256-GCM），但没有经过项目以外的人审查。
 - 回声消除、VPN 选路和摄像头目前在仿真和模拟器上测试过，还没有在很多真机上测试。界面上的延迟是网络延迟，不是从麦克风到喇叭的全程延迟。
 - 手机和电脑之间不支持用蓝牙传声音；手机连蓝牙耳机没有问题。
@@ -70,7 +70,7 @@ Windows 上要有对应的声卡，别的软件才能选到这个麦克风。请
 | 目录 | 内容 |
 | --- | --- |
 | [`app/`](app/) | 安卓应用，Kotlin，不用 Gradle 和 AndroidX |
-| [`windows-native/`](windows-native/) | Windows 应用（.NET 10、Avalonia、NAudio）、它的虚拟摄像头（C++、DirectShow）和测试 |
+| [`windows-native/`](windows-native/) | Windows 应用（.NET 10、Avalonia、NAudio）、它的虚拟摄像头（C++）和测试 |
 | [`pc/`](pc/README.md) | 电脑端的 Python 参考实现，用于测试和 Linux |
 | [`driver/`](driver/README.zh-CN.md) | 未完成的虚拟声卡驱动，不在任何发布里 |
 | [`tools/`](tools/)、[`release/`](release/README.md)、[`distribution/`](distribution/) | 测试、签名和打包 |
@@ -82,7 +82,7 @@ bash build-android.sh                                       # JDK 17、Kotlin 1.
 dotnet publish windows-native/LisTalkCam -c Release -o out  # 在 Windows 上，.NET 10 SDK
 ```
 
-第二条之前先运行 `windows-native/DirectShowCamera/build.ps1`，否则应用没有虚拟摄像头。全部测试见 [`checks.yml`](.github/workflows/checks.yml)。
+第二条之前先运行 `windows-native/build-cameras.ps1`，否则应用没有虚拟摄像头。全部测试见 [`checks.yml`](.github/workflows/checks.yml)。
 
 ## 许可证
 

@@ -17,9 +17,9 @@ Start
 
 Camera
 ------
-Switch on "Camera -> PC" on the phone, then pick "LisTalkCam" as the camera in your meeting or
-streaming app. If it is not in the list, restart that app. The Camera app of Windows and programs
-run as administrator do not see it.
+The first time, press Install below the camera picture; Windows asks for an administrator once.
+Then switch on "Camera -> PC" on the phone and pick "LisTalkCam" as the camera in any app. If it
+is not in the list, restart that app.
 
 Microphone in other apps
 ------------------------
@@ -28,5 +28,6 @@ you choose.
 
 Remove
 ------
-In Settings, switch off "Use as a camera in other apps" and "Start on login", quit from the tray
-icon, then delete the folder. Settings, pairings and logs are in %LOCALAPPDATA%\LisTalkCam.
+In Settings, press Remove beside "Virtual camera" and switch off "Use as a camera in other apps"
+and "Start on login". Quit from the tray icon, then delete the folder. Settings, pairings and logs
+are in %LOCALAPPDATA%\LisTalkCam.

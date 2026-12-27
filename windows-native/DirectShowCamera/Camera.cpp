@@ -5,7 +5,7 @@
 // device and registers nothing itself: the app writes the per-user
 // registration (DesktopCamera.cs).
 #define NOMINMAX
-#include "BgrOutput.h"
+#include "Pictures.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -21,8 +21,8 @@
 #include <windows.h>
 
 namespace {
-using listalk::Canvas;
 using listalk::FrameBytes;
+using listalk::Pictures;
 using listalk::Pixel;
 
 const CLSID kCamera = {0x6498238a, 0xa223, 0x4ec8, {0xb9, 0x25, 0x11, 0x3a, 0xf8, 0xc5, 0x2b, 0x32}};
@@ -156,89 +156,22 @@ std::wstring MappingName() {
   return out;
 }
 
-// Shown while no phone is sharing. A black picture would look like a fault.
-void DrawCard(Canvas &c) {
-  BITMAPINFO bi{};
-  bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-  bi.bmiHeader.biWidth = c.w;
-  bi.bmiHeader.biHeight = -c.h;
-  bi.bmiHeader.biPlanes = 1;
-  bi.bmiHeader.biBitCount = 32;
-  void *bits = nullptr;
-  HDC dc = CreateCompatibleDC(nullptr);
-  HBITMAP bmp = dc ? CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr;
-  if (bmp && bits) {
-    const auto oldBmp = SelectObject(dc, bmp);
-    const auto box = [&](int x, int y, int w, int h, COLORREF color) {
-      RECT r{x, y, x + w, y + h};
-      HBRUSH b = CreateSolidBrush(color);
-      FillRect(dc, &r, b);
-      DeleteObject(b);
-    };
-    box(0, 0, c.w, c.h, RGB(11, 14, 19));
-    const int unit = std::max(1, c.h / 120), bars[] = {10, 19, 26, 15, 9};
-    int x = c.w / 2 - 16 * unit;
-    for (int bar : bars) {
-      box(x, c.h * 2 / 5 - bar * unit, 4 * unit, bar * unit, RGB(44, 232, 165));
-      x += 7 * unit;
-    }
-    const bool zh = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_CHINESE;
-    SetBkMode(dc, TRANSPARENT);
-    const auto text = [&](const wchar_t *s, int top, int size, COLORREF color) {
-      HFONT font = CreateFontW(-size, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                               CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH,
-                               zh ? L"Microsoft YaHei UI" : L"Segoe UI");
-      const auto old = SelectObject(dc, font);
-      SetTextColor(dc, color);
-      RECT r{0, top, c.w, top + size * 2};
-      DrawTextW(dc, s, -1, &r, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
-      SelectObject(dc, old);
-      DeleteObject(font);
-    };
-    text(zh ? L"手机摄像头未开启" : L"Phone camera is off", c.h / 2 - c.h / 40, c.h / 16, RGB(242, 245, 249));
-    text(zh ? L"在手机上打开听说看，开启「摄像头 → 电脑」" : L"Open LisTalkCam on your phone and switch on “Camera → PC”",
-         c.h / 2 + c.h / 9, c.h / 27, RGB(154, 167, 184));
-    GdiFlush();
-    std::copy_n(static_cast<const uint8_t *>(bits), c.px.size(), c.px.data());
-    SelectObject(dc, oldBmp);
-  }
-  if (bmp) DeleteObject(bmp);
-  if (dc) DeleteDC(dc);
-}
-
-uint64_t NowUs() {
-  LARGE_INTEGER t{}, f{};
-  QueryPerformanceCounter(&t);
-  QueryPerformanceFrequency(&f);
-  return uint64_t(t.QuadPart / f.QuadPart * 1000000 + t.QuadPart % f.QuadPart * 1000000 / f.QuadPart);
-}
-
-// The current picture in the negotiated format, converted only when it changes.
-class Pictures {
+// The picture an app gets next. Opened for one picture at a time: a reader must
+// not keep the frames of an ended share alive, nor stand in the way of the next one.
+class Shared {
   const std::wstring object = MappingName();
-  const Format f;
-  Canvas canvas;
-  std::vector<uint8_t> scratch = std::vector<uint8_t>(srvcam::kMaxFrameBytes), out;
-  uint64_t shown = ~0ull;
+  Pictures pictures;
 
 public:
-  explicit Pictures(const Format &format) : f(format), out(FrameBytes(format.pixel, format.w, format.h)) {
-    canvas.Reset(f.w, f.h);
-  }
+  explicit Shared(const Format &f)
+      : pictures(f.pixel, f.w, f.h, PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_CHINESE) {}
   const std::vector<uint8_t> &Next() {
-    // Opened for one picture at a time: a reader must not keep the frames of
-    // an ended share alive, nor stand in the way of the next one.
     HANDLE map = object.empty() ? nullptr : OpenFileMappingW(FILE_MAP_READ, FALSE, object.c_str());
     auto view = map ? static_cast<const uint8_t *>(MapViewOfFile(map, FILE_MAP_READ, 0, 0, srvcam::kTotalBytes)) : nullptr;
-    const uint64_t live = listalk::LiveFrame(view, NowUs());
-    if (live != shown && (!live || listalk::Render(view, scratch, canvas))) {
-      if (!live) DrawCard(canvas);
-      listalk::Convert(canvas, f.pixel, out.data());
-      shown = live;
-    }
+    const auto &picture = pictures.Next(view);
     if (view) UnmapViewOfFile(view);
     if (map) CloseHandle(map);
-    return out;
+    return picture;
   }
 };
 
@@ -492,7 +425,7 @@ class Source final : public IBaseFilter, public IAMFilterMiscFlags, Counted {
   std::atomic<REFERENCE_TIME> runAt{0};
 
   void Produce() {
-    Pictures pictures(kFormats[pin.format]);
+    Shared pictures(kFormats[pin.format]);
     const Format f = kFormats[pin.format];
     const auto step = std::chrono::nanoseconds(pin.interval * 100);
     REFERENCE_TIME last = -pin.interval;

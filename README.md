@@ -6,7 +6,7 @@
 
 **[Download the latest version](https://github.com/Qiguiqiang/listalk/releases/latest)**: the APK for the phone and the ZIP for Windows are in the same release. Use the same version on both.
 
-- **Camera.** The phone's picture shows up on the PC as a camera called LisTalkCam, which meeting and streaming apps can pick.
+- **Camera.** The phone's picture shows up on the PC as a camera called LisTalkCam, which every app can pick, from the Camera app of Windows to Teams, OBS and browsers.
 - **Microphone and speaker, both at once.** The phone takes its own loudspeaker out of what its microphone hears, so the other side gets no echo.
 - **One phone, several PCs.** They all hear the microphone; their sound is mixed, each with its own volume.
 - **Any network between the two.** Wi-Fi, mesh, cable, USB tethering, or a VPN such as OpenVPN, WireGuard or Tailscale.
@@ -30,7 +30,7 @@ If the PC says that Windows Firewall blocks phones, press **Allow** there.
 
 ## Camera
 
-Switch on **Camera → PC** on the phone, then pick **LisTalkCam** as the camera in the other app. More in [Using the phone as a camera](docs/CAMERA.md).
+The first time, press **Install** below the camera picture on the PC. Windows asks for an administrator once, and from then on every app lists the camera. Switch on **Camera → PC** on the phone, then pick **LisTalkCam** as the camera in the other app. More in [Using the phone as a camera](docs/CAMERA.md).
 
 ## Microphone in other apps
 
@@ -58,7 +58,7 @@ The logs contain network addresses. Look through them before you share them.
 ## Limits
 
 - The app has to stay on the phone's screen while it shares the camera.
-- The Camera app of Windows, and programs run as administrator, do not see the virtual camera.
+- One app at a time can use the virtual camera, as with any webcam.
 - Device names and addresses are visible on the network. The encryption uses standard parts (P-256, AES-256-GCM), but nobody outside the project has reviewed it.
 - Echo removal, VPN routing and the camera were tested in simulations and on an emulator, not yet on many real phones. The delay shown is that of the network, not of the whole way from microphone to loudspeaker.
 - Sound over Bluetooth between phone and PC is not supported. Bluetooth headphones on the phone are.
@@ -70,7 +70,7 @@ Please [report problems](https://github.com/Qiguiqiang/listalk/issues) with the 
 | Folder | Contents |
 | --- | --- |
 | [`app/`](app/) | Android app in Kotlin, without Gradle or AndroidX |
-| [`windows-native/`](windows-native/) | Windows app (.NET 10, Avalonia, NAudio), its virtual camera (C++, DirectShow) and their tests |
+| [`windows-native/`](windows-native/) | Windows app (.NET 10, Avalonia, NAudio), its virtual cameras (C++) and their tests |
 | [`pc/`](pc/README.md) | The PC end in Python, for tests and Linux |
 | [`driver/`](driver/README.md) | Unfinished virtual audio driver, not in any release |
 | [`tools/`](tools/), [`release/`](release/README.md), [`distribution/`](distribution/) | Tests, signing and packaging |
@@ -82,7 +82,7 @@ bash build-android.sh                                       # JDK 17, Kotlin 1.9
 dotnet publish windows-native/LisTalkCam -c Release -o out  # on Windows, .NET 10 SDK
 ```
 
-Run `windows-native/DirectShowCamera/build.ps1` before the second one; without it the app has no virtual camera. All tests are in [`checks.yml`](.github/workflows/checks.yml).
+Run `windows-native/build-cameras.ps1` before the second one; without it the app has no virtual camera. All tests are in [`checks.yml`](.github/workflows/checks.yml).
 
 ## Licence
 

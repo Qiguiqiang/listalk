@@ -308,6 +308,8 @@ public partial class MainWindow : Window
             _engine.DesktopCamera!.SetEnabled(v);
             UpdateCamera();
         };
+        btnCamSetUp.Click += async (_, _) => await SetUpCamera(install: true);
+        btnSystemCam.Click += async (_, _) => await SetUpCamera(install: !_engine.DesktopCamera!.IsSetUp);
         bannerInfo.PointerPressed += (_, _) => { bannerInfo.IsVisible = false; OpenUpdateEntry(); };
         btnAskYes.Click += (_, _) => { _engine.AcceptKnock(); Poll(); };
         btnAskNo.Click += (_, _) => { _engine.DeclineKnock(); Poll(); };
@@ -683,7 +685,7 @@ public partial class MainWindow : Window
 
     private void StartAudioFromSelection()
     {
-        if (AppConfig.LeavesAudioAlone || !AudioRoutePolicy.CanOpen(_engine.Running, _selInput, _selOutput))
+        if (AppConfig.LeavesDevicesAlone || !AudioRoutePolicy.CanOpen(_engine.Running, _selInput, _selOutput))
         {
             _audio.Stop();
             return;
@@ -1000,6 +1002,7 @@ public partial class MainWindow : Window
         _activeUpdateCheck?.Cancel();
         _settings.Save(); _config.Save();
         try { _engine.Stop(); } catch { }
+        try { _engine.DesktopCamera!.Dispose(); } catch { }
         try { _audio.Dispose(); } catch { }
         try { _mdns.Dispose(); } catch { }
         _ble.Stop();
@@ -1046,6 +1049,30 @@ public partial class MainWindow : Window
         UpdateCamera();
     }
 
+    private async Task SetUpCamera(bool install)
+    {
+        var work = _engine.DesktopCamera!.SetUpAsync(install);
+        UpdateCamera(); // says to look out for Windows' question
+        await work;
+        UpdateCamera();
+    }
+
+    /// <summary>Do other apps get the picture, and what does it take if not?</summary>
+    private static (string Text, IBrush Colour) CameraReach(DesktopCamera cam, bool live)
+    {
+        if (!DesktopCamera.Available) return (Loc.T("这个版本不带虚拟摄像头，画面只能在这里看。", "This build has no virtual camera, so the picture is only shown here."), live ? Warn : Text2);
+        if (!cam.Enabled) return (Loc.T("「给其他软件当摄像头用」已关闭，画面只在这里显示。可以在「设置」里打开。", "“Use as a camera in other apps” is off, so the picture is only shown here. Turn it on in Settings."), live ? Warn : Text2);
+        if (cam.SettingUp) return (SettingUpText(), Accent);
+        if ((cam.SetUpError ?? cam.Error) is { } error) return (error, Warn);
+        if (cam.CanSetUp) return (Loc.T("装上虚拟摄像头，所有软件都能选到这个画面，只需一次", "Install the virtual camera once, and every app can choose this picture"), live ? Warn : Text2);
+        if (live && cam.InUse) return (Loc.T("● 有软件正在使用「LisTalkCam」", "● An app is using “LisTalkCam”"), Accent);
+        if (live) return (Loc.T("✓ 在其他软件里，摄像头选「LisTalkCam」。列表里没有就把那个软件重开一次", "✓ In other apps, choose “LisTalkCam” as the camera. If it is not listed, reopen the app"), Accent);
+        return (cam.Everywhere ? Loc.T("其他软件的摄像头列表里已经有「LisTalkCam」，打开开关就有画面", "Other apps list “LisTalkCam” as a camera. Turn the switch on, and they get the picture")
+            : Loc.T("打开后，其他软件的摄像头列表里会有「LisTalkCam」", "Once it is on, other apps list “LisTalkCam” as a camera"), Text2);
+    }
+
+    private static string SettingUpText() => Loc.T("请在 Windows 的提示里选「是」，几秒钟就好…", "Choose Yes when Windows asks. It takes a few seconds…");
+
     /// <summary>The camera's part of the card, its tray item and the separate window follow the engine here.</summary>
     private void UpdateCamera()
     {
@@ -1067,12 +1094,17 @@ public partial class MainWindow : Window
         if (live) camView.Refresh(); else camView.Clear();
         if (!on) _cameraWindow?.Close();
         var cam = _engine.DesktopCamera!;
-        camHowTo.Text = !DesktopCamera.Available ? Loc.T("这个版本不带虚拟摄像头，画面只能在这里看。", "This build has no virtual camera, so the picture is only shown here.")
-            : !cam.Enabled ? Loc.T("「给其他软件当摄像头用」已关闭，画面只在这里显示。可以在「设置」里打开。", "“Use as a camera in other apps” is off, so the picture is only shown here. Turn it on in Settings.")
-            : cam.Error is { } error ? Loc.F("其他软件暂时用不了这个画面：{0}", "Other apps cannot use the picture right now: {0}", error)
-            : live ? Loc.T("✓ 在其他软件里，摄像头选「LisTalkCam」。列表里没有就把那个软件重开一次", "✓ In other apps, choose “LisTalkCam” as the camera. If it is not listed, reopen the app")
-            : Loc.T("打开后，其他软件的摄像头列表里会有「LisTalkCam」", "Once it is on, other apps list “LisTalkCam” as a camera");
-        camHowTo.Foreground = !live ? Text2 : DesktopCamera.Available && cam.Enabled && cam.Error is null ? Accent : Warn;
+        (camHowTo.Text, camHowTo.Foreground) = CameraReach(cam, live);
+        btnCamSetUp.IsVisible = cam.Enabled && cam.CanSetUp;
+        btnSystemCam.IsVisible = cam.CanSetUp || cam.IsSetUp;
+        btnCamSetUp.IsEnabled = btnSystemCam.IsEnabled = !cam.SettingUp;
+        btnCamSetUp.Content = Loc.T("安装", "Install");
+        btnSystemCam.Content = cam.IsSetUp ? Loc.T("卸载", "Remove") : Loc.T("安装", "Install");
+        tvSystemCam.Text = cam.SettingUp ? SettingUpText() : cam.SetUpError
+            ?? (cam.CanSetUp ? Loc.T("安装后，相机、Teams、腾讯会议、浏览器等所有软件都能选到「LisTalkCam」。Windows 会请求一次管理员同意", "Once it is installed, every app lists “LisTalkCam”, from Windows' Camera to Teams and browsers. Windows asks for an administrator once")
+            : !cam.IsSetUp ? Loc.T("需要 Windows 11。在这台电脑上，只有一部分软件能选到「LisTalkCam」", "Needs Windows 11. On this PC, only some apps list “LisTalkCam”")
+            : !cam.Enabled ? Loc.T("已安装。上面的开关关着，其他软件现在看不到它", "Installed. The switch above is off, so other apps do not see it now")
+            : cam.Error ?? Loc.T("已安装。听说看运行时，所有软件都能选到「LisTalkCam」", "Installed. While LisTalkCam is running, every app lists “LisTalkCam”"));
         if (_trayCam is not null) { _trayCam.IsChecked = on; _trayCam.IsEnabled = on || able; }
     }
 

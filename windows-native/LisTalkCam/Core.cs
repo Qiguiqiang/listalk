@@ -34,11 +34,11 @@ public sealed class AppConfig
     }
 
     /// <summary>UI checks set LISTALK_PROFILE_DIR to a scratch folder so they never touch the
-    /// installed app's pairing data, autostart entry, audio devices or LAN. Not a user option.</summary>
+    /// installed app's pairing data, autostart entry, audio devices, cameras or LAN. Not a user option.</summary>
     private static readonly string? TestProfileDir = Environment.GetEnvironmentVariable("LISTALK_PROFILE_DIR");
     public static bool IsTestProfile => !string.IsNullOrWhiteSpace(TestProfileDir);
-    /// <summary>A check that is about the sound itself opens the audio devices all the same.</summary>
-    public static bool LeavesAudioAlone => IsTestProfile && Environment.GetEnvironmentVariable("LISTALK_PROFILE_AUDIO") != "1";
+    /// <summary>A check that is about the sound or the camera itself uses the real devices all the same.</summary>
+    public static bool LeavesDevicesAlone => IsTestProfile && Environment.GetEnvironmentVariable("LISTALK_PROFILE_DEVICES") != "1";
 
     private static string LocalFolder(string name) => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), name);
@@ -153,7 +153,7 @@ public sealed class AppSettings
     public string ExtraSubnets { get; set; } = "";
     public bool MicToPc { get; set; } = true;
     public bool PcToPhone { get; set; } = true;
-    /// <summary>List the phone picture as "LisTalkCam" in other apps, from the first time the camera is used.</summary>
+    /// <summary>List the phone picture as "LisTalkCam" in other apps.</summary>
     public bool DesktopCamera { get; set; } = true;
     public bool Paused { get; set; } = false;
     /// <summary>Desktop UI (spec §3.10): reconnect behaviour when a paired phone returns —

@@ -281,10 +281,29 @@ try
     SetBacking(engine, "CurrentVideoConfig", new VideoStreamConfig(640, 360, 15, 0, false, "back", null));
     SetBacking(engine, "VideoStreaming", true);
     SetField(engine, "_lastRxUtc", DateTime.UtcNow);
-    Invoke(window, "UpdateCamera");
-    Dispatcher.UIThread.RunJobs();
+    // Other apps get it through the system camera, which an administrator has to allow once. Nothing of this PC is touched.
+    var otherApps = engine.DesktopCamera!;
+    void CameraIs(bool canSetUp = false, bool settingUp = false, bool isSetUp = false)
+    {
+        SetBacking(otherApps, "CanSetUp", canSetUp); SetBacking(otherApps, "SettingUp", settingUp); SetBacking(otherApps, "IsSetUp", isSetUp);
+        SetField(GetField(otherApps, "_system")!, "_listed", isSetUp);
+        Invoke(window, "UpdateCamera");
+        Dispatcher.UIThread.RunJobs();
+    }
+    Button Press(string name) => window.FindControl<Button>(name)!;
+    CameraIs(canSetUp: true);
     Assert(window.FindControl<CameraView>("camView")?.HasPicture == true && window.FindControl<Control>("camEmpty")?.IsVisible == false,
         "camera on: the picture is in the card");
+    Assert(Press("btnCamSetUp") is { IsVisible: true, IsEnabled: true } && Press("btnSystemCam") is { IsVisible: true, IsEnabled: true } && Equals(Press("btnCamSetUp").Content, Press("btnSystemCam").Content),
+        "virtual camera not installed: offered beside the picture and in the settings");
+    SaveRender(window, Path.Combine(outDir, "state-camera-offer.png"), 96);
+    string offered = Text("camHowTo");
+    CameraIs(canSetUp: true, settingUp: true);
+    Assert(!Press("btnCamSetUp").IsEnabled && !Press("btnSystemCam").IsEnabled && Text("camHowTo") == Text("tvSystemCam") && Text("camHowTo") != offered,
+        "while Windows asks for an administrator: both places say so, and there is nothing to press twice");
+    CameraIs(isSetUp: true);
+    Assert(!Press("btnCamSetUp").IsVisible && Text("camHowTo").Contains("LisTalkCam") && Press("btnSystemCam").IsVisible && !Equals(Press("btnCamSetUp").Content, Press("btnSystemCam").Content),
+        "installed: the card names the camera to choose, and the settings can remove it");
     SaveRender(window, Path.Combine(outDir, "state-camera.png"), 96);
     window.Width = window.MinWidth;
     Dispatcher.UIThread.RunJobs();

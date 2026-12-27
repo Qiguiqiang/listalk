@@ -101,7 +101,8 @@ public static class Loc
         ["摄像头 → 电脑"] = "Camera → PC",
         ["单独窗口"] = "Separate window",
         ["给其他软件当摄像头用"] = "Use as a camera in other apps",
-        ["第一次打开手机摄像头后，会议、直播软件的摄像头列表里会多出「LisTalkCam」。关掉这一项会把它从列表里移除，画面只在听说看里显示。Windows 自带的「相机」和以管理员身份运行的软件看不到它"] = "Once the phone camera has been used, “LisTalkCam” appears in the camera lists of meeting and streaming apps. Turning this off removes it there, and the picture is only shown in LisTalkCam. The Windows Camera app and apps run as administrator cannot see it",
+        ["其他软件的摄像头列表里会有「LisTalkCam」，选它就能用手机的画面。关掉这一项会把它从列表里移除，画面只在听说看里显示"] = "Other apps list “LisTalkCam” as a camera and get the phone's picture from it. Turning this off removes it there, and the picture is only shown in LisTalkCam",
+        ["虚拟摄像头"] = "Virtual camera",
         // ---- stats strip / sparkline ----
         ["连接详情"] = "Connection details",
         ["丢包率"] = "Packet loss",
