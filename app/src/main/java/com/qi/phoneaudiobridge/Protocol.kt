@@ -60,13 +60,6 @@ object Protocol {
     // ---- Discovery transports (v2 addition, see PROTOCOL.md "Discovery") ----
     /** mDNS/Bonjour service type advertised by PCs and browsed by phones. */
     const val MDNS_SERVICE_TYPE = "_airbridge._udp"
-    /**
-     * BLE service UUID PCs advertise for proximity presence (audio stays on
-     * WiFi). Canonical value, generated deterministically as the first
-     * 128 bits of SHA-256("AirBridge-BLE-Service-v2") formatted as a UUID —
-     * documented in PROTOCOL.md; every implementation must use it verbatim.
-     */
-    const val BLE_SERVICE_UUID = "9072f6d1-ec44-0c52-ad20-dc70f9bc5a38"
 
     const val CODEC_PCM16 = 0
     const val CODEC_OPUS_RESERVED = 1 // v2 only, never emitted in v1

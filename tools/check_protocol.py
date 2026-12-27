@@ -45,7 +45,6 @@ for name in ('PORT', 'MAGIC'):
 
 everywhere = {
     'mDNS type': kotlin['MDNS_SERVICE_TYPE'].strip('"'),
-    'BLE service': kotlin['BLE_SERVICE_UUID'].strip('"'),
     'camera capability': kotlin['CAP_CAMERA'].strip('"'),
     'update file': re.search(r'MANIFEST_URL = "([^"]+)"', read(KT + 'UpdateChecker.kt'))[1],
 }

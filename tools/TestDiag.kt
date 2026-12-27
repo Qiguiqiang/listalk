@@ -24,11 +24,10 @@ fun main() {
     c.inc(DiscoveryDiag.Channel.BROADCAST, DiscoveryDiag.Dir.RECEIVED)
     c.inc(DiscoveryDiag.Channel.SWEEP, DiscoveryDiag.Dir.SENT, 40)
     c.inc(DiscoveryDiag.Channel.MDNS, DiscoveryDiag.Dir.RECEIVED, 2)
-    c.inc(DiscoveryDiag.Channel.BLE, DiscoveryDiag.Dir.RECEIVED)
     c.inc(DiscoveryDiag.Channel.DIRECT, DiscoveryDiag.Dir.SENT)
     val snap = c.snapshot()
     expect(snap.totalSent == 44L, "total sent = 3+40+1 (${snap.totalSent})")
-    expect(snap.totalReceived == 4L, "total received = 1+2+1 (${snap.totalReceived})")
+    expect(snap.totalReceived == 3L, "total received = 1+2 (${snap.totalReceived})")
     expect(snap.sent(DiscoveryDiag.Channel.SWEEP) == 40L, "per-channel sent (sweep)")
     expect(snap.received(DiscoveryDiag.Channel.BROADCAST) == 1L, "per-channel received (broadcast)")
 

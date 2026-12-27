@@ -11,10 +11,10 @@ import java.util.concurrent.ConcurrentLinkedQueue
  * (Protocol.MDNS_SERVICE_TYPE, `_airbridge._udp`) via the framework
  * NsdManager — no extra permission and no third-party library needed.
  * Sightings (service name + host IP) are merged by the engine with the
- * LAN-beacon and BLE transports into the one nearby list; audio and
+ * LAN beacons into the one nearby list; audio and
  * pairing still run over the normal UDP channel to that IP.
  *
- * Defensive by design (same contract as BleDiscovery): any failure just
+ * Defensive by design: any failure just
  * degrades statusText, never crashes the engine. Resolves are serialised
  * (pre-API 34 NsdManager resolves one service at a time reliably).
  */

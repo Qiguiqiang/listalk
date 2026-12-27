@@ -66,18 +66,22 @@ object UpdateChecker {
 
     /** Never throws and never ends without an answer. */
     fun check(): Report {
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = open(MANIFEST_URL, 10000)
-            val code = conn.responseCode
-            if (code !in 200..299) Report(null, strings.http(code))
-            else parseManifest(conn.inputStream.bufferedReader(Charsets.UTF_8).readText())
-                ?.let { Report(it, null) } ?: Report(null, strings.invalid)
-        } catch (e: Exception) {
-            android.util.Log.w("LisTalkCam", "update check failed: $e")
-            Report(null, strings.network)
-        } finally {
-            conn?.disconnect()
+        var tries = 0
+        while (true) {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = open(MANIFEST_URL, 10000)
+                val code = conn.responseCode
+                if (code >= 500 && ++tries < 3) { Thread.sleep(1000); continue } // one of GitHub's servers is busy; another one answers next time
+                if (code !in 200..299) return Report(null, strings.http(code))
+                return parseManifest(conn.inputStream.bufferedReader(Charsets.UTF_8).readText())
+                    ?.let { Report(it, null) } ?: Report(null, strings.invalid)
+            } catch (e: Exception) {
+                android.util.Log.w("LisTalkCam", "update check failed: $e")
+                return Report(null, strings.network)
+            } finally {
+                conn?.disconnect()
+            }
         }
     }
 

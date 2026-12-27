@@ -954,7 +954,7 @@ object AudioEngine {
         "out=$outputRouteText in=${actualInputText()} aec=$fxAecActive " +
         echoStatus.let { "echo active=${it.active} removed=${it.removedDb.toInt()} dB (filter ${it.filterDb.toInt()}) delay=${it.delayMs} ms guard=${it.guardDb.toInt()} dB" } +
         " loop=${loopGuard.detectionCount}/${loopGuard.cappedReleaseCount} pinFailed=$routePinFailed\n$playoutDiagText\n" +
-        "$mdnsStatusText · $bleStatusText\n" + discoveryDiagText() + "\n" + connectionLog.snapshot()
+        "$mdnsStatusText\n" + discoveryDiagText() + "\n" + connectionLog.snapshot()
 
     // ---------------- discovery hardening (locks / pinning / diag) ----------------
     // F4: without a MulticastLock most WiFi chipsets drop broadcast/
@@ -987,8 +987,7 @@ object AudioEngine {
         return str(
             R.string.diag_line,
             ch(DiscoveryDiag.Channel.BROADCAST), ch(DiscoveryDiag.Channel.MDNS),
-            ch(DiscoveryDiag.Channel.SWEEP), ch(DiscoveryDiag.Channel.BLE),
-            ch(DiscoveryDiag.Channel.DIRECT),
+            ch(DiscoveryDiag.Channel.SWEEP), ch(DiscoveryDiag.Channel.DIRECT),
             pinnedNetworkLabel.ifEmpty { str(R.string.diag_unbound) },
             currentVerdict.toString()
         )
@@ -1554,58 +1553,36 @@ object AudioEngine {
         tryDirectReconnectPaired(now)
     }
 
-    // ---------------- nearby discovery (v2.1: LAN + mDNS + BLE merged) ----------------
+    // ---------------- nearby discovery (LAN + mDNS merged) ----------------
 
-    private var bleDiscovery: BleDiscovery? = null
     private var mdnsDiscovery: MdnsDiscovery? = null
 
-    val bleStatusText: String get() = bleDiscovery?.statusText ?: str(R.string.ble_status_not_started)
     val mdnsStatusText: String get() = mdnsDiscovery?.statusText ?: str(R.string.mdns_status_not_started)
 
     private fun startDiscovery() {
         val ctx = appContext ?: return
-        if (bleDiscovery == null) {
-            bleDiscovery = BleDiscovery(ctx) { hint, addr, rssi -> onBleSighting(hint, addr, rssi) }
-        }
-        try { bleDiscovery?.start() } catch (e: Exception) { Log.w(TAG, "BLE start failed: ${e.message}") }
         if (mdnsDiscovery == null) {
             mdnsDiscovery = MdnsDiscovery(ctx) { name, ip -> onMdnsSighting(name, ip) }
         }
         try { mdnsDiscovery?.start() } catch (e: Exception) { Log.w(TAG, "mDNS start failed: ${e.message}") }
     }
 
-    /** Called after the user grants the nearby-devices permission. */
-    fun restartDiscovery() {
-        try { bleDiscovery?.stop() } catch (_: Exception) {}
-        try { bleDiscovery?.start() } catch (_: Exception) {}
-    }
-
     /**
-     * Pull-to-refresh (wave 3, plan A.1.4): restart the discovery layer
-     * and start a fresh cross-subnet sweep cycle + paired probe right
-     * away instead of waiting for their schedules. HARD CONSTRAINT from
-     * the plan: this must never touch a live session — and it doesn't:
-     * the BLE restart only cycles the scanner, the sweep plan only
-     * re-queues DISCOVER probes (consent still decides connections
-     * inside onDeviceReappeared), and the socket/sessions are untouched.
+     * Pull-to-refresh (wave 3, plan A.1.4): start a fresh cross-subnet
+     * sweep cycle + paired probe right away instead of waiting for their
+     * schedules. HARD CONSTRAINT from the plan: this must never touch a
+     * live session — and it doesn't: the sweep plan only re-queues
+     * DISCOVER probes (consent still decides connections inside
+     * onDeviceReappeared), and the socket/sessions are untouched.
      */
     fun refreshDiscovery() {
-        restartDiscovery()
         sweepPlan.beginCycle()
         sweepFirst = sweepPlan.cycleNumber
         sweepCycleDoneAtMs = 0L
         lastPairedProbeMs = 0L
     }
 
-    /** Start the BLE scan if permission is now held but the scan never started
-     *  (engine start usually precedes the permission grant). */
-    fun ensureBleScan() {
-        val ble = bleDiscovery ?: return
-        if (ble.hasPermission() && !ble.scanning) restartDiscovery()
-    }
-
     private fun stopDiscovery() {
-        try { bleDiscovery?.stop() } catch (_: Exception) {}
         try { mdnsDiscovery?.stop() } catch (_: Exception) {}
     }
 
@@ -1613,12 +1590,10 @@ object AudioEngine {
     data class NearbyDevice(
         val key: String,
         var deviceId: String?,
-        var ip: String?,
+        var ip: String,
         var name: String,
         var os: String,
         val sources: MutableSet<String>,
-        var rssi: Int?,
-        var bleAddress: String?,
         var lastSeenMs: Long
     )
 
@@ -1627,56 +1602,46 @@ object AudioEngine {
     private fun nearbyByDeviceId(id: String): NearbyDevice? = nearby.values.firstOrNull { it.deviceId == id }
     private fun nearbyByIp(ip: String): NearbyDevice? = nearby.values.firstOrNull { it.ip == ip }
 
-    private fun upsertNearby(deviceId: String?, ip: String?, name: String, os: String, source: String, rssi: Int?, bleAddress: String?) {
+    private fun upsertNearby(deviceId: String?, ip: String, name: String, os: String, source: String) {
         val now = System.currentTimeMillis()
         var entry: NearbyDevice? = when {
             deviceId != null -> nearbyByDeviceId(deviceId) ?: nearby[deviceId]
             else -> null
         }
-        if (entry == null && ip != null) entry = nearbyByIp(ip)
-        if (entry == null && bleAddress != null) entry = nearby["ble:$bleAddress"]
+        if (entry == null) entry = nearbyByIp(ip)
         if (entry == null) {
-            val key = deviceId ?: ip?.let { "ip:$it" } ?: "ble:$bleAddress"
-            entry = NearbyDevice(key, deviceId, ip, name, os, mutableSetOf(), rssi, bleAddress, now)
+            val key = deviceId ?: "ip:$ip"
+            entry = NearbyDevice(key, deviceId, ip, name, os, mutableSetOf(), now)
             nearby[key] = entry
         }
-        // merge: a later sighting may upgrade the key from ip/ble to deviceId
+        // merge: a later sighting may upgrade the key from ip to deviceId
         if (deviceId != null && entry.deviceId == null) {
             entry.deviceId = deviceId
-            val upgraded = NearbyDevice(deviceId, deviceId, entry.ip, entry.name, entry.os, entry.sources, entry.rssi, entry.bleAddress, entry.lastSeenMs)
+            val upgraded = NearbyDevice(deviceId, deviceId, entry.ip, entry.name, entry.os, entry.sources, entry.lastSeenMs)
             nearby.remove(entry.key)
             nearby[deviceId] = upgraded
             entry = upgraded
         }
-        if (ip != null) entry.ip = ip
+        entry.ip = ip
         if (name.isNotEmpty()) entry.name = name
         if (os.isNotEmpty()) entry.os = os
         entry.sources.add(source)
-        if (rssi != null) entry.rssi = rssi
-        if (bleAddress != null) entry.bleAddress = bleAddress
         entry.lastSeenMs = now
-    }
-
-    fun onBleSighting(deviceIdHint: String?, address: String, rssi: Int) {
-        diag.inc(DiscoveryDiag.Channel.BLE, DiscoveryDiag.Dir.RECEIVED)
-        upsertNearby(deviceIdHint, null, "", "", "BLE", rssi, address)
     }
 
     fun onMdnsSighting(name: String, ip: String) {
         diag.inc(DiscoveryDiag.Channel.MDNS, DiscoveryDiag.Dir.RECEIVED)
-        upsertNearby(null, ip, name, "", "MDNS", null, null)
+        upsertNearby(null, ip, name, "", "MDNS")
     }
 
     /** Fresh (<7 s, aligned with PeerDirectory.FRESH_MS) nearby devices
-     *  for the pairing sheet: paired pinned first, then strongest BLE
-     *  RSSI, then most recent. */
+     *  for the pairing sheet: paired pinned first, then most recent. */
     fun nearbyDevices(): List<NearbyDevice> {
         val now = System.currentTimeMillis()
         return nearby.values
             .filter { now - it.lastSeenMs < PeerDirectory.FRESH_MS }
             .sortedWith(
                 compareByDescending<NearbyDevice> { it.deviceId != null && registry.containsKey(it.deviceId) }
-                    .thenByDescending { it.rssi ?: Int.MIN_VALUE }
                     .thenByDescending { it.lastSeenMs }
             )
     }
@@ -2625,7 +2590,7 @@ object AudioEngine {
         if (deviceId.isNotEmpty()) s.deviceId = deviceId
         if (deviceId.isNotEmpty() && (s.lastBeaconMs == 0L || nowMs - s.lastBeaconMs > PeerDirectory.FRESH_MS)) trace("DISCOVERED source=$ip:${Protocol.PORT}")
         s.lastBeaconMs = nowMs
-        upsertNearby(deviceId.ifEmpty { null }, ip, name, os, "LAN", null, null)
+        upsertNearby(deviceId.ifEmpty { null }, ip, name, os, "LAN")
         if (deviceId.isEmpty()) return
         presence[deviceId] = nowMs
         // Heard from two addresses, it does not jump between them: the first one counts as long as it lasts.

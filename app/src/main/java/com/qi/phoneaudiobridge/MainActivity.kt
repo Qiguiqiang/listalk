@@ -1213,9 +1213,6 @@ class MainActivity : Activity() {
                 Toast.makeText(this, R.string.camera_need_permission, Toast.LENGTH_LONG).show()
             }
             refreshUi()
-        } else if (requestCode == REQ_BLE) {
-            // nearby-devices permission decided: (re)start BLE scan either way
-            AudioEngine.restartDiscovery()
         }
     }
 
@@ -2760,23 +2757,7 @@ class MainActivity : Activity() {
         closeScan()
         showOverlay(InteractionPolicy.Overlay.DISCOVER)
         lastDiscoverSignature = ""
-        withReadyBridge {
-            if (overlayStack.current == InteractionPolicy.Overlay.DISCOVER) {
-                ensureBlePermission()
-                AudioEngine.ensureBleScan()
-            }
-        }
-    }
-
-    private fun ensureBlePermission() {
-        val needed = ArrayList<String>()
-        if (Build.VERSION.SDK_INT >= 31) {
-            if (checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED) needed.add(Manifest.permission.BLUETOOTH_SCAN)
-            if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) needed.add(Manifest.permission.BLUETOOTH_CONNECT)
-        } else {
-            if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
-        }
-        if (needed.isNotEmpty()) requestPermissions(needed.toTypedArray(), REQ_BLE)
+        withReadyBridge { }
     }
 
     private fun wireDiscoverUi() {
@@ -2804,7 +2785,7 @@ class MainActivity : Activity() {
         tvDiscoverStatus.text = troubleText() ?: getString(if (nearby.isEmpty()) R.string.discover_searching else R.string.discover_found)
         tvDiscoverEmpty.visibility = if (nearby.isEmpty()) View.VISIBLE else View.GONE
         val sig = nearby.joinToString("|") { n ->
-            "${n.key}/${n.deviceId}/${n.ip}/${n.rssi}/${n.sources}/${views.firstOrNull { v -> v.deviceId == n.deviceId || v.ip == n.ip }?.connected}"
+            "${n.key}/${n.deviceId}/${n.ip}/${n.sources}/${views.firstOrNull { v -> v.deviceId == n.deviceId || v.ip == n.ip }?.connected}"
         }
         if (sig == lastDiscoverSignature) return
         lastDiscoverSignature = sig
@@ -2815,10 +2796,10 @@ class MainActivity : Activity() {
     }
 
     private fun buildNearbyRow(n: AudioEngine.NearbyDevice, views: List<AudioEngine.DeviceView>): View {
-        val view = views.firstOrNull { v -> (n.deviceId != null && v.deviceId == n.deviceId) || (n.ip != null && v.ip == n.ip) }
+        val view = views.firstOrNull { v -> (n.deviceId != null && v.deviceId == n.deviceId) || v.ip == n.ip }
         val paired = view?.paired == true || (n.deviceId != null && AudioEngine.registry.containsKey(n.deviceId))
         val connected = view?.connected == true
-        val name = view?.name ?: n.name.ifEmpty { n.deviceId ?: n.bleAddress ?: getString(R.string.unknown_pc) }
+        val name = view?.name ?: n.name.ifEmpty { n.deviceId ?: getString(R.string.unknown_pc) }
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER_VERTICAL
@@ -2833,7 +2814,7 @@ class MainActivity : Activity() {
         val nameTv = TextView(this); nameTv.text = "🖥  $name"; nameTv.setTextColor(text1); nameTv.textSize = 15f; nameTv.typeface = android.graphics.Typeface.DEFAULT_BOLD
         col.addView(nameTv)
         val sub = TextView(this)
-        sub.text = if (n.ip == null) getString(R.string.nearby_no_network) else buildString {
+        sub.text = buildString {
             append(view?.os?.ifEmpty { null } ?: n.os.ifEmpty { getString(R.string.pc_default_name) })
             append(" · ").append(n.ip)
             if (paired) append(getString(R.string.nearby_paired_suffix))
@@ -2841,14 +2822,13 @@ class MainActivity : Activity() {
         sub.setTextColor(text2); sub.textSize = 12f
         col.addView(sub)
         row.addView(col)
-        val ip = n.ip ?: return row
         if (connected) { row.addView(badgeView(getString(R.string.badge_connected), skin.okText)); return row }
         val btn = Button(this)
         btn.setText(if (paired) R.string.action_connect else R.string.action_pair)
         btn.setBackgroundResource(R.drawable.btn_outline)
         btn.tag = "outline"
         btn.setOnClickListener {
-            if (paired) { AudioEngine.connectDevice(ip); closeTopOverlay() } else requestPair(ip, n.deviceId)
+            if (paired) { AudioEngine.connectDevice(n.ip); closeTopOverlay() } else requestPair(n.ip, n.deviceId)
         }
         row.addView(btn)
         skin.paint(row)
@@ -2863,7 +2843,6 @@ class MainActivity : Activity() {
 
         private const val REQ_AUDIO = 42
         private const val REQ_CAMERA = 43
-        private const val REQ_BLE = 44
         private const val REQ_CAMERA_RELAY = 45
     }
 }

@@ -59,7 +59,7 @@
     <string name="language_system">Follow system</string>
     <string name="language_zh">中文</string>
     <string name="language_en">English</string>
-    <string name="diag_line">Discovery channels sent/received — broadcast %1$s · mDNS %2$s · sweep %3$s · Bluetooth %4$s · direct %5$s · network %6$s · verdict %7$s</string>
+    <string name="diag_line">Discovery channels sent/received — broadcast %1$s · mDNS %2$s · sweep %3$s · direct %4$s · network %5$s · verdict %6$s</string>
     <string name="diag_unbound">unbound</string>
     <string name="settings_reconnect_title">Reconnect behaviour</string>
     <string name="reconnect_ask_label">Ask every time (after a long absence, ask before connecting)</string>
@@ -287,15 +287,6 @@
     <string name="notif_action_resume">Resume</string>
     <string name="notif_action_pause">Pause</string>
     <string name="notif_action_disconnect">Disconnect</string>
-    <string name="ble_status_not_started">BLE not started</string>
-    <string name="ble_unsupported">This phone doesn’t support Bluetooth</string>
-    <string name="ble_off">Bluetooth is off — nearby discovery uses LAN only</string>
-    <string name="ble_need_permission">Nearby-devices permission is needed for Bluetooth discovery</string>
-    <string name="ble_scanner_unavailable">Bluetooth scanning unavailable</string>
-    <string name="ble_scan_failed">Bluetooth scan failed (%1$d) — LAN discovery only</string>
-    <string name="ble_on">Bluetooth discovery on</string>
-    <string name="ble_start_failed">Bluetooth scan failed to start — LAN discovery only</string>
-    <string name="ble_stopped">BLE stopped</string>
     <string name="mdns_status_not_started">mDNS not started</string>
     <string name="mdns_unsupported">This phone doesn’t support mDNS discovery</string>
     <string name="mdns_on">mDNS discovery on</string>
@@ -345,7 +336,6 @@
     <string name="echo_on">On. The other side will not hear itself</string>
     <string name="echo_working">Removing the phone’s own sound right now, %1$d dB quieter</string>
     <string name="echo_on_headset">On. With a headset there is hardly any echo anyway</string>
-    <string name="nearby_no_network">Close by, but not on the same network</string>
     <!-- in the order of Skin.PRESETS -->
     <string-array name="accent_names">
         <item>LisTalkCam green</item>

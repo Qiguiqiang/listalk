@@ -4,7 +4,7 @@ One UDP port, **47731**, carries presence, discovery, the handshake, sound and p
 
 `tools/check_protocol.py` compares the numbers below with the phone (`Protocol.kt`), the PC (`Protocol.cs`) and the Python reference peer.
 
-**Names that stay.** The values below date from earlier names of the project. Changing them would only stop versions from finding each other: `app` is `"PhoneAudioBridge"` in packets and `"AirBridge"` in the QR code and in mDNS, the mDNS type is `_airbridge._udp`, and the BLE service is made from `"AirBridge-BLE-Service-v2"`.
+**Names that stay.** The values below date from earlier names of the project. Changing them would only stop versions from finding each other: `app` is `"PhoneAudioBridge"` in packets and `"AirBridge"` in the QR code and in mDNS, and the mDNS type is `_airbridge._udp`.
 
 ## Header
 
@@ -91,8 +91,7 @@ Pairing by code: the phone opens a channel to every PC it knows an address of an
 ## Discovery
 
 - **Beacon.** Counts as online for 3 s. A beacon from a paired PC with auto-connect on starts a session without a tap. Three failed attempts of 10 s pause that until the PC has been away for more than 10 s, or the user taps the card.
-- **mDNS.** PCs advertise `_airbridge._udp`.
-- **BLE.** PCs advertise the service `9072f6d1-ec44-0c52-ad20-dc70f9bc5a38`, the first 128 bits of SHA-256 of the seed above, with the `deviceId` as service data. It only tells that a PC is near; nothing else goes over Bluetooth.
+- **mDNS.** PCs advertise `_airbridge._udp`. Phones look for it and advertise nothing.
 - **Addresses.** `ips` in BEACON, DISCOVER_RESP and the QR code lists up to six IPv4 addresses of the PC, likeliest first: LAN, VPN, mesh. The phone remembers them and, while it does not hear the PC, asks each with a DISCOVER. It uses the address that answers.
 - **VPN.** While one is up the phone keeps its Wi-Fi socket and opens a second one inside the VPN. The more precise route wins, and where both fit equally, both are tried until one answers. The phone asks every address of the networks the VPN has routes to, and of the one its DNS server is in. If the routes are too wide for that, it pings the usual addresses of home routers and asks in the networks where one answers. The PC answers from the address it was asked at.
 - **Other subnets.** The phone and the PC also ask every address of subnets the user entered, and of those where the other end was seen before.

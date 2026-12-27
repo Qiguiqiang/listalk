@@ -17,7 +17,7 @@ package com.qi.phoneaudiobridge
  */
 object DiscoveryDiag {
 
-    enum class Channel { BROADCAST, MDNS, SWEEP, BLE, DIRECT }
+    enum class Channel { BROADCAST, MDNS, SWEEP, DIRECT }
     enum class Dir { SENT, RECEIVED }
 
     enum class Verdict {
