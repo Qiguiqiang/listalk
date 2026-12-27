@@ -142,9 +142,9 @@ One release carries one version for both ends. They work together when the first
 Both ends read `https://raw.githubusercontent.com/Qiguiqiang/listalk/main/update-v3.json`:
 
 ```json
-{ "version": "x.y.z", "androidSha256": "…", "notes": { "zh": "…", "en": "…" } }
+{ "version": "x.y.z", "androidSha256": "…", "windowsSha256": "…", "notes": { "zh": "…", "en": "…" } }
 ```
 
-Addresses are not taken from the file: the phone downloads `releases/download/vX.Y.Z/LisTalkCam-X.Y.Z-Android.apk`, compares the SHA-256, the app ID and the signer, and hands it to Android's installer. The PC opens the release page.
+Addresses are not taken from the file: the phone downloads `releases/download/vX.Y.Z/LisTalkCam-X.Y.Z-Android.apk`, compares the SHA-256, the app ID and the signer, and hands it to Android's installer. The PC downloads `LisTalkCam-X.Y.Z-Windows-Setup.exe` from the same place, compares the SHA-256 and starts it. Without `windowsSha256` it opens the release page.
 
 The other fields in it are for 3.0 and 3.1. Those expect an address of an earlier form, so they cannot download newer versions, but they do show the notes under `androidV3`, which say what to do. Versions 2.x read `update.json`.

@@ -1,17 +1,18 @@
 {
-  "version": "3.3.0",
-  "androidSha256": "d1ddf377efa12b3ab32db7bfb4165ac1ea14d01bcd206601fc11e35efc686afb",
+  "version": "3.4.0",
+  "androidSha256": "692f657386ab5e5d6ebb5972949ec99284337a375d69ea2a49396d43c1d63ace",
+  "windowsSha256": "be775251735b15932b1d741781ef56a75eebce5bb9de650c548df20d0c1401aa",
   "notes": {
-    "zh": "手机摄像头现在是 Windows 11 自己的虚拟摄像头，Windows 的「相机」、浏览器、会议和直播软件都能选到「LisTalkCam」。第一次用时在电脑上点一次「安装」。另外修复网络卡住时手机一直显示已连接、也不重连的问题。手机和电脑都要更新到 3.3.0，已经配对的不用重新配对。",
-    "en": "The phone camera is now a virtual camera of Windows 11 itself, so that the Camera app of Windows, browsers, meeting and streaming apps can pick “LisTalkCam”. Press Install on the PC once. Also fixes a phone that went on showing a connection, and did not reconnect, when the network was stuck. Update both the phone and the PC to 3.3.0. Paired devices stay paired."
+    "zh": "一台电脑可以同时用最多四台手机，每台的摄像头、麦克风和扬声器都能一起工作，在其他软件里分别选「LisTalkCam」「LisTalkCam 2」。摄像头开着时切到别的应用，会缩成小窗继续共享。通过 VPN 连回家里时能自动找到电脑。配对过的手机打开应用就会连接。\nWindows 端从这一版起是安装包，下载只有原来的三分之一左右，打开更快，以后点一下就能更新。这一次请到下载页下载 LisTalkCam-3.4.0-Windows-Setup.exe 运行，旧版会自动关闭。\n手机和电脑都要更新到 3.4.0，已经配对的不用重新配对。",
+    "en": "One PC can use up to four phones at once. The camera, microphone and speaker of each work at the same time, and other apps list them as “LisTalkCam”, “LisTalkCam 2” and so on. Switch to another app with the camera on, and the picture goes on in a small window. The PC is also found through a VPN into your home. A paired phone connects as soon as the app is opened.\nFrom this version on Windows gets a Setup. It is about a third of the size, opens faster, and later updates take one press. This once, get LisTalkCam-3.4.0-Windows-Setup.exe from the download page and run it. It closes the old version.\nUpdate both the phone and the PC to 3.4.0. Paired devices stay paired."
   },
   "channel": "listalk-android-v3",
   "packageName": "com.qiguiqiang.listalk",
   "state": "published",
   "androidV3": {
-    "version": "3.3.0",
-    "url": "https://github.com/Qiguiqiang/listalk/releases/download/android-v3.3.0/LisTalk-Android-v3.3.0.apk",
-    "sha256": "d1ddf377efa12b3ab32db7bfb4165ac1ea14d01bcd206601fc11e35efc686afb",
-    "notes": "这一次请手动更新，这个版本里的下载按钮用不了：到 github.com/Qiguiqiang/listalk/releases/latest 下载 LisTalkCam-3.3.0-Android.apk，直接覆盖安装；电脑端也换成 3.3.0，再重新配对一次。以后可以在应用里更新。 / Please update by hand this once, the download button in this version will not work: get LisTalkCam-3.3.0-Android.apk from github.com/Qiguiqiang/listalk/releases/latest and install it over this version. Update the PC to 3.3.0 too, then pair once more. Later versions update from inside the app."
+    "version": "3.4.0",
+    "url": "https://github.com/Qiguiqiang/listalk/releases/download/android-v3.4.0/LisTalk-Android-v3.4.0.apk",
+    "sha256": "692f657386ab5e5d6ebb5972949ec99284337a375d69ea2a49396d43c1d63ace",
+    "notes": "这一次请手动更新，这个版本里的下载按钮用不了：到 github.com/Qiguiqiang/listalk/releases/latest 下载 LisTalkCam-3.4.0-Android.apk，直接覆盖安装；电脑端也换成 3.4.0，再重新配对一次。以后可以在应用里更新。 / Please update by hand this once, the download button in this version will not work: get LisTalkCam-3.4.0-Android.apk from github.com/Qiguiqiang/listalk/releases/latest and install it over this version. Update the PC to 3.4.0 too, then pair once more. Later versions update from inside the app."
   }
 }
