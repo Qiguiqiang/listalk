@@ -75,11 +75,11 @@ string Goodbye(UdpClient p){ // the reason given in the next goodbye, and whethe
     using var m=JsonDocument.Parse(Next(p,Protocol.TypeBye));
     return m.RootElement.GetProperty("reason").GetString()!+(m.RootElement.TryGetProperty("compare",out _)?"+compare":"");
 }
-(string request,int lost) Got(int pictures,UdpClient? p=null){ // the report about the last of this many pictures
+(string request,int lost,long tookMs) Got(int pictures,UdpClient? p=null){ // the report about the last of this many pictures
     while(true){
         using var m=JsonDocument.Parse(Next(p??peer,Protocol.TypeVideoCtrl));var o=m.RootElement;
-        if(o.GetProperty("action").GetString()=="got"&&o.GetProperty("picture").GetInt32()==pictures-1&&o.GetProperty("tookMs").GetInt64()>=0)
-            return (o.GetProperty("request").GetString()!,o.GetProperty("lost").GetInt32());}
+        if(o.GetProperty("action").GetString()=="got"&&o.GetProperty("picture").GetInt32()==pictures-1&&o.GetProperty("tookMs").GetInt64() is >=0 and var took)
+            return (o.GetProperty("request").GetString()!,o.GetProperty("lost").GetInt32(),took);}
 }
 PhoneSession Ph(string id="phone-test")=>engine.Phone(id)??throw new Exception(id+" is not here");
 bool On(string id)=>engine.Phone(id) is {Connected:true};
@@ -117,6 +117,12 @@ try{
     Frags(req,frames[1].Skip(1));Frags(req,frames[2]);Wait(()=>Ph().FramesDecoded==2,"missing frame skipped; next JPEG recovers");
     Want(Got(3).lost==1,"and how many did not");
     Want(Ph().ReadFrame(ref seen,(p,_,_)=>whole=p!=first&&p.Distinct().Count()>60)&&whole,"the next picture does not touch the one before");
+    var took=new List<long>(); // of pictures whose last part comes 7 ms after the first
+    for(int round=0;round<4;round++){
+        streamId=Guid.NewGuid().ToString();Config(req);Thread.Sleep(80);
+        for(int i=0;i<3;i++){Frags(req,frames[i].Take(1));var t=System.Diagnostics.Stopwatch.StartNew();while(t.Elapsed.TotalMilliseconds<7)Thread.SpinWait(50);Frags(req,frames[i].Skip(1));took.Add(Got(i+1).tookMs);}
+    }
+    Want(took.Any(ms=>ms is >4 and <14),$"the phone is told how long a picture took, to the millisecond ({string.Join(", ",took)})");
     Ph().StopVideo();Config(req);Frags(req,frames[2]);Thread.Sleep(100);
     seen=-1;Want(!Ph().CameraRequested&&!Ph().ReadFrame(ref seen,(_,_,_)=>{}),"stop clears image and ignores late packets");
 

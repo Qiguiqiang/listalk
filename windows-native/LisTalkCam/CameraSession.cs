@@ -159,9 +159,13 @@ public sealed partial class PhoneSession
     {
         string id = _cameraRequest;
         if (id.Length != 32 || !CameraStreaming || packet.Length is < 43 or > 1450 || _cameraQueue.Count >= 600 || !packet.AsSpan(0, 32).SequenceEqual(Encoding.ASCII.GetBytes(id))) return;
-        _cameraQueue.Enqueue((packet[32..], Environment.TickCount64));
+        _cameraQueue.Enqueue((packet[32..], ArrivedMs()));
         _cameraWork.Set();
     }
+
+    // Not TickCount64: that one moves in steps of 16 ms, longer than most pictures take. The phone was told 0 or 16,
+    // thought the way now fast, now slow, and its picture went from sharp to coarse and back.
+    private static long ArrivedMs() => Protocol.MonotonicUs() / 1000;
 
     /// <summary>Works for one request, on a thread of its own: one phone's pictures must not wait for another's.</summary>
     private void VideoLoop(string id)
@@ -178,7 +182,7 @@ public sealed partial class PhoneSession
                 if (config != null && VideoPackets.TryParseFrag(next.Part, out var f, out var d) && f.Codec == 1
                     && reasm.Offer(f.FrameId, f.FragIndex, f.FragCount, d, next.AtMs) is { } jpeg) Publish(id, config, jpeg);
             }
-            else { _cameraWork.WaitOne(50); reasm.Expire(Environment.TickCount64); }
+            else { _cameraWork.WaitOne(50); reasm.Expire(ArrivedMs()); }
             FramesDropped += reasm.DroppedFrames - dropped; lost += reasm.DroppedFrames - dropped; dropped = reasm.DroppedFrames;
             // The phone sends no more than what gets through: tell it how far this end has come.
             if (reasm.Done == done) continue;
