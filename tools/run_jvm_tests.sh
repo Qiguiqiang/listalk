@@ -78,6 +78,10 @@ export PATH="${JAVA_HOME:+$JAVA_HOME/bin:}$PATH"
 "$KOTLINC" -jvm-target 17 -no-reflect -d tools/pace-test.jar \
     app/src/main/java/com/qi/phoneaudiobridge/{Protocol,VideoPackets,VideoPace}.kt tools/TestPace.kt
 "$JAVA" -cp "tools/pace-test.jar:$KOTLIN_STDLIB" TestPaceKt
+# a network that has stopped taking anything must not hold up the thread that notices it
+"$KOTLINC" -jvm-target 17 -no-reflect -d tools/sendwatch-test.jar \
+    app/src/main/java/com/qi/phoneaudiobridge/SendWatch.kt tools/TestSendWatch.kt
+"$JAVA" -cp "tools/sendwatch-test.jar:$KOTLIN_STDLIB" TestSendWatchKt
 # interaction policy (wave 3, plan Part A): the overlay stack behind the
 # three back channels, FB-12 density form rules + disconnect pruning +
 # compact ordering, pull-to-refresh eligibility, and the pairing-confirm

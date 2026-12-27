@@ -1079,6 +1079,7 @@ object AudioEngine {
         thread(name = "ab-capture") { captureLoop() }
         thread(name = "ab-playout") { playoutLoop() }
         thread(name = "ab-adapt") { adaptLoop() }
+        thread(name = "ab-watch") { watchSends() }
         refreshTunnel()
         startDiscovery()
         registerNetworkCallback()
@@ -1190,6 +1191,32 @@ object AudioEngine {
         trace("BOUND local=${route.ipv4}:${Protocol.PORT} route=${pinnedNetworkLabel.ifEmpty { "default" }}")
     }
 
+    private val sends = SendWatch { android.os.SystemClock.elapsedRealtime() }
+
+    private fun watchSends() {
+        while (running) {
+            try { Thread.sleep(500) } catch (_: InterruptedException) { break }
+            val closed = sends.closeStuck()
+            // Opening needs a lock, and a thread that is waiting to send may hold it. This one must never wait.
+            if (closed.isNotEmpty()) thread(name = "ab-reopen") { reopen(closed) }
+        }
+    }
+
+    /** The sessions stay as they are. If the PC is gone, too, its silence ends them as always. */
+    @Synchronized private fun reopen(closed: Set<DatagramSocket>) {
+        if (!running) return
+        if (tunnel?.socket in closed) { tunnel = null; answeredVia.clear(); refreshTunnel() }
+        if (socket !in closed) return
+        trace("SEND_STUCK the network took nothing for ${SendWatch.STUCK_MS / 1000} s")
+        sawLanLoss = true // should it not work out here, the regular check goes on trying
+        val network = lanNetwork()
+        val route = routeOf(network)
+        if (RecoveryPolicy.waitForLan(boundRoute, route)) return
+        try { openLanSocket(network, route) } catch (e: Exception) {
+            trace("REBIND_FAILED port=${Protocol.PORT} error=${e.javaClass.simpleName}")
+        }
+    }
+
     // ---------------- the way through a VPN, a mesh or a tunnel ----------------
     // The main socket stays on the Wi-Fi, so a VPN cannot swallow the home network. A PC at the
     // other end of the VPN is reached through a second socket that belongs to the VPN. It is bound
@@ -1261,7 +1288,7 @@ object AudioEngine {
     private fun transmit(bytes: ByteArray, addr: InetAddress) {
         val packet = DatagramPacket(bytes, bytes.size, addr, Protocol.PORT)
         val main = socket; val t = tunnel
-        if (t == null) { (main ?: throw java.net.SocketException("closed")).send(packet); return }
+        if (t == null) { sends.send(main ?: throw java.net.SocketException("closed"), packet); return }
         val host = addr.hostAddress ?: ""
         val way = when (answeredVia[host]) {
             true -> RoutePick.Way.TUNNEL
@@ -1269,8 +1296,8 @@ object AudioEngine {
             null -> SubnetSweep.parseIpv4(host)?.let { RoutePick.pick(it, t.lan, t.routes) } ?: RoutePick.Way.LAN
         }
         var sent = false; var error: Exception? = null
-        if (way != RoutePick.Way.LAN) try { t.socket.send(packet); sent = true } catch (e: Exception) { error = e }
-        if (way != RoutePick.Way.TUNNEL && main != null) try { main.send(packet); sent = true } catch (e: Exception) { error = e }
+        if (way != RoutePick.Way.LAN) try { sends.send(t.socket, packet); sent = true } catch (e: Exception) { error = e }
+        if (way != RoutePick.Way.TUNNEL && main != null) try { sends.send(main, packet); sent = true } catch (e: Exception) { error = e }
         if (!sent) throw error ?: java.net.SocketException("closed")
     }
 
@@ -2119,7 +2146,7 @@ object AudioEngine {
         val sock = socket ?: return
         val bytes = discoverPacket()
         try {
-            sock.send(DatagramPacket(bytes, bytes.size, InetAddress.getByName("255.255.255.255"), Protocol.PORT))
+            sends.send(sock, DatagramPacket(bytes, bytes.size, InetAddress.getByName("255.255.255.255"), Protocol.PORT))
             diag.inc(DiscoveryDiag.Channel.BROADCAST, DiscoveryDiag.Dir.SENT)
         } catch (_: Exception) {}
     }
@@ -2296,7 +2323,10 @@ object AudioEngine {
         while (running) {
             val sock = source() ?: break
             val pkt = DatagramPacket(buf, buf.size)
-            try { sock.receive(pkt) } catch (_: Exception) { continue }
+            try { sock.receive(pkt) } catch (_: Exception) {
+                if (sock.isClosed) Thread.sleep(50) // another one is about to be opened
+                continue
+            }
             // Wi-Fi and tunnel take turns: everything below belongs to one packet at a time.
             synchronized(receiveLock) { onPacket(buf, pkt, tunnelled) }
         }

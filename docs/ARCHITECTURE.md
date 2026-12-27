@@ -27,7 +27,7 @@ Kotlin on plain Android APIs, in `app/src/main/java/com/qi/phoneaudiobridge`.
 
 **Echo removal.** Android's own canceller works first, where the phone has one. Then the app measures the delay between loudspeaker and microphone, subtracts what the loudspeaker is playing with an adaptive filter, lowers what is left per frequency band, and guards against howling. The reference is exactly what is written to the loudspeaker: the finished mix of all PCs.
 
-**Networks.** The phone keeps its Wi-Fi socket when a VPN comes up and opens a second one inside the VPN. A session belongs to a `deviceId`, not to an address, so it survives a change of access point or address.
+**Networks.** The phone keeps its Wi-Fi socket when a VPN comes up and opens a second one inside the VPN. A session belongs to a `deviceId`, not to an address, so it survives a change of access point or address. When the network has taken nothing for two seconds, the phone closes its socket and opens it again (`SendWatch.kt`), and the session goes on.
 
 ## PC
 
