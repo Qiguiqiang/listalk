@@ -17,12 +17,20 @@ internal static class Program
         new EventWaitHandle(false, EventResetMode.AutoReset, InstanceName + "-Show"),
         (_, _) => show(), null, Timeout.Infinite, executeOnlyOnce: false);
 
+    /// <summary>[quit] runs when the Setup or the uninstaller (distribution/windows/setup.iss) is about to replace or
+    /// remove the program.</summary>
+    public static void OnAskedToQuit(Action quit) => ThreadPool.RegisterWaitForSingleObject(
+        new EventWaitHandle(false, EventResetMode.AutoReset, InstanceName + "-Quit"),
+        (_, _) => quit(), null, Timeout.Infinite, executeOnlyOnce: true);
+
     [STAThread]
     public static int Main(string[] args)
     {
         if (args is ["--self-check"]) return SelfCheck();
         if (args is ["--profile-self-check"]) return ProfileSelfCheck();
         if (args is [SystemCamera.InstallArg or SystemCamera.RemoveArg]) return SystemCamera.SetUp(args[0] == SystemCamera.InstallArg);
+        if (args is ["--clean-up"]) return CleanUp();
+        if (args is [CleanUpPcArg]) { FirewallGuard.RemoveRules(); return SystemCamera.SetUp(install: false); }
 
         AppConfig.TakeOverOldFolder();
         StartupLog.Stage($"process start (v{UpdateChecker.CurrentVersion}), args=[{string.Join(" ", args)}]");
@@ -103,6 +111,20 @@ internal static class Program
             return frame is { Length: 76800 } && frame[2] > 180 && frame[0] < 50 ? 0 : 3;
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 4; }
+    }
+
+    private const string CleanUpPcArg = "--clean-up-pc";
+
+    /// <summary>For the uninstaller: takes back what this program has added to Windows. Settings and pairings are not
+    /// touched. The virtual camera and the firewall rule belong to the whole PC, so for those Windows asks for an
+    /// administrator, once; without one they stay, and do nothing.</summary>
+    private static int CleanUp()
+    {
+        if (AppConfig.IsTestProfile) return 0;
+        if (AutoStart.Current()?.Contains(Environment.ProcessPath!, StringComparison.OrdinalIgnoreCase) == true) AutoStart.Apply(false);
+        new DirectShowCamera().SetListed(false);
+        if (SystemCamera.IsSetUp() || FirewallGuard.HasRule()) SystemCamera.AskAsync(CleanUpPcArg).Wait();
+        return 0;
     }
 
     /// <summary>For the build, on a throw-away Windows user only: settings of 3.1 are taken over, an

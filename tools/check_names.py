@@ -13,8 +13,8 @@ files = [f for f in files if f and (ROOT / f).is_file()]
 OLD = re.compile(r'Phone Audio Bridge|AirBridge|SoundRelay|声桥|声音接力|LisTalk(?!Cam)')
 BOTH = re.compile(r'听说看[\s·（(/]*LisTalkCam|LisTalkCam[\s·（(/]*听说看')
 # Old names that programs already out there rely on.
-KEPT = re.compile(r'''"AirBridge|_airbridge|AirBridge-BLE-Service-v2|SoundRelay-AirBridge-SingleInstance|app=AirBridge
-    |LisTalk-Windows-Preview-v3|LisTalk-Android-v|LisTalk\.CameraFrames|TestDriver|'AirBridge'|AirBridge\ Test\ Driver|AirBridge\ in\ 2\.x''', re.X)
+KEPT = re.compile(r'''"AirBridge|_airbridge|SoundRelay-AirBridge-SingleInstance|app=AirBridge
+    |LisTalk-Windows-Preview-v3|LisTalk-Android-v|LisTalk\.CameraFrames|TestDriver|/IM\ AirBridge\.exe|'AirBridge'|AirBridge\ Test\ Driver|AirBridge\ in\ 2\.x''', re.X)
 wrong = []
 
 for f in files:

@@ -88,31 +88,35 @@ jobs:
           if ($LASTEXITCODE) { throw 'A virtual camera failed' }
       - name: Every window, in both languages
         run: dotnet run --project windows-native/SmokeTest -- out/pictures
-      - name: Package
+      - name: Setup
         run: |
           $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
           $project = 'windows-native/LisTalkCam/LisTalkCam.csproj'
           dotnet restore $project -p:NuGetAuditMode=all -p:TreatWarningsAsErrors=true
           dotnet publish $project -c Release --no-restore -o out/publish
-          $deps = 'windows-native/LisTalkCam/bin/Release/net10.0-windows10.0.19041.0/win-x64/LisTalkCam.deps.json'
-          python distribution/windows/package.py --exe out/publish/LisTalkCam.exe --deps $deps --packages $env:NUGET_PACKAGES --output out/release
+          curl.exe -fsSL --retry 3 https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe -o "$env:RUNNER_TEMP/innosetup.exe"
+          if ((Get-FileHash "$env:RUNNER_TEMP/innosetup.exe").Hash -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') { throw 'Not the published Inno Setup' }
+          Start-Process "$env:RUNNER_TEMP/innosetup.exe" '/VERYSILENT', '/PORTABLE=1', '/CURRENTUSER', "/DIR=$env:RUNNER_TEMP\inno" -Wait
+          $deps = 'windows-native/LisTalkCam/bin/Release/net10.0-windows/win-x64/LisTalkCam.deps.json'
+          python distribution/windows/package.py --publish out/publish --deps $deps --packages $env:NUGET_PACKAGES --inno "$env:RUNNER_TEMP/inno" --output out/release
       # On this throw-away user only: it checks the settings of an earlier version, too.
-      - name: The packaged program starts and keeps earlier settings
+      - name: It installs, starts, keeps earlier settings and can be removed
         timeout-minutes: 4
         run: |
           $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
           $version = (Get-Content VERSION).Trim()
-          Expand-Archive "out/release/LisTalkCam-$version-Windows-x64.zip" out/extracted
-          $exe = (Resolve-Path out/extracted/LisTalkCam.exe).Path
+          $local = [Environment]::GetFolderPath('LocalApplicationData')
+          function Start-Checked([string] $program, [string] $with) {
+            $p = Start-Process $program -ArgumentList $with -PassThru
+            if (-not $p.WaitForExit(60000)) { $p.Kill($true); throw "$program $with timed out" }
+            if ($p.ExitCode) { throw "$program $with returned $($p.ExitCode)" }
+          }
+          Start-Checked (Resolve-Path "out/release/LisTalkCam-$version-Windows-Setup.exe").Path '/VERYSILENT'
+          $folder = Join-Path $local 'Programs\LisTalkCam'
+          $exe = Join-Path $folder 'LisTalkCam.exe'
           $info = (Get-Item $exe).VersionInfo
           if ($info.FileVersion -ne "$version.0" -or $info.ProductName -ne 'LisTalkCam') { throw "Unexpected program: $($info.ProductName) $($info.FileVersion)" }
-          function Run([string] $check) {
-            $p = Start-Process $exe -ArgumentList $check -PassThru
-            if (-not $p.WaitForExit(60000)) { $p.Kill($true); throw "$check timed out" }
-            if ($p.ExitCode) { throw "$check returned $($p.ExitCode)" }
-          }
-          Run '--self-check'
-          $local = [Environment]::GetFolderPath('LocalApplicationData')
+          Start-Checked $exe '--self-check'
           foreach ($name in 'AirBridge', 'LisTalk-Windows-Preview-v3', 'LisTalkCam') {
             if (Test-Path (Join-Path $local $name)) { throw "Not a fresh user: $name exists" }
           }
@@ -126,9 +130,13 @@ jobs:
           Seed 'LisTalk-Windows-Preview-v3' '{"device_id":"from-3.1"}' '{"Language":"en","AutoCheckUpdates":false}'
           $before = Hashes
           $env:LISTALK_DISPOSABLE_WINDOWS_QA = '1'
-          Run '--profile-self-check'
+          Start-Checked $exe '--profile-self-check'
           if ((Hashes) -ne $before) { throw 'The files of an installed 2.x changed' }
-          Get-FileHash out/release/*.zip | Format-List
+          Start-Checked (Join-Path $folder 'unins000.exe') '/VERYSILENT'
+          for ($i = 0; (Test-Path $folder) -and $i -lt 40; $i++) { Start-Sleep -Milliseconds 250 }
+          if (Test-Path $folder) { throw "Left behind: $((Get-ChildItem $folder -Recurse).FullName)" }
+          if (-not (Test-Path (Join-Path $local 'LisTalkCam/config.json'))) { throw 'The settings are gone' }
+          Get-FileHash out/release/*.exe | Format-List
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: LisTalkCam-Windows

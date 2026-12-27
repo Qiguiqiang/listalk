@@ -42,6 +42,7 @@ public partial class App : Application
             // Started with Windows: stay in the tray. (The lifetime shows MainWindow by itself.)
             if (desktop.Args?.Contains(AutoStart.TrayArg) != true) desktop.MainWindow = window;
             Program.OnStartedAgain(() => Dispatcher.UIThread.Post(window.ShowFromTray));
+            Program.OnAskedToQuit(() => Dispatcher.UIThread.Post(window.RequestExit));
             // The app lives in the tray: lifetime ends only via tray 退出 / MainWindow.RequestExit.
             desktop.ShutdownMode = Avalonia.Controls.ShutdownMode.OnExplicitShutdown;
             MainWindow.ExitAction = () => desktop.Shutdown();

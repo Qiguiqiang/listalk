@@ -21,7 +21,7 @@ Kotlin，只用安卓自带的接口，在 `app/src/main/java/com/qi/phoneaudiob
 | `SecureChannel.kt` | 密钥交换和加密 |
 | `EchoProcessor.kt`、`EchoCanceller.kt` | 从麦克风里去掉手机自己喇叭的声音 |
 | `ConsentCamera.kt`、`VideoPace.kt` | 点过允许之后拍摄并压缩画面，按网络能承受的量发送 |
-| `SubnetSweep.kt`、`MdnsDiscovery.kt`、`BleDiscovery.kt` | 几种找电脑的方式 |
+| `SubnetSweep.kt`、`MdnsDiscovery.kt` | 几种找电脑的方式 |
 | `MainActivity.kt`、`Skin.kt`、`AppLocale.kt` | 界面、颜色和语言 |
 | `BridgeService.kt` | 让一切在后台继续运行 |
 
@@ -33,7 +33,7 @@ Kotlin，只用安卓自带的接口，在 `app/src/main/java/com/qi/phoneaudiob
 
 ## 电脑端
 
-C# 和 Avalonia，在 `windows-native/LisTalkCam`。
+C# 和 Avalonia，在 `windows-native/LisTalkCam`。发布的版本编译成机器码（.NET Native AOT），只带用得到的部分，所以安装包大约是带着整个 .NET 时的三分之一，窗口不到一秒就能打开。代价是程序运行时不能再查看自己的类，JSON 和 COM 用到的代码都在构建时生成，用不了的写法在构建时就会报错。
 
 | 文件 | 作用 |
 | --- | --- |
@@ -46,6 +46,8 @@ C# 和 Avalonia，在 `windows-native/LisTalkCam`。
 | `UdpFrom.cs` | 从手机询问的那个地址回应它 |
 | `MainWindow.axaml.cs`、`PhoneCard.axaml.cs` | 主窗口，每台手机一张卡片 |
 | `Firewall.cs` | 检查 Windows 防火墙有没有放行手机，并提供放行 |
+| `Discovery.cs` | 让 Windows 用 mDNS 广播这台电脑 |
+| `Update.cs` | 检查新版本，下载安装包，核对后启动它 |
 | `Loc.cs`、`Skin.cs` | 语言和颜色 |
 
 **多台手机。** 最多同时连四台。每台手机有一个 `PhoneSession`，属于它的一切都在里面，只有声卡是共用的。同一个房间里的几台手机会先后听到同一个人的声音，所以混音时按各自音量占的比例来算。手机只会去掉自己喇叭的声音，别的手机放出来的声音由电脑去掉，用的是和手机上同一类滤波。
@@ -55,6 +57,8 @@ C# 和 Avalonia，在 `windows-native/LisTalkCam`。
 **虚拟摄像头。** 应用用 `MFCreateVirtualCamera` 向 Windows 11 申请虚拟摄像头，每多一台手机就多申请一个，应用运行时它们就在，所有软件都能看到。Windows 的相机服务从一个小 DLL（`windows-native/SystemCamera`）取画面，但只载入登记给整台电脑的 DLL，所以 `SystemCamera.cs` 会以管理员身份再启动一次本程序来登记，只需一次。相机服务看不到用户会话里的内存，因此共享内存由这个 DLL 创建，只允许这一个用户打开，应用再向自己的摄像头询问它的名字。
 
 登记之前用的是 `windows-native/DirectShowCamera`，只供一台手机使用，有 32 位和 64 位两份。它只登记在当前用户名下，不需要管理员权限，由 Windows 载入正在用摄像头的软件，看得到它的软件少一些。两者同一时间只登记一个，都打包在 exe 里。
+
+**安装和更新。** `distribution/windows/setup.iss`（Inno Setup）只装给当前用户，并且总是装到同一个文件夹，因为防火墙规则和「开机自动启动」都按路径认程序。更新时，应用从发布页把新的安装包分成很多小段同时下载，断了就从断的地方接着下，再和 `update-v3.json` 里的 SHA-256 核对，然后启动它。安装包会请正在运行的应用退出，换成新版本后再打开。中途停下的话，会重新打开旧版本。
 
 **在别的软件里当麦克风**需要虚拟声卡，例如 VB-CABLE。[`driver/`](../driver/README.zh-CN.md) 里的驱动还没有完成。
 

@@ -83,7 +83,7 @@ public sealed class DesktopCamera : IDisposable
         if (SettingUp || AppConfig.LeavesDevicesAlone) return;
         SettingUp = true; SetUpError = null;
         await Task.WhenAll(_system.Select(c => c.CloseAsync()));
-        if (await SystemCamera.AskAsync(install) is { } why)
+        if (await SystemCamera.AskAsync(install ? SystemCamera.InstallArg : SystemCamera.RemoveArg) is { } why)
             SetUpError = install ? Loc.F("虚拟摄像头没有装上：{0}", "The virtual camera was not installed: {0}", why)
                 : Loc.F("虚拟摄像头没有卸载：{0}", "The virtual camera was not removed: {0}", why);
         Look();

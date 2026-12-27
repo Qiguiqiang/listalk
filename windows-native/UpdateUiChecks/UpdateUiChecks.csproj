@@ -3,10 +3,11 @@
   <ItemGroup>
     <Compile Include="../LisTalkCam/DeviceRowInteraction.cs" Link="DeviceRowInteraction.cs" />
     <Compile Include="../LisTalkCam/Update.cs" Link="Update.cs" />
+    <Compile Include="../LisTalkCam/Core.cs" Link="Core.cs" />
     <Compile Include="../LisTalkCam/Protocol.cs" Link="Protocol.cs" />
     <Compile Include="../LisTalkCam/Loc.cs" Link="Loc.cs" />
-    <PackageReference Include="Avalonia" Version="11.2.0" />
-    <PackageReference Include="Avalonia.Headless" Version="11.2.0" />
+    <PackageReference Include="Avalonia" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Headless" Version="11.3.24" />
     <PackageReference Include="QRCoder" Version="1.6.0" />
   </ItemGroup>
 </Project>

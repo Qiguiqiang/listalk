@@ -49,12 +49,12 @@ public sealed class SystemCamera(string name) : IDisposable
     }
 
     /// <summary>Windows asks for an administrator once, and this program does the rest in a second
-    /// process. Returns null, or why it did not happen.</summary>
-    public static async Task<string?> AskAsync(bool install)
+    /// process (see Program.Main). Returns null, or why it did not happen.</summary>
+    public static async Task<string?> AskAsync(string what)
     {
         try
         {
-            using var p = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, install ? InstallArg : RemoveArg) { Verb = "runas", UseShellExecute = true });
+            using var p = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, what) { Verb = "runas", UseShellExecute = true });
             if (p is null) return Loc.T("没能启动", "could not start");
             await p.WaitForExitAsync();
             return p.ExitCode == 0 ? null : Marshal.GetExceptionForHR(p.ExitCode)?.Message ?? $"{p.ExitCode}";

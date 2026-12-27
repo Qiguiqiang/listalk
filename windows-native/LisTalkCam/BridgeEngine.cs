@@ -4,6 +4,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace LisTalkCam;
 
@@ -14,7 +15,6 @@ public sealed class NearbyDevice
     public string Os { get; set; } = "";
     public string Ip { get; set; } = "";
     public DateTime LastSeenUtc { get; set; } = DateTime.MinValue;
-    public HashSet<string> Transports { get; } = new();
     public bool Paired { get; set; }
     // Presence window ~7 s, aligned with the phone (hardening §5.9, F16).
     public bool Online => (DateTime.UtcNow - LastSeenUtc).TotalSeconds <= 7;
@@ -26,7 +26,7 @@ public sealed class NearbyDevice
 /// beacon 1/s, DISCOVER→DISCOVER_RESP, HELLO auth (pair code / QR secret / TOFU 120 s /
 /// already-paired). It finds phones, decides who gets in and hands every packet to the
 /// phone it came from. What happens between this PC and one phone is in PhoneSession.
-///  - nearby-device registry fed by UDP DISCOVER/HELLO and by mDNS (deduped by deviceId);
+///  - nearby-device registry fed by UDP DISCOVER/HELLO (deduped by deviceId);
 ///  - scoped pair/connect windows opened when the user taps a phone in 「添加手机」.
 /// </summary>
 public sealed partial class BridgeEngine
@@ -178,7 +178,7 @@ public sealed partial class BridgeEngine
         }
     }
 
-    public void NoteNearby(string deviceId, string name, string os, string ip, string transport)
+    public void NoteNearby(string deviceId, string name, string os, string ip)
     {
         lock (_nearbyLock)
         {
@@ -195,8 +195,6 @@ public sealed partial class BridgeEngine
             if (!string.IsNullOrEmpty(os)) d.Os = os;
             if (!string.IsNullOrEmpty(ip)) d.Ip = ip;
             d.LastSeenUtc = DateTime.UtcNow;
-            d.Transports.Add(transport);
-            if (transport == "mdns") Diag.Inc(DiscoveryDiag.Channel.Mdns, DiscoveryDiag.Dir.Received);
             d.Paired = Config.PairedPhones.ContainsKey(d.DeviceId);
         }
         LearnPairedIp(deviceId, ip); // v2.2.3 FB-6: persist paired phones' IPs for the sweep
@@ -294,8 +292,12 @@ public sealed partial class BridgeEngine
     /// <summary>A goodbye the phone can explain to its user. After "user", "declined" and "manual" it
     /// stays away until it is asked for again; after "asking" it goes on waiting.</summary>
     /// <param name="compare">The phone is to show its code now.</param>
-    private void Bye(IPEndPoint phone, string reason, Link? link = null, bool compare = false) =>
-        Send(Protocol.TypeBye, compare ? JsonBytes(new { reason, compare }) : JsonBytes(new { reason }), 0, 0, 0, phone, link);
+    private void Bye(IPEndPoint phone, string reason, Link? link = null, bool compare = false)
+    {
+        var bye = new JsonObject { ["reason"] = reason };
+        if (compare) bye["compare"] = true;
+        Send(Protocol.TypeBye, JsonBytes(bye), 0, 0, 0, phone, link);
+    }
 
     // ---- encrypted sessions ----
     /// <summary>One phone's channel. Whoever finds this PC may open one; a HELLO inside decides what it is worth.</summary>
@@ -517,10 +519,9 @@ public sealed partial class BridgeEngine
                 _ => Loc.T("防火墙状态未知", "firewall state unknown"),
             };
             return Loc.F(
-                "发现 发/收 — 广播 {0} · mDNS {1} · 扫描 {2} · 直连 {3} · {4} · 判定：{5}",
-                "Discovery sent/received — broadcast {0} · mDNS {1} · sweep {2} · direct {3} · {4} · verdict: {5}",
-                Ch(DiscoveryDiag.Channel.Broadcast), Ch(DiscoveryDiag.Channel.Mdns),
-                Ch(DiscoveryDiag.Channel.Sweep), Ch(DiscoveryDiag.Channel.Direct),
+                "发现 发/收 — 广播 {0} · 扫描 {1} · 直连 {2} · {3} · 判定：{4}",
+                "Discovery sent/received — broadcast {0} · sweep {1} · direct {2} · {3} · verdict: {4}",
+                Ch(DiscoveryDiag.Channel.Broadcast), Ch(DiscoveryDiag.Channel.Sweep), Ch(DiscoveryDiag.Channel.Direct),
                 fwText, verdictText);
         }
     }
@@ -678,12 +679,13 @@ public sealed partial class BridgeEngine
         }
     }
 
-    internal static byte[] JsonBytes(object o) => Encoding.UTF8.GetBytes(JsonSerializer.Serialize(o));
+    internal static byte[] JsonBytes(JsonObject o) => Encoding.UTF8.GetBytes(o.ToJsonString());
+    private static JsonArray List(IEnumerable<string> items) => new([.. items.Select(i => (JsonNode)i)]);
 
     /// <param name="pressed">What someone just pressed for this phone here: "connect" or "pair".</param>
     private void SendDiscoverResp(IPEndPoint addr, string? pressed = null)
     {
-        var resp = new Dictionary<string, object?>
+        var resp = new JsonObject
         {
             ["app"] = "PhoneAudioBridge", ["kind"] = "discover_resp",
             ["name"] = Environment.MachineName, ["os"] = "Windows",
@@ -691,19 +693,19 @@ public sealed partial class BridgeEngine
             ["appVersion"] = Protocol.AppVersion,
             ["protoVersion"] = Protocol.ProtoVersion,
         };
-        resp["ips"] = LocalIps();
+        resp["ips"] = List(LocalIps());
         if (pressed is not null) resp[pressed] = true;
         Send(Protocol.TypeDiscoverResp, JsonBytes(resp), 0, 0, 0, addr);
     }
 
-    private byte[] BeaconPayload() => JsonBytes(new Dictionary<string, object?>
+    private byte[] BeaconPayload() => JsonBytes(new JsonObject
     {
         ["app"] = "PhoneAudioBridge", ["kind"] = "beacon",
         ["name"] = Environment.MachineName, ["os"] = "Windows",
         ["deviceId"] = Config.DeviceId,
         ["appVersion"] = Protocol.AppVersion,
         ["protoVersion"] = Protocol.ProtoVersion,
-        ["ips"] = LocalIps(),
+        ["ips"] = List(LocalIps()),
     });
 
     private void BeaconLoop(CancellationToken ct)
@@ -929,7 +931,7 @@ public sealed partial class BridgeEngine
                     Diag.Inc(DiscoveryDiag.Channel.Broadcast, DiscoveryDiag.Dir.Received);
                     NoteSweepResponse(addr.Address);
                     var info = ParseJson(payload);
-                    NoteNearby(Str(info, "deviceId"), Str(info, "name"), Str(info, "os"), addr.Address.ToString(), "udp");
+                    NoteNearby(Str(info, "deviceId"), Str(info, "name"), Str(info, "os"), addr.Address.ToString());
                     SendDiscoverResp(addr);
                     break;
                 }
@@ -1004,7 +1006,7 @@ public sealed partial class BridgeEngine
         var info = ParseJson(payload);
         string phoneId = Str(info, "deviceId");
         string phoneName = Str(info, "name");
-        NoteNearby(phoneId, phoneName, Str(info, "os"), addr.Address.ToString(), "udp");
+        NoteNearby(phoneId, phoneName, Str(info, "os"), addr.Address.ToString());
         Config.EnsurePairCode();
         bool tofuOpen = !_tofuClosed && (DateTime.UtcNow - StartedAtUtc).TotalSeconds < 120;
         bool known = Config.PairedPhones.TryGetValue(phoneId, out var own) && link.Channel.Proven(own.Key, "phone", Str(info, "proof"));
@@ -1074,13 +1076,13 @@ public sealed partial class BridgeEngine
           AppVersion = phone.AppVersion, ProtoVersion = Math.Max(0, phone.ProtoVersion),
           LastIp = addr.Address.ToString() };
         if (action == PairingPolicy.Action.Pair && !scanned && !byCodes) link.Unverified = new Unverified(phoneId, paired, NowMs());
-        var ack = new Dictionary<string, object?>
+        var ack = new JsonObject
         {
             ["app"] = "PhoneAudioBridge", ["kind"] = "hello_ack",
             ["rate"] = Protocol.RateHz(phone.RateCode), ["codec"] = "pcm16",
             ["deviceId"] = Config.DeviceId, ["name"] = Environment.MachineName, ["os"] = "Windows",
             ["appVersion"] = Protocol.AppVersion, ["protoVersion"] = Protocol.ProtoVersion,
-            ["caps"] = new[] { Protocol.CapCamera, Protocol.CapCameraOffer, Protocol.CapCameraGot },
+            ["caps"] = List([Protocol.CapCamera, Protocol.CapCameraOffer, Protocol.CapCameraGot]),
         };
         if (action == PairingPolicy.Action.Pair)
         {
@@ -1232,7 +1234,7 @@ public sealed partial class BridgeEngine
     /// <summary>Exact QR payload string per PROTOCOL.md.</summary>
     public string PairingQrPayload()
     {
-        var code = new Dictionary<string, object?>
+        var code = new JsonObject
         {
             ["app"] = "AirBridge", ["v"] = 1, ["deviceId"] = Config.DeviceId,
             ["name"] = Environment.MachineName, ["os"] = "Windows",
@@ -1240,7 +1242,7 @@ public sealed partial class BridgeEngine
         };
         // Only the others, and only a few: every character makes the code harder to scan.
         var others = LocalIps().Where(ip => ip != LocalIp()).Take(3).ToArray();
-        if (others.Length > 0) code["ips"] = others;
-        return JsonSerializer.Serialize(code);
+        if (others.Length > 0) code["ips"] = List(others);
+        return code.ToJsonString();
     }
 }

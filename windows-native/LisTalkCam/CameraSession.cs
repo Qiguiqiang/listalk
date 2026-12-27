@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using SkiaSharp;
 
 namespace LisTalkCam;
@@ -83,7 +84,7 @@ public sealed partial class PhoneSession
     private bool RenewVideoRequest()
     {
         _cameraRenewedMs = Environment.TickCount64;
-        var ask = new Dictionary<string, object?> { ["action"] = "request", ["request"] = _cameraRequest };
+        var ask = new JsonObject { ["action"] = "request", ["request"] = _cameraRequest };
         if (_cameraNumber > 1) ask["camera"] = DesktopCamera.NameOf(_cameraNumber); // the phone says which one to choose
         return Send(Protocol.TypeVideoCtrl, BridgeEngine.JsonBytes(ask));
     }
@@ -99,7 +100,7 @@ public sealed partial class PhoneSession
         _cameraFromPhone = false; _cameraNote = null;
         _cameraWork.Set(); // its thread ends
         if (id.Length == 0) return;
-        Send(Protocol.TypeVideoCtrl, BridgeEngine.JsonBytes(new { action = "stop", request = id }));
+        Send(Protocol.TypeVideoCtrl, BridgeEngine.JsonBytes(new JsonObject { ["action"] = "stop", ["request"] = id }));
         _engine.DesktopCamera?.Stop(_cameraNumber);
     }
 
@@ -187,7 +188,8 @@ public sealed partial class PhoneSession
             // The phone sends no more than what gets through: tell it how far this end has come.
             if (reasm.Done == done) continue;
             done = reasm.Done;
-            if (done >= 0) Send(Protocol.TypeVideoCtrl, BridgeEngine.JsonBytes(new { action = "got", request = id, picture = done, lost, tookMs = reasm.TookMs }));
+            if (done >= 0) Send(Protocol.TypeVideoCtrl, BridgeEngine.JsonBytes(new JsonObject
+                { ["action"] = "got", ["request"] = id, ["picture"] = done, ["lost"] = lost, ["tookMs"] = reasm.TookMs }));
         }
     }
 

@@ -678,7 +678,6 @@
                 <TextBlock Name="modalVerFrom" Text="" Classes="mono" FontSize="12" Foreground="{StaticResource Text2}"/>
                 <TextBlock Name="modalVerArrow" Text=" → " Classes="mono" FontSize="12" Foreground="{StaticResource Text2}"/>
                 <TextBlock Name="modalVerTo" Text="" Classes="mono" FontSize="12" FontWeight="Bold" Foreground="{StaticResource Warn}"/>
-                <TextBlock Name="modalVerExtra" Text="" Classes="mono" FontSize="12" Foreground="{StaticResource Text2}"/>
               </StackPanel>
             </StackPanel>
           </Grid>
@@ -689,6 +688,10 @@
           <Image Name="modalQr" Width="170" Height="170" HorizontalAlignment="Center" Margin="0,14,0,0" IsVisible="False"/>
           <TextBlock Name="modalQrCap" Text="用手机扫码下载安卓版" FontSize="12" Foreground="{StaticResource Text2}"
                      HorizontalAlignment="Center" Margin="0,6,0,0" IsVisible="False"/>
+          <StackPanel Name="modalProgress" Spacing="9" Margin="0,18,0,0" IsVisible="False">
+            <ProgressBar Name="modalBar" Maximum="1" Height="6" MinHeight="6" CornerRadius="3" Foreground="{StaticResource Accent}" Background="{StaticResource SurfaceIn}"/>
+            <TextBlock Name="modalProgressText" Text="" FontSize="12.5" Foreground="{StaticResource Text2}" TextWrapping="Wrap"/>
+          </StackPanel>
           <TextBlock Name="modalError" Text="" FontSize="12.5" Foreground="{StaticResource Error}" TextWrapping="Wrap" Margin="0,12,0,0" IsVisible="False"/>
           <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,20,0,0">
             <Button Name="modalLater" Classes="btn ghost" Content="稍后提醒"/>

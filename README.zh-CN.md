@@ -4,7 +4,7 @@
 
 **把闲置的安卓手机变成电脑的摄像头、麦克风和扬声器。**
 
-**[下载最新版](https://github.com/Qiguiqiang/listalk/releases/latest)**：手机用的 APK 和 Windows 用的 ZIP 在同一个发布里，两端请用同一个版本。
+**[下载最新版](https://github.com/Qiguiqiang/listalk/releases/latest)**：手机用的 APK 和 Windows 用的安装包在同一个发布里，两端请用同一个版本。
 
 - **摄像头。** 手机的画面在电脑上是一个名叫 LisTalkCam 的摄像头，Windows 的「相机」、Teams、腾讯会议、OBS、浏览器等软件都能选。手机切到别的应用时，画面会缩成小窗继续共享。
 - **麦克风和扬声器同时用。** 手机会把自己喇叭放出来的声音从麦克风里去掉，对方听不到回声。
@@ -19,14 +19,19 @@
 需要 Android 8.0 以上，电脑是 64 位 Windows 11。
 
 1. **手机：** 安装 APK，打开听说看。安卓会先请求安装权限，之后再请求麦克风和相机权限。
-2. **电脑：** 把 ZIP 解压到单独的文件夹，运行 `LisTalkCam.exe`，不用安装。程序没有发布者签名，Windows 可能会先询问。
+2. **电脑：** 运行安装包，只装给当前用户，不需要管理员权限。安装包没有发布者签名，Windows 可能会先拦一下，点**「更多信息」**，再点**「仍要运行」**。
 3. **配对：** 在手机的列表里点这台电脑。两边屏幕会显示同样的六位数，核对后**两边都点「一样」**，之后才有声音和画面。也可以输入电脑上的配对码，或者扫电脑上的二维码，扫码不用核对。
 
 电脑提示防火墙没有放行手机时，在那条提示上点**「放行」**。
 
+有新版本时两端都会提示。电脑上点**「立即更新」**，手机上点**「下载并安装」**，设置和配对都会保留。
+
+要从电脑上删除听说看，在 Windows 的「设置 → 应用」里卸载，虚拟摄像头和防火墙规则会一起删掉。
+
 ### 从旧版本过来
 
-- **3.0 或 3.1：** 手机没法在应用里升到 3.2，请下载一次 APK 直接覆盖安装；电脑换用新的 ZIP；然后重新配对一次。以后的版本可以在应用里更新。
+- **3.2 或 3.3：** 电脑端以前是 ZIP。运行一次安装包，再把旧文件夹删掉，设置和配对都会保留，以后在应用里点一下就能更新。手机端本来就能在应用里更新。
+- **3.0 或 3.1：** 手机没法在应用里升到 3.2 以后的版本，请下载一次 APK 直接覆盖安装，电脑上运行安装包，然后重新配对一次。以后的版本可以在应用里更新。
 - **2.x：** 新版会和它并存，请把两端的旧版退出并卸载。当时如果装过音频驱动，请[删除它留下的证书](driver/README.zh-CN.md#如果-2x-版本在电脑上装过驱动)。
 
 ## 摄像头
@@ -76,7 +81,7 @@ Windows 上要有对应的声卡，别的软件才能选到这个麦克风。请
 | 目录 | 内容 |
 | --- | --- |
 | [`app/`](app/) | 安卓应用，Kotlin，不用 Gradle 和 AndroidX |
-| [`windows-native/`](windows-native/) | Windows 应用（.NET 10、Avalonia、NAudio）、它的虚拟摄像头（C++）和测试 |
+| [`windows-native/`](windows-native/) | Windows 应用（C#，用 .NET 10 编译成机器码，界面用 Avalonia，声音用 NAudio）、它的虚拟摄像头（C++）和测试 |
 | [`pc/`](pc/README.md) | 电脑端的 Python 参考实现，用于测试和 Linux |
 | [`driver/`](driver/README.zh-CN.md) | 未完成的虚拟声卡驱动，不在任何发布里 |
 | [`tools/`](tools/)、[`release/`](release/README.md)、[`distribution/`](distribution/) | 测试、签名和打包 |
@@ -85,10 +90,10 @@ Windows 上要有对应的声卡，别的软件才能选到这个麦克风。请
 
 ```bash
 bash build-android.sh                                       # JDK 17、Kotlin 1.9.24、Android SDK 34
-dotnet publish windows-native/LisTalkCam -c Release -o out  # 在 Windows 上，.NET 10 SDK
+dotnet publish windows-native/LisTalkCam -c Release -o out  # 在 Windows 上，.NET 10 SDK、Visual Studio 的 C++ 工具
 ```
 
-第二条之前先运行 `windows-native/build-cameras.ps1`，否则应用没有虚拟摄像头。全部测试见 [`checks.yml`](.github/workflows/checks.yml)。
+第二条之前先运行 `windows-native/build-cameras.ps1`，否则应用没有虚拟摄像头。安装包由 [`package.py`](distribution/windows/package.py) 生成。全部测试见 [`checks.yml`](.github/workflows/checks.yml)。
 
 ## 许可证
 

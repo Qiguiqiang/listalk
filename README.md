@@ -4,7 +4,7 @@
 
 **Turn a spare Android phone into your PC's camera, microphone and speaker.**
 
-**[Download the latest version](https://github.com/Qiguiqiang/listalk/releases/latest)**: the APK for the phone and the ZIP for Windows are in the same release. Use the same version on both.
+**[Download the latest version](https://github.com/Qiguiqiang/listalk/releases/latest)**: the APK for the phone and the Setup for Windows are in the same release. Use the same version on both.
 
 - **Camera.** The phone's picture shows up on the PC as a camera called LisTalkCam, which every app can pick, from the Camera app of Windows to Teams, OBS and browsers. When you leave the app on the phone, the picture goes on in a small window.
 - **Microphone and speaker, both at once.** The phone takes its own loudspeaker out of what its microphone hears, so the other side gets no echo.
@@ -19,14 +19,19 @@
 Needs Android 8.0 or later and 64-bit Windows 11.
 
 1. **Phone:** install the APK and open LisTalkCam. Android asks for permission to install it, and later for the microphone and the camera.
-2. **PC:** unpack the ZIP into a folder of its own and run `LisTalkCam.exe`. There is nothing to install. The program has no publisher signature, so Windows may ask first.
+2. **PC:** run the Setup. It installs LisTalkCam for your Windows user and needs no administrator. It has no publisher signature, so Windows may stop it first. Press **More info**, then **Run anyway**.
 3. **Pair:** tap the PC in the phone's list. Both screens show the same six digits: compare them, then press **Same** on both. Sound and picture start after that. Instead of tapping you can type the PC's pairing code, or scan its QR code, where there is nothing to compare.
 
 If the PC says that Windows Firewall blocks phones, press **Allow** there.
 
+Both apps say when there is a new version. Press **Update now** on the PC and **Download & install** on the phone. Settings and pairings are kept.
+
+To remove LisTalkCam from the PC, uninstall it in the settings of Windows. The virtual camera and the firewall rule go with it.
+
 ### Coming from an earlier version
 
-- **3.0 or 3.1:** the phone cannot update itself to 3.2. Download the APK once and install it over the old one, use the new ZIP on the PC, then pair once more. Later versions update from inside the app.
+- **3.2 or 3.3:** on the PC these were a ZIP. Run the Setup once, then delete the old folder. Settings and pairings are kept, and later versions update from inside the app. The phone does that already.
+- **3.0 or 3.1:** the phone cannot update itself to 3.2 or later. Download the APK once and install it over the old one, run the Setup on the PC, then pair once more. Later versions update from inside the app.
 - **2.x:** the new version installs next to it. Quit and uninstall the old one on both ends. If its setup also installed the audio driver, [remove its certificate](driver/README.md#if-listalkcam-2x-installed-its-driver-on-your-pc).
 
 ## Camera
@@ -76,7 +81,7 @@ Please [report problems](https://github.com/Qiguiqiang/listalk/issues) with the 
 | Folder | Contents |
 | --- | --- |
 | [`app/`](app/) | Android app in Kotlin, without Gradle or AndroidX |
-| [`windows-native/`](windows-native/) | Windows app (.NET 10, Avalonia, NAudio), its virtual cameras (C++) and their tests |
+| [`windows-native/`](windows-native/) | Windows app (C#, compiled to machine code with .NET 10; Avalonia, NAudio), its virtual cameras (C++) and their tests |
 | [`pc/`](pc/README.md) | The PC end in Python, for tests and Linux |
 | [`driver/`](driver/README.md) | Unfinished virtual audio driver, not in any release |
 | [`tools/`](tools/), [`release/`](release/README.md), [`distribution/`](distribution/) | Tests, signing and packaging |
@@ -85,10 +90,10 @@ Please [report problems](https://github.com/Qiguiqiang/listalk/issues) with the 
 
 ```bash
 bash build-android.sh                                       # JDK 17, Kotlin 1.9.24, Android SDK 34
-dotnet publish windows-native/LisTalkCam -c Release -o out  # on Windows, .NET 10 SDK
+dotnet publish windows-native/LisTalkCam -c Release -o out  # on Windows, .NET 10 SDK, C++ tools of Visual Studio
 ```
 
-Run `windows-native/build-cameras.ps1` before the second one; without it the app has no virtual camera. All tests are in [`checks.yml`](.github/workflows/checks.yml).
+Run `windows-native/build-cameras.ps1` before the second one; without it the app has no virtual camera. [`package.py`](distribution/windows/package.py) makes the Setup out of it. All tests are in [`checks.yml`](.github/workflows/checks.yml).
 
 ## Licence
 

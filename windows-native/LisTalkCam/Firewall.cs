@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Marshalling;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -12,7 +14,7 @@ namespace LisTalkCam;
 /// rule is missing or disabled, the window says so and RepairAsync() creates it
 /// behind ONE UAC prompt.
 /// </summary>
-public sealed class FirewallGuard
+public sealed partial class FirewallGuard
 {
     public const string RuleName = "LisTalkCam UDP 47731";
     /// <summary>Profiles the rule covers (installer + repair agree).</summary>
@@ -23,8 +25,7 @@ public sealed class FirewallGuard
     public State CurrentState { get; private set; } = State.Unknown;
     public string Detail { get; private set; } = "";
     /// <summary>True when any connected network is in the Public category
-    /// (best-effort via the HNetCfg.FwPolicy2 COM object; null = could
-    /// not determine — never guessed).</summary>
+    /// (null = could not determine — never guessed).</summary>
     public bool? ActiveProfileIsPublic { get; private set; }
     public DateTime CheckedAtUtc { get; private set; }
 
@@ -121,6 +122,24 @@ public sealed class FirewallGuard
             && !output.Contains(exe, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>For the uninstaller, like RemoveRules. netsh finds nothing: it returns 1.</summary>
+    public static bool HasRule() => Netsh($"show rule name=\"{RuleName}\"") == 0;
+
+    /// <summary>The rule of this app, and those Windows has made for it when it asked by itself. Needs an administrator.</summary>
+    public static void RemoveRules()
+    {
+        Netsh($"delete rule name=\"{RuleName}\"");
+        Netsh($"delete rule name=all dir=in program=\"{Environment.ProcessPath}\"");
+    }
+
+    private static int Netsh(string what)
+    {
+        using var p = Process.Start(new ProcessStartInfo("netsh", "advfirewall firewall " + what) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true })!;
+        p.StandardOutput.ReadToEnd();
+        p.WaitForExit();
+        return p.ExitCode;
+    }
+
     private static async Task<string> RunNetshAsync(string args)
     {
         var psi = new ProcessStartInfo("netsh", args)
@@ -135,17 +154,26 @@ public sealed class FirewallGuard
         return output;
     }
 
-    /// <summary>Active firewall profile types via HNetCfg.FwPolicy2
-    /// (NET_FW_PROFILE2_PUBLIC = 4). Best-effort: any failure → null.</summary>
+    /// <summary>netfw.h, as far as it is needed here: the first call of its own comes after the four of IDispatch.</summary>
+    [GeneratedComInterface, Guid("98325047-C671-4174-8D81-DEFCD3F03186")]
+    internal partial interface INetFwPolicy2
+    {
+        void GetTypeInfoCount();
+        void GetTypeInfo();
+        void GetIDsOfNames();
+        void Invoke();
+        int CurrentProfileTypes();
+    }
+    [LibraryImport("ole32.dll")]
+    private static partial int CoCreateInstance(in Guid what, nint outer, uint where, in Guid interfaceId, out INetFwPolicy2 policy);
+
+    /// <summary>Active firewall profile types (NET_FW_PROFILE2_PUBLIC = 4). Best-effort: any failure → null.</summary>
     private static bool? DetectPublicProfile()
     {
         try
         {
-            var t = Type.GetTypeFromProgID("HNetCfg.FwPolicy2");
-            if (t is null) return null;
-            dynamic policy = Activator.CreateInstance(t)!;
-            int types = (int)policy.CurrentProfileTypes;
-            return (types & 4) != 0;
+            Marshal.ThrowExceptionForHR(CoCreateInstance(new("E2B3C97F-6AE1-41AC-817A-F6F92166D7DD"), 0, 1 /* in this process */, typeof(INetFwPolicy2).GUID, out var policy));
+            return (policy.CurrentProfileTypes() & 4) != 0;
         }
         catch { return null; }
     }

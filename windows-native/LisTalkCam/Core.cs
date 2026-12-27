@@ -74,7 +74,6 @@ public sealed class AppConfig
         }
     }
 
-    private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
     private readonly object _lock = new();
 
     public static AppConfig Load()
@@ -82,7 +81,7 @@ public sealed class AppConfig
         try
         {
             if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(FilePath)) ?? new AppConfig();
+                return JsonSerializer.Deserialize(File.ReadAllText(FilePath), SavedJson.Default.AppConfig) ?? new AppConfig();
         }
         catch { /* corrupt config -> fresh identity */ }
         return new AppConfig();
@@ -93,7 +92,7 @@ public sealed class AppConfig
         lock (_lock)
         {
             Directory.CreateDirectory(DirPath);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, JsonOpts));
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, SavedJson.Default.AppConfig));
         }
     }
 
@@ -188,14 +187,13 @@ public sealed class AppSettings
     public string Language { get; set; } = "";
 
     public static string FilePath => Path.Combine(AppConfig.DirPath, "settings.json");
-    private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
 
     public static AppSettings Load()
     {
         try
         {
             if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
+                return JsonSerializer.Deserialize(File.ReadAllText(FilePath), SavedJson.Default.AppSettings) ?? new AppSettings();
         }
         catch { }
         return new AppSettings();
@@ -203,9 +201,15 @@ public sealed class AppSettings
     public void Save()
     {
         Directory.CreateDirectory(AppConfig.DirPath);
-        File.WriteAllText(FilePath, JsonSerializer.Serialize(this, JsonOpts));
+        File.WriteAllText(FilePath, JsonSerializer.Serialize(this, SavedJson.Default.AppSettings));
     }
 }
+
+/// <summary>How both files are read and written, worked out by the compiler: the finished program is machine code and
+/// can no longer look into its own classes.</summary>
+[JsonSourceGenerationOptions(WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(AppConfig)), JsonSerializable(typeof(AppSettings))]
+internal sealed partial class SavedJson : JsonSerializerContext;
 
 /// <summary>HELLO auth policy — exact port of Python decide_hello_auth(), plus the PC-initiated
 /// scoped pairing window (user tapped this exact device in 添加手机): that deviceId's next HELLO pairs.</summary>

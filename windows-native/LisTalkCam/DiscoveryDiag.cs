@@ -12,7 +12,7 @@ namespace LisTalkCam;
 /// </summary>
 public static class DiscoveryDiag
 {
-    public enum Channel { Broadcast, Mdns, Sweep, Ble, Direct }
+    public enum Channel { Broadcast, Sweep, Direct }
     public enum Dir { Sent, Received }
 
     public enum Verdict

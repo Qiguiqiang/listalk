@@ -30,10 +30,12 @@ fun main() {
     val live = JSONObject(File("update-v3.json").readText())
     val now = UpdateChecker.parseManifest(live.toString())
     check(now != null && now.notesZh.isNotEmpty() && now.notesEn.isNotEmpty())
+    // Without it the PC can only open the download page. Before 3.4.0 it did nothing else.
+    check(!UpdateChecker.isNewer(now!!.version, "3.3.0") || Regex("[0-9a-f]{64}").matches(live.optString("windowsSha256")))
     // 3.0 and 3.1 read this part, and show its notes only if the address looks the way it did then.
     val old = live.getJSONObject("androidV3")
     check(live["channel"] == "listalk-android-v3" && live["packageName"] == AppInfo.ID && live["state"] == "published")
-    check(old["version"] == now!!.version && old["sha256"] == now.sha256 && old.getString("notes").isNotEmpty() && old["url"] ==
+    check(old["version"] == now.version && old["sha256"] == now.sha256 && old.getString("notes").isNotEmpty() && old["url"] ==
         "https://github.com/Qiguiqiang/listalk/releases/download/android-v${now.version}/LisTalk-Android-v${now.version}.apk")
     println("PASS the published file can be read by this version and by 3.0 and 3.1, the one for 2.x is left alone")
 }

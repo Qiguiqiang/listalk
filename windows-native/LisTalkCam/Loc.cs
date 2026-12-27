@@ -143,7 +143,6 @@ public static class Loc
         ["离线"] = "Offline",
         ["未配对"] = "Not paired",
         ["未知手机"] = "Unknown phone",
-        [" · 蓝牙近感已确认在附近"] = " · Bluetooth proximity confirmed nearby",
         // ---- settings page ----
         ["修改即时生效，无需重启"] = "Changes apply immediately — no restart needed",
         ["连接与重连"] = "Connection & reconnect",

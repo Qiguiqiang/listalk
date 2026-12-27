@@ -1,5 +1,5 @@
+using System.Runtime.InteropServices;
 using NAudio.CoreAudioApi;
-using NAudio.CoreAudioApi.Interfaces;
 using NAudio.Wave;
 
 namespace LisTalkCam;
@@ -58,7 +58,7 @@ public sealed class AudioService : IDisposable
     private volatile PhoneSession[] _heard = []; // all whose microphone is on
     private readonly Timer _again, _look;
     private MMDeviceEnumerator? _windows;
-    private Watcher? _watcher;
+    private MMDeviceNotificationClient? _changes;
     private readonly HashSet<string> _told = new();
     public event Action<string>? Log;
 
@@ -73,19 +73,15 @@ public sealed class AudioService : IDisposable
         // A headset is plugged in, a virtual sound card installed, or Windows plays to another device from now on.
         try
         {
+            void Changed(object? sender, EventArgs e) => _look.Change(700, Timeout.Infinite);
             _windows = new MMDeviceEnumerator();
-            _windows.RegisterEndpointNotificationCallback(_watcher = new Watcher(() => _look.Change(700, Timeout.Infinite)));
+            _changes = _windows.CreateNotificationClient(false);
+            _changes.DeviceStateChanged += Changed;
+            _changes.DeviceAdded += Changed;
+            _changes.DeviceRemoved += Changed;
+            _changes.DefaultDeviceChanged += Changed;
         }
         catch (Exception ex) { StartupLog.Error("AudioService.Watch", ex); }
-    }
-
-    private sealed class Watcher(Action changed) : IMMNotificationClient
-    {
-        public void OnDeviceStateChanged(string deviceId, DeviceState newState) => changed();
-        public void OnDeviceAdded(string deviceId) => changed();
-        public void OnDeviceRemoved(string deviceId) => changed();
-        public void OnDefaultDeviceChanged(DataFlow flow, Role role, string defaultDeviceId) => changed();
-        public void OnPropertyValueChanged(string deviceId, PropertyKey key) { }
     }
 
     // ---------------- the devices there are, and which one is whose ----------------
@@ -233,7 +229,7 @@ public sealed class AudioService : IDisposable
 
     public void Dispose()
     {
-        try { if (_watcher is not null) _windows!.UnregisterEndpointNotificationCallback(_watcher); } catch { }
+        try { _changes?.Dispose(); _windows?.Dispose(); } catch { }
         _look.Dispose();
         _routes = [];
         Arrange();
@@ -262,29 +258,29 @@ public sealed class AudioService : IDisposable
     /// <summary>A device to play to, and the phones that are heard on it.</summary>
     private sealed class Sink : Endpoint, IWaveProvider
     {
-        private readonly WasapiOut _out;
+        private readonly WasapiPlayer _out;
         private readonly short[] _mix = new short[PhoneSound.Block];
         private int _left; // samples of the block that are still to be fetched
         public WaveFormat WaveFormat { get; } = new(PhoneSound.Rate, 16, 1);
 
         public Sink(string id)
         {
-            _out = new WasapiOut(Find(id), AudioClientShareMode.Shared, true, 60);
+            _out = new WasapiPlayerBuilder().WithDevice(Find(id)).WithLatency(60).WithMmcssThreadPriority("Pro Audio").Build();
             _out.PlaybackStopped += OnStopped;
         }
         public override void Start() { _out.Init(this); _out.Play(); }
 
-        public int Read(byte[] buffer, int offset, int count)
+        public int Read(Span<byte> buffer)
         {
-            for (int done = 0; done < count;)
+            var to = MemoryMarshal.Cast<byte, short>(buffer);
+            for (int done = 0; done < to.Length;)
             {
                 if (_left == 0) { Next(); _left = _mix.Length; }
-                int take = Math.Min(_left, (count - done) / 2);
-                if (take == 0) break;
-                Buffer.BlockCopy(_mix, (_mix.Length - _left) * 2, buffer, offset + done, take * 2);
-                _left -= take; done += take * 2;
+                int take = Math.Min(_left, to.Length - done);
+                _mix.AsSpan(_mix.Length - _left, take).CopyTo(to[done..]);
+                _left -= take; done += take;
             }
-            return count;
+            return buffer.Length;
         }
 
         private void Next()
@@ -307,24 +303,29 @@ public sealed class AudioService : IDisposable
     private sealed class Source : Endpoint
     {
         private readonly AudioService _all;
-        private readonly WasapiCapture _in;
+        private readonly WasapiRecorder _in;
+        private readonly WaveFormat _format;
         private readonly StreamResampler _resampler;
         private readonly short[] _block = new short[PhoneSound.Block];
 
         public Source(AudioService all, AudioDeviceInfo device)
         {
             _all = all;
-            _in = device.IsLoopback ? new WasapiLoopbackCapture(Find(device.Id["loopback:".Length..])) : new WasapiCapture(Find(device.Id), true, 20);
-            _resampler = new StreamResampler(_in.WaveFormat.SampleRate);
+            var how = new WasapiRecorderBuilder().WithBufferLength(20).WithMmcssThreadPriority("Pro Audio");
+            _in = (device.IsLoopback ? how.WithDevice(Find(device.Id["loopback:".Length..])).WithLoopbackCapture() : how.WithDevice(Find(device.Id))).Build();
+            _format = _in.WaveFormat.AsStandardWaveFormat();
+            _resampler = new StreamResampler(_format.SampleRate);
             _in.DataAvailable += OnData;
             _in.RecordingStopped += OnStopped;
         }
         public override void Start() => _in.StartRecording();
 
-        private void OnData(object? sender, WaveInEventArgs e)
+        private void OnData(ReadOnlySpan<byte> sound, AudioClientBufferFlags flags, long at, long atTime)
         {
-            if (e.BytesRecorded == 0 || Closing) return;
-            _resampler.Push(DecodeMono(e.Buffer, e.BytesRecorded, _in.WaveFormat));
+            if (sound.IsEmpty || Closing) return;
+            var mono = DecodeMono(sound, _format);
+            if ((flags & AudioClientBufferFlags.Silent) != 0) Array.Clear(mono); // whatever is in there
+            _resampler.Push(mono);
             while (_resampler.Read(_block))
             {
                 long now = Environment.TickCount64;
@@ -350,23 +351,23 @@ public sealed class AudioService : IDisposable
         }
     }
 
-    internal static float[] DecodeMono(byte[] buf, int bytes, WaveFormat fmt)
+    internal static float[] DecodeMono(ReadOnlySpan<byte> buf, WaveFormat fmt)
     {
         int ch = Math.Max(1, fmt.Channels), size = fmt.BitsPerSample / 8;
         if (size is < 2 or > 4) return [];
         bool isFloat = size == 4 && fmt.Encoding == WaveFormatEncoding.IeeeFloat;
-        var mono = new float[bytes / size / ch];
+        var mono = new float[buf.Length / size / ch];
         for (int i = 0; i < mono.Length; i++)
         {
             float sum = 0;
             for (int c = 0; c < ch; c++)
             {
                 int at = (i * ch + c) * size;
-                sum += isFloat ? BitConverter.ToSingle(buf, at) : size switch
+                sum += isFloat ? BitConverter.ToSingle(buf[at..]) : size switch
                 {
-                    2 => BitConverter.ToInt16(buf, at) / 32768f,
+                    2 => BitConverter.ToInt16(buf[at..]) / 32768f,
                     3 => ((buf[at] | buf[at + 1] << 8 | (sbyte)buf[at + 2] << 16)) / 8388608f,
-                    _ => BitConverter.ToInt32(buf, at) / 2147483648f,
+                    _ => BitConverter.ToInt32(buf[at..]) / 2147483648f,
                 };
             }
             mono[i] = sum / ch;

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace LisTalkCam;
 
@@ -179,7 +180,7 @@ public sealed partial class PhoneSession
         string mic = !MicOn ? "off" : paused ? "paused" : NoPlayback ? "no_device" : "";
         string speaker = !SpeakerOn ? "off" : paused ? "paused" : Loop.LoopDetected ? "loop" : NoCapture ? "no_device" : "";
         if (mic.Length + speaker.Length == 0) return [];
-        var state = new Dictionary<string, string>();
+        var state = new JsonObject();
         if (mic.Length != 0) state["mic"] = mic;
         if (speaker.Length != 0) state["speaker"] = speaker;
         return BridgeEngine.JsonBytes(state);
@@ -235,6 +236,6 @@ public sealed partial class PhoneSession
     public void SendVolume(int percent)
     {
         SpeakerVolume = Protocol.GainForPercent(percent);
-        if (Connected) Send(Protocol.TypeSetVolume, BridgeEngine.JsonBytes(new Dictionary<string, object?> { ["speakerVolume"] = SpeakerVolume }));
+        if (Connected) Send(Protocol.TypeSetVolume, BridgeEngine.JsonBytes(new JsonObject { ["speakerVolume"] = SpeakerVolume }));
     }
 }

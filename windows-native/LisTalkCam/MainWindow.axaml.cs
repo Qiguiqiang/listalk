@@ -22,8 +22,7 @@ public partial class MainWindow : Window
     private readonly AppSettings _settings;
     private readonly BridgeEngine _engine;
     private readonly AudioService _audio;
-    private readonly MdnsDiscovery _mdns;
-    private readonly BleAdvertiser _ble = new();
+    private readonly MdnsAdvertiser _mdns;
 
     private TrayIcon? _tray;
     private NativeMenuItem? _trayStatus, _trayOpen, _trayPause, _traySettings, _trayExit;
@@ -62,7 +61,7 @@ public partial class MainWindow : Window
         _engine = new BridgeEngine(_config, _settings);
         _engine.DesktopCamera = new DesktopCamera(_settings.DesktopCamera);
         _audio = new AudioService(_engine);
-        _mdns = new MdnsDiscovery(_engine);
+        _mdns = new MdnsAdvertiser(_config.DeviceId);
 
         InitializeComponent();
         StartupLog.Stage("MainWindow: XAML loaded");
@@ -72,7 +71,6 @@ public partial class MainWindow : Window
         _engine.Log += msg => Dispatcher.UIThread.Post(() => AppendLog(msg));
         _audio.Log += msg => Dispatcher.UIThread.Post(() => AppendLog(msg));
         _mdns.Log += msg => Dispatcher.UIThread.Post(() => AppendLog(msg));
-        _ble.Log += msg => Dispatcher.UIThread.Post(() => AppendLog(msg));
 
         // Switched on at the phone: show it where the user will look next.
         _engine.CameraOffered += phone => Dispatcher.UIThread.Post(() => ShowCardOf(phone));
@@ -106,20 +104,14 @@ public partial class MainWindow : Window
             AppendLog(Loc.T($"[服务] 启动失败：{Loc.Reason(ex)}（启动日志：{StartupLog.FilePath}）", $"[Service] Could not start: {Loc.Reason(ex)} (log: {StartupLog.FilePath})"));
         }
         // FB-2 hardening, same rule as the engine start above (B-13):
-        // mDNS/BLE are optional discovery transports — a start failure
-        // degrades discovery (their Status strings keep saying 未启动 in
+        // mDNS is an optional discovery transport — a start failure
+        // degrades discovery (its Status keeps saying 未启动 in
         // the diagnostics row), it must never kill window construction.
         try { if (!AppConfig.IsTestProfile) _mdns.Start(); StartupLog.Stage("MainWindow: mDNS started"); }
         catch (Exception ex)
         {
-            StartupLog.Error("MdnsDiscovery.Start", ex);
+            StartupLog.Error("MdnsAdvertiser.Start", ex);
             AppendLog(Loc.T($"[发现] mDNS 启动失败（不影响广播发现）：{ex.Message}", $"[Discovery] mDNS did not start (broadcast still works): {ex.Message}"));
-        }
-        try { if (!AppConfig.IsTestProfile) _ble.Start(_config); StartupLog.Stage("MainWindow: BLE advertiser started"); }
-        catch (Exception ex)
-        {
-            StartupLog.Error("BleAdvertiser.Start", ex);
-            AppendLog(Loc.T($"[发现] 蓝牙近感启动失败（不影响局域网发现）：{ex.Message}", $"[Discovery] Bluetooth did not start (the network search still works): {ex.Message}"));
         }
         AutoStart.Apply(_settings.StartOnLogin);
 
@@ -134,6 +126,7 @@ public partial class MainWindow : Window
         StartupLog.StartupCompleted = true;
         StartupLog.Stage("MainWindow: startup complete");
 
+        _ = Task.Run(UpdateInstaller.Tidy);
         // Online update: background check a few seconds after startup, non-blocking;
         // the user is only prompted when a newer version actually exists.
         if (_settings.LookForUpdates && !AppConfig.IsTestProfile)
@@ -326,12 +319,16 @@ public partial class MainWindow : Window
         btnCheckUpdate.Click += async (_, _) => await CheckForUpdatesAsync(manual: true);
 
         // update modal buttons
-        modalLater.Click += (_, _) => HideUpdateModal();
+        modalLater.Click += (_, _) => // after a failed update this one leads to the download page
+        {
+            if (modalError.IsVisible && _pendingWin is { } next) OpenPage(UpdateChecker.ReleasePage(next.Version));
+            HideUpdateModal();
+        };
         modalClose.Click += (_, _) => { _activeUpdateCheck?.Cancel(); HideUpdateModal(); };
-        modalGo.Click += (_, _) => { if (_pendingWin is { } next) OpenPage(UpdateChecker.ReleasePage(next.Version)); HideUpdateModal(); };
+        modalGo.Click += (_, _) => GoUpdate();
         updateScrim.PointerPressed += (_, e) =>
         {
-            if (e.Source == updateScrim && !_updateBusy) HideUpdateModal();
+            if (e.Source == updateScrim && (!_updateBusy || _downloading is not null)) HideUpdateModal();
         };
     }
 
@@ -572,91 +569,108 @@ public partial class MainWindow : Window
         else _ = CheckForUpdatesAsync(manual: true);
     }
 
-    private void ShowUpdateModal() { updateScrim.IsVisible = true; }
-    private void HideUpdateModal() { updateScrim.IsVisible = false; }
-
-    private void ModalButtons(bool later, bool go, bool close, string? closeText = null)
+    /// <summary>One window for everything about updates. What is not named is not shown.</summary>
+    private void ShowModal(string title, string? from = null, string to = "", string notes = "", string error = "", bool progress = false,
+        Bitmap? qr = null, string? later = null, string? close = null, string? go = null)
     {
-        modalLater.IsVisible = later;
-        modalGo.IsVisible = go;
-        modalClose.IsVisible = close;
-        modalClose.Content = closeText ?? Loc.Tr("关闭");
+        modalTitle.Text = title;
+        modalVerFrom.Text = from ?? UpdateChecker.CurrentVersion;
+        modalVerTo.Text = to; modalVerArrow.IsVisible = to.Length > 0;
+        modalNotes.Text = notes; modalNotesBox.IsVisible = notes.Length > 0;
+        modalError.Text = error; modalError.IsVisible = error.Length > 0;
+        modalProgress.IsVisible = progress;
+        modalQr.Source = qr; modalQr.IsVisible = modalQrCap.IsVisible = qr is not null;
+        foreach (var (button, text) in new[] { (modalLater, later), (modalClose, close), (modalGo, go) })
+        {
+            button.Content = text;
+            button.IsVisible = text is not null;
+        }
+        updateScrim.IsVisible = true;
     }
+    private void HideUpdateModal() => updateScrim.IsVisible = false;
+    private void ShowChecking() => ShowModal(Loc.Tr("正在检查更新…"), close: Loc.Tr("取消"));
 
-    private void SetModalChecking()
-    {
-        ShowUpdateModal();
-        modalTitle.Text = Loc.Tr("正在检查更新…");
-        modalVerFrom.Text = UpdateChecker.CurrentVersion;
-        modalVerArrow.IsVisible = false;
-        modalVerTo.Text = modalVerExtra.Text = "";
-        modalNotesBox.IsVisible = false;
-        modalQr.IsVisible = false; modalQrCap.IsVisible = false; modalError.IsVisible = false;
-        ModalButtons(later: false, go: false, close: true, Loc.Tr("取消"));
-    }
-
-    private void ShowFoundModal(UpdateChecker.UpdateInfo info)
-    {
-        ShowUpdateModal();
-        modalTitle.Text = Loc.Tr("发现新版本");
-        modalVerFrom.Text = UpdateChecker.CurrentVersion;
-        modalVerArrow.IsVisible = true;
-        modalVerTo.Text = info.Version;
-        modalVerExtra.Text = "";
-        modalNotesBox.IsVisible = true;
-        modalNotes.Text = (info.Notes.Length > 0 ? info.Notes + "\n\n" : "") + Loc.T(
-            "下载 ZIP 后退出听说看，解压覆盖原来的文件夹就行，设置和配对都会保留。手机也请更新到同一个版本。",
-            "Download the ZIP, quit LisTalkCam and unpack it over the old folder. Settings and pairings are kept. Update the phone to the same version too.");
-        modalQr.IsVisible = false; modalQrCap.IsVisible = false; modalError.IsVisible = false;
-        ModalButtons(later: true, go: true, close: false);
-    }
+    private void ShowFoundModal(UpdateChecker.UpdateInfo info) => ShowModal(Loc.Tr("发现新版本"), to: info.Version,
+        notes: (info.Notes.Length > 0 ? info.Notes + "\n\n" : "") + (info.CanInstall
+            ? Loc.T("更新时听说看会关闭一下，装好后自己打开。设置和配对都会保留。手机也请更新到同一个版本。",
+                "LisTalkCam closes for a moment during the update and opens again by itself. Settings and pairings are kept. Update the phone to the same version too.")
+            : Loc.T("到下载页下载安装包，运行它就行，设置和配对都会保留。手机也请更新到同一个版本。",
+                "Get the Setup from the download page and run it. Settings and pairings are kept. Update the phone to the same version too.")),
+        later: Loc.Tr("稍后提醒"), go: info.CanInstall ? Loc.T("立即更新", "Update now") : Loc.Tr("打开下载页"));
 
     private void ShowPhoneOnlyModal(UpdateChecker.UpdateInfo android)
     {
-        ShowUpdateModal();
-        modalTitle.Text = Loc.F("手机端有新版本 {0}", "New version for the phone: {0}", android.Version);
-        modalVerFrom.Text = Loc.F("这台电脑已经是 {0}", "This PC is already on {0}", UpdateChecker.CurrentVersion);
-        modalVerArrow.IsVisible = false;
-        modalVerTo.Text = modalVerExtra.Text = "";
-        modalNotesBox.IsVisible = android.Notes.Length > 0;
-        modalNotes.Text = android.Notes;
-        modalError.IsVisible = false;
+        Bitmap? qr = null;
         try
         {
-            var gen = new QRCodeGenerator();
-            var data = gen.CreateQrCode(UpdateChecker.AndroidPackage(android.Version), QRCodeGenerator.ECCLevel.M);
-            var png = new PngByteQRCode(data).GetGraphic(8);
-            modalQr.Source = new Bitmap(new MemoryStream(png));
-            modalQr.IsVisible = true; modalQrCap.IsVisible = true;
+            var code = new QRCodeGenerator().CreateQrCode(UpdateChecker.AndroidPackage(android.Version), QRCodeGenerator.ECCLevel.M);
+            qr = new Bitmap(new MemoryStream(new PngByteQRCode(code).GetGraphic(8)));
         }
-        catch { modalQr.IsVisible = false; modalQrCap.IsVisible = false; }
-        ModalButtons(later: false, go: false, close: true, Loc.Tr("知道了"));
+        catch { /* the notes alone, then */ }
+        ShowModal(Loc.F("手机端有新版本 {0}", "New version for the phone: {0}", android.Version),
+            from: Loc.F("这台电脑已经是 {0}", "This PC is already on {0}", UpdateChecker.CurrentVersion),
+            notes: android.Notes, qr: qr, close: Loc.Tr("知道了"));
     }
 
-    private void SetModalUpToDate()
+    private void GoUpdate()
     {
-        ShowUpdateModal();
-        modalTitle.Text = Loc.Tr("已是最新版本");
-        modalVerFrom.Text = UpdateChecker.CurrentVersion;
-        modalVerArrow.IsVisible = false;
-        modalVerTo.Text = modalVerExtra.Text = "";
-        modalNotesBox.IsVisible = false;
-        modalQr.IsVisible = false; modalQrCap.IsVisible = false; modalError.IsVisible = false;
-        ModalButtons(later: false, go: false, close: true, Loc.Tr("知道了"));
+        HideUpdateModal();
+        if (_pendingWin is not { } next) return;
+        if (next.CanInstall) _ = InstallUpdateAsync(next); else OpenPage(UpdateChecker.ReleasePage(next.Version));
     }
 
-    private void SetModalCheckFailed(string reason)
+    private UpdateChecker.UpdateInfo? _downloading;
+    private void ShowDownloading(UpdateChecker.UpdateInfo next) => ShowModal(Loc.F("正在下载 {0}", "Downloading {0}", next.Version),
+        to: next.Version, progress: true, later: Loc.T("放到后台", "Hide"), close: Loc.Tr("取消"));
+
+    /// <summary>Downloads the new version and hands over to its Setup, which closes this one and opens the new one.
+    /// Whoever has put the download aside is not interrupted at its end: the next click installs it.</summary>
+    private async Task InstallUpdateAsync(UpdateChecker.UpdateInfo next)
     {
-        ShowUpdateModal();
-        modalTitle.Text = Loc.Tr("检查更新失败");
-        modalVerFrom.Text = UpdateChecker.CurrentVersion;
-        modalVerArrow.IsVisible = false;
-        modalVerTo.Text = modalVerExtra.Text = "";
-        modalNotesBox.IsVisible = false;
-        modalQr.IsVisible = false; modalQrCap.IsVisible = false;
-        modalError.Text = reason;
-        modalError.IsVisible = true;
-        ModalButtons(later: false, go: false, close: true);
+        if (_updateBusy) return;
+        _updateBusy = true; _downloading = next;
+        using var cancel = new CancellationTokenSource();
+        _activeUpdateCheck = cancel;
+        var progress = new UpdateInstaller.Progress();
+        void Tell()
+        {
+            double share = progress.Size > 0 ? (double)progress.Done / progress.Size : 0;
+            modalBar.IsIndeterminate = progress.Size == 0;
+            modalBar.Value = share;
+            modalProgressText.Text = progress.Size == 0 ? Loc.T("正在连接…", "Connecting…") : $"{progress.Done / 1e6:F1} / {progress.Size / 1e6:F1} MB";
+            btnSideUpdate.Content = Loc.F("正在下载 {0}%", "Downloading {0}%", (int)(share * 100));
+        }
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+        timer.Tick += (_, _) => Tell();
+        string error = "";
+        try
+        {
+            ShowDownloading(next);
+            Tell(); timer.Start();
+            AppendLog(Loc.T($"[更新] 下载 {next.Version}", $"[Update] Downloading {next.Version}"));
+            string setup = await Task.Run(() => UpdateInstaller.DownloadAsync(UpdateChecker.WindowsSetup(next.Version), next.WindowsSha256, progress, cancel.Token));
+            timer.Stop(); _downloading = null;
+            AppendLog(Loc.T("[更新] 下载完成，内容和发布的一致", "[Update] Downloaded, and it is the published file"));
+            if (updateScrim.IsVisible)
+            {
+                ShowModal(Loc.F("正在安装 {0}", "Installing {0}", next.Version), to: next.Version, progress: true);
+                modalBar.IsIndeterminate = true;
+                modalProgressText.Text = Loc.T("听说看会关闭一下，装好后自己打开", "LisTalkCam closes for a moment and opens again by itself");
+                int code = await UpdateInstaller.InstallAsync(setup);
+                error = Loc.F("安装程序没有完成（{0}）", "The Setup did not finish ({0})", code);
+            }
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+        catch (HttpRequestException ex) when (ex.StatusCode is { } status) { error = Loc.F("服务器返回 HTTP {0}", "Server returned HTTP {0}", (int)status); }
+        catch (HttpRequestException ex) { error = Loc.F("网络不可达：{0}", "Network unreachable: {0}", ex.Message); }
+        catch (Exception ex) { error = ex.Message; }
+        finally { timer.Stop(); _activeUpdateCheck = null; _downloading = null; _updateBusy = false; }
+        if (_reallyExit) return;
+        Live(btnSideUpdate, () => Loc.F("有新版本 {0}", "Update {0} available", next.Version));
+        if (error.Length == 0) return;
+        AppendLog(Loc.T("[更新] 没有成功：", "[Update] Failed: ") + error);
+        ShowModal(Loc.T("没有更新成功", "The update did not work"), to: next.Version, error: error,
+            later: Loc.Tr("打开下载页"), close: Loc.Tr("关闭"), go: Loc.T("重试", "Try again"));
     }
 
     internal void OpenPage(string url)
@@ -674,7 +688,8 @@ public partial class MainWindow : Window
     {
         if (_updateBusy)
         {
-            if (manual && _activeUpdateCheck is { IsCancellationRequested: false }) { _checkWasRequested = true; SetModalChecking(); }
+            if (!manual || _activeUpdateCheck is not { IsCancellationRequested: false }) return;
+            if (_downloading is { } now) ShowDownloading(now); else { _checkWasRequested = true; ShowChecking(); }
             return;
         }
         _updateBusy = true;
@@ -683,7 +698,7 @@ public partial class MainWindow : Window
         _activeUpdateCheck = cancel;
         try
         {
-            if (manual) { Live(tvUpdateStatus, () => Loc.Tr("正在检查更新…")); SetModalChecking(); }
+            if (manual) { Live(tvUpdateStatus, () => Loc.Tr("正在检查更新…")); ShowChecking(); }
             var report = await UpdateChecker.FetchReportAsync(UpdateChecker.UpdateManifestUrl, cancel.Token);
             if (cancel.IsCancellationRequested || _reallyExit) return;
             manual = _checkWasRequested;
@@ -692,7 +707,7 @@ public partial class MainWindow : Window
             {
                 string reason = report.Error ?? Loc.Tr("更新信息无法识别");
                 Live(tvUpdateStatus, () => Loc.F("检查失败：{0}", "Check failed: {0}", reason));
-                if (manual) SetModalCheckFailed(reason);
+                if (manual) ShowModal(Loc.Tr("检查更新失败"), error: reason, close: Loc.Tr("关闭"));
                 return;
             }
             _updateCheckedAt = DateTime.Now.ToString("HH:mm");
@@ -722,7 +737,7 @@ public partial class MainWindow : Window
             {
                 bannerInfo.IsVisible = false;
                 Live(tvUpdateStatus, () => Loc.Tr("已是最新版本"));
-                if (manual) SetModalUpToDate();
+                if (manual) ShowModal(Loc.Tr("已是最新版本"), close: Loc.Tr("知道了"));
             }
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
@@ -829,7 +844,6 @@ public partial class MainWindow : Window
         try { _engine.DesktopCamera!.Dispose(); } catch { }
         try { _audio.Dispose(); } catch { }
         try { _mdns.Dispose(); } catch { }
-        _ble.Stop();
         if (_tray is not null) _tray.IsVisible = false;
         ExitAction?.Invoke();
         Close();
@@ -1000,8 +1014,8 @@ public partial class MainWindow : Window
         // instead of being a constant, and the wave-1 health line
         // (per-channel counters + verdict + firewall state) rides along
         // so "why is nothing found" is answerable from this row.
-        tvDiscoveryStatus.Text = Loc.F("发现层：UDP 广播/信标 {0} · mDNS {1} · BLE {2}", "Discovery: UDP broadcast/beacon {0} · mDNS {1} · BLE {2}",
-                _engine.Running ? Loc.Tr("已运行") : Loc.Tr("未运行"), _mdns.Status, _ble.Status)
+        tvDiscoveryStatus.Text = Loc.F("发现层：UDP 广播/信标 {0} · mDNS {1}", "Discovery: UDP broadcast/beacon {0} · mDNS {1}",
+                _engine.Running ? Loc.Tr("已运行") : Loc.Tr("未运行"), _mdns.Status)
             + "\n" + _engine.DiscoveryHealthText;
         btnRepairFirewall.IsVisible = _engine.Firewall.CurrentState != FirewallGuard.State.Ok;
         tbScanInfo.Text = Loc.F("在手机上打开听说看，它就会出现在下面 · 已找 {0} 秒", "Open LisTalkCam on the phone and it appears below · {0} s so far", (int)(now - _discoverShownAt).TotalSeconds);
@@ -1020,7 +1034,7 @@ public partial class MainWindow : Window
         var nearby = _engine.NearbySnapshot();
         var sig = new System.Text.StringBuilder();
         foreach (var kv in _config.PairedPhones) sig.Append($"P{kv.Key}|{kv.Value.Name}|{kv.Value.LastSeen}|{kv.Value.LastIp}|");
-        foreach (var d in nearby) sig.Append($"N{d.Key}|{d.Name}|{d.Ip}|{d.Online}|{d.Paired}|{string.Join("+", d.Transports)}|");
+        foreach (var d in nearby) sig.Append($"N{d.Key}|{d.Name}|{d.Ip}|{d.Online}|{d.Paired}|");
         foreach (var p in _engine.Phones.Where(p => p.Connected)) sig.Append($"C{p.Id}|");
         if (sig.ToString() == _lastListSig) return;
         _lastListSig = sig.ToString();
@@ -1035,7 +1049,7 @@ public partial class MainWindow : Window
             // v2.2.3 FB-6: fall back to the learned/stored IP when the phone
             // is not currently visible (e.g. on another subnet).
             string ip = live?.Ip ?? (string.IsNullOrEmpty(kv.Value.LastIp) ? "—" : kv.Value.LastIp);
-            string transport = live is not null && live.Transports.Count > 0 ? "Wi-Fi" : "—";
+            string transport = live is not null ? "Wi-Fi" : "—";
             var seen = DateTimeOffset.FromUnixTimeSeconds((long)kv.Value.LastSeen).LocalDateTime;
             string seenText = seen.Date == DateTime.Today ? Loc.F("今天 {0}", "Today {0}", seen.ToString("HH:mm"))
                 : seen.Date == DateTime.Today.AddDays(-1) ? Loc.F("昨天 {0}", "Yesterday {0}", seen.ToString("HH:mm")) : seen.ToString("MM-dd HH:mm");
@@ -1085,8 +1099,7 @@ public partial class MainWindow : Window
         foreach (var d in nearby.Where(d => !d.Paired))
         {
             newCount++;
-            bool ble = d.Transports.Any(t => t.Contains("ble", StringComparison.OrdinalIgnoreCase));
-            string sub = $"{d.Ip} · Wi-Fi" + (ble ? Loc.Tr(" · 蓝牙近感已确认在附近") : "");
+            string sub = $"{d.Ip} · Wi-Fi";
             var pair = new Button { Content = Loc.Tr("配对"), Classes = { "btn", "sm", "pri" } };
             var dev = d;
             pair.Click += (_, _) =>
