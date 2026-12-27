@@ -298,6 +298,7 @@ try
     Come(window, "smoke-3", "Third"); Come(window, "smoke-4", "Fourth");
     Show();
     Assert(CardsOf(window).Count == 4 && CardsOf(window).Select(c => c.Bounds.Y).Distinct().Count() == 1 && !Shown("rowMore"), "four phones: all in one row on a big screen, and nobody else is invited");
+    Assert((int)GetField(otherApps, "_count")! == 4, "and other apps list four cameras");
     Picture("state-four-phones");
     Knock(window, "smoke-5", "Fifth");
     Show();

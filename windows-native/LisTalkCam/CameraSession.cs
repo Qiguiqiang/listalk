@@ -63,6 +63,7 @@ public sealed partial class PhoneSession
         string id = Guid.NewGuid().ToString("N");
         _cameraAskedMs = Environment.TickCount64;
         _engine.TakeCamera(this, number => { _cameraNumber = number; _cameraRequest = id; });
+        _engine.DesktopCamera?.List(_cameraNumber);
         new Thread(() => VideoLoop(id)) { IsBackground = true, Name = "Phone camera" }.Start();
         return RenewVideoRequest();
     }

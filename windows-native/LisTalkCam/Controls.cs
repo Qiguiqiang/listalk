@@ -43,13 +43,6 @@ internal static class Tokens
         (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
 }
 
-internal static class Sight
-{
-    /// <summary>Is it worth drawing? The app mostly runs in the tray or minimized, and Avalonia calls what is in a
-    /// minimized window visible.</summary>
-    public static bool IsSeen(this Visual v) => v.IsEffectivelyVisible && v.GetVisualRoot() is not Window { WindowState: WindowState.Minimized };
-}
-
 /// <summary>28-segment level meter (spec §3.6): segments light in the channel
 /// colour up to 72%, warn to 90%, error above; 100 ms repaint from the owner.</summary>
 public sealed class SegmentMeter : Control

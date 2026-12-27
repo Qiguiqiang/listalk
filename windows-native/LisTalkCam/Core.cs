@@ -37,7 +37,7 @@ public sealed class AppConfig
         /// <summary>The device its sound goes to and the one it plays from, where these are not the usual ones (output_device, input_device).</summary>
         [JsonPropertyName("output")] public string? OutputDeviceId { get; set; }
         [JsonPropertyName("input")] public string? InputDeviceId { get; set; }
-        /// <summary>Its place among the virtual cameras: 1 is "LisTalkCam", 2 is "LisTalkCam 2". 0: none yet.</summary>
+        /// <summary>Its place among the virtual cameras, see BridgeEngine.CameraFor. 0: none yet.</summary>
         [JsonPropertyName("camera")] public int Camera { get; set; }
     }
 

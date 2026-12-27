@@ -65,18 +65,20 @@ public sealed partial class BridgeEngine
     /// null in checks, where they stay inside this process.</summary>
     public DesktopCamera? DesktopCamera { get; set; }
 
-    /// <summary>Which virtual camera a phone would get now. Every phone has its own place, so an app that shows two of
-    /// them finds them where they were yesterday. But the first camera is the one people have chosen in their
-    /// meeting: as long as its phone is not here, whoever is takes it.</summary>
+    /// <summary>Which virtual camera a phone would get now. Those that are here share out the first ones in the order of
+    /// their places, whoever is switched on first. So an app that shows two of them finds them where they were yesterday,
+    /// and a phone on its own is always the first camera, the one people have chosen in their meeting. A camera that is
+    /// on does not change.</summary>
     internal int CameraFor(PhoneSession phone)
     {
         lock (_phonesLock)
         {
-            var others = _phones.Where(p => p != phone && p.Connected).ToList();
-            int own = Config.PairedPhones.GetValueOrDefault(phone.Id)?.Camera ?? 0;
-            bool Free(int n) => others.All(p => p.CameraRequested ? p.CameraNumber != n
-                : n == own || Config.PairedPhones.GetValueOrDefault(p.Id)?.Camera != n);
-            return Enumerable.Range(1, MaxPhones).FirstOrDefault(Free);
+            var here = _phones.Where(p => p == phone || p is { Connected: true, CameraCapable: true }).ToList();
+            if (!here.Contains(phone)) here.Add(phone);
+            var left = Enumerable.Range(1, MaxPhones).Except(here.Where(p => p.CameraRequested).Select(p => p.CameraNumber));
+            return here.Where(p => !p.CameraRequested)
+                .OrderBy(p => Config.PairedPhones.GetValueOrDefault(p.Id)?.Camera is > 0 and var place ? place : int.MaxValue)
+                .Zip(left).FirstOrDefault(x => x.First == phone).Second;
         }
     }
     internal void TakeCamera(PhoneSession phone, Action<int> take) { lock (_phonesLock) take(CameraFor(phone)); }

@@ -5,8 +5,16 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace LisTalkCam;
+
+internal static class Sight
+{
+    /// <summary>Is it worth drawing? The app mostly runs in the tray or minimized, and Avalonia calls what is in a
+    /// minimized window visible.</summary>
+    public static bool IsSeen(this Visual v) => v.IsEffectivelyVisible && v.GetVisualRoot() is not Window { WindowState: WindowState.Minimized };
+}
 
 /// <summary>The live picture of one phone, turned upright and fitted without
 /// stretching. Draws only when a new frame arrives and only while visible.</summary>

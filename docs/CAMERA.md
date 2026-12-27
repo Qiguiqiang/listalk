@@ -25,7 +25,7 @@ Lens and quality are switched on the phone. Held sideways, the phone fills the p
 
 ## Several phones
 
-Each phone has a camera of its own: **LisTalkCam**, **LisTalkCam 2** and so on, up to four. The card of the phone says which one, on both ends, and a phone keeps its place. Only while the phone of the first camera is not connected does another one take over LisTalkCam, so a meeting that has chosen it keeps its picture.
+Each phone has a camera of its own: **LisTalkCam**, **LisTalkCam 2** and so on, up to four. The card of the phone says which one, on both ends. The connected phones always come in the same order, whichever is switched on first, and a phone on its own is always LisTalkCam.
 
 This needs the virtual camera from step 2, and with it Windows 11. Otherwise the picture of one phone reaches other apps, and the others are only shown in LisTalkCam.
 

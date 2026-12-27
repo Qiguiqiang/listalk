@@ -169,6 +169,11 @@ try{
     engine.Disconnect(Ph());Want(Goodbye(peer)=="user"&&engine.Phones is [{Id:"phone-two",CameraLive:true}],"one leaves, and the other goes on");
     Ph("phone-two").StopVideo();Want(Ph("phone-two").CameraNumber==1,"alone, it is the camera people have chosen in their meeting");
     Hello();Wait(()=>On("phone-test"),"back again");Want(Ph("phone-two").CameraNumber==2&&Ph().CameraNumber==1,"and everyone is back in the usual place");
+    void Places(int test,int two){cfg.PairedPhones["phone-test"].Camera=test;cfg.PairedPhones["phone-two"].Camera=two;}
+    Places(2,3);Want(Ph().CameraNumber==1&&Ph("phone-two").CameraNumber==2,"the phone of the first place never comes back: the others move up, each to a camera of its own");
+    Want(Ph("phone-two").StartVideo()&&Ph("phone-two").CameraNumber==2&&Ph().CameraNumber==1,"whoever is switched on first");
+    Places(3,2);Want(Ph("phone-two").CameraNumber==2&&Ph().CameraNumber==1,"a camera that is on does not change");
+    Ph("phone-two").StopVideo();Want(Ph("phone-two").CameraNumber==1&&Ph().CameraNumber==2,"only then");Places(1,2);
     for(int i=0;i<20;i++){Raw(Protocol.Pack(Protocol.TypeBye),peer);Send(Protocol.TypePing,Array.Empty<byte>());Send(Protocol.TypePing,Array.Empty<byte>(),other);Thread.Sleep(2);}
     Want(On("phone-test")&&On("phone-two")&&Ph().Peer!.Port==((IPEndPoint)peer.Client.LocalEndPoint!).Port,"a goodbye in the clear ends nothing");
 
