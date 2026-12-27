@@ -14,6 +14,8 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.FileOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -92,18 +94,46 @@ object UpdateChecker {
         setRequestProperty("User-Agent", "LisTalkCam-Android/$APP_VERSION")
     }
 
-    fun download(version: String, dest: File): Boolean {
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = open(packageUrl(version), 30000)
-            if (conn.responseCode !in 200..299) return false
-            conn.inputStream.use { input -> dest.outputStream().use { input.copyTo(it) } }
-            dest.length() > 0
-        } catch (_: Exception) {
-            false
-        } finally {
-            conn?.disconnect()
+    /** Goes on where the connection broke off, and gives up when four connections in a row have brought nothing.
+     *  [progress] hears how many bytes there are, and of how many (0 if the server does not say). */
+    fun download(url: String, dest: File, stopped: () -> Boolean, pauseMs: Long = 1000, progress: (Long, Long) -> Unit): Boolean {
+        var inVain = 0
+        while (inVain < 4) {
+            var conn: HttpURLConnection? = null
+            inVain++
+            try {
+                var at = dest.length()
+                conn = open(url, 15000)
+                if (at > 0) conn.setRequestProperty("Range", "bytes=$at-")
+                val code = conn.responseCode
+                if (code == 404) return false
+                if (code !in 200..299) throw IOException("HTTP $code")
+                val goesOn = code == 206
+                if (!goesOn) at = 0
+                val size = conn.contentLengthLong.let { if (it < 0) 0 else at + it }
+                FileOutputStream(dest, goesOn).use { file ->
+                    conn.inputStream.use { input ->
+                        val buf = ByteArray(32 * 1024)
+                        while (!stopped()) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            file.write(buf, 0, n)
+                            at += n
+                            if (goesOn) inVain = 0
+                            progress(at, size)
+                        }
+                    }
+                }
+                if (!stopped() && at > 0 && (at == size || size == 0L)) return true
+            } catch (_: Exception) {
+                // the next try goes on from here
+            } finally {
+                conn?.disconnect()
+            }
+            if (stopped()) return false
+            Thread.sleep(pauseMs)
         }
+        return false
     }
 
     fun sha256Hex(file: File): String {

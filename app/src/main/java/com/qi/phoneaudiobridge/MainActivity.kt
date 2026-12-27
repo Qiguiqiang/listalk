@@ -41,6 +41,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
@@ -258,7 +259,7 @@ class MainActivity : Activity() {
         wireDiscoverUi()
         wireUpdateUi()
         wirePullToRefresh()
-        if (!updateChecked) { updateChecked = true; checkUpdate(manual = false) }
+        if (!updateChecked) checkUpdate(manual = false)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -601,18 +602,20 @@ class MainActivity : Activity() {
         Thread {
             val report = UpdateChecker.check()
             runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (isFinishing || isDestroyed) return@runOnUiThread // the screen was rebuilt, and the new one asks again
+                updateChecked = true
                 val info = report.info
                 when {
                     // Nobody asked for the check made at start, so only a tap hears that it failed.
                     info == null -> if (manual) tvInfo.text = getString(R.string.update_check_failed_card, report.error)
+                    loading != null -> {} // it is on its way already
                     UpdateChecker.isNewer(info.version) -> {
                         val notes = if (resources.configuration.locales[0].language == "zh") info.notesZh else info.notesEn
                         tvInfo.text = getString(R.string.update_found_card, info.version, UpdateChecker.APP_VERSION)
                         AlertDialog.Builder(this)
                             .setTitle(getString(R.string.update_found_title, info.version))
                             .setMessage(notes.ifEmpty { getString(R.string.update_found_default_notes) })
-                            .setPositiveButton(getString(R.string.update_download_install)) { _, _ -> downloadUpdate(info) }
+                            .setPositiveButton(getString(R.string.update_download_install)) { _, _ -> startUpdate(info) }
                             .setNegativeButton(getString(R.string.action_later), null)
                             .open()
                     }
@@ -625,57 +628,86 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun downloadUpdate(info: UpdateChecker.UpdateInfo) {
-        val tvInfo = findViewById<TextView>(R.id.tvUpdateInfo)
-        tvInfo.text = getString(R.string.update_downloading_card, info.version)
-        Toast.makeText(this, getString(R.string.update_downloading_toast), Toast.LENGTH_SHORT).show()
+    // An update takes the permission to install, the download and the system's installer. When that permission is given,
+    // Android may end this app. What the user has asked for is therefore written down, and the app goes on with it.
+    private var loading: AlertDialog? = null
+    private var downloaded: File? = null // it was ready while the app was not on the screen
+
+    private fun startUpdate(info: UpdateChecker.UpdateInfo) {
+        if (packageManager.canRequestPackageInstalls()) { downloadUpdate(info.version, info.sha256); return }
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.install_perm_title))
+            .setMessage(getString(R.string.install_perm_msg))
+            .setPositiveButton(getString(R.string.action_go_settings)) { _, _ ->
+                AppSettings.prefs(this).edit()
+                    .putString(WANTED_UPDATE, "${info.version} ${info.sha256} ${System.currentTimeMillis()}").commit()
+                try {
+                    startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:$packageName")))
+                } catch (_: Exception) {}
+            }
+            .setNegativeButton(getString(R.string.action_cancel), null)
+            .open()
+    }
+
+    /** The app is on the screen again. */
+    private fun goOnWithUpdate() {
+        downloaded?.let { downloaded = null; openInstaller(it); return }
+        val prefs = AppSettings.prefs(this)
+        val (version, sha256, at) = prefs.getString(WANTED_UPDATE, null)?.split(" ") ?: return
+        prefs.edit().remove(WANTED_UPDATE).apply()
+        val recent = System.currentTimeMillis() - (at.toLongOrNull() ?: 0) in 0..600_000
+        if (recent && packageManager.canRequestPackageInstalls()) downloadUpdate(version, sha256)
+    }
+
+    private fun downloadUpdate(version: String, sha256: String) {
+        if (loading != null) return
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            progressTintList = ColorStateList.valueOf(skin.accent)
+            indeterminateTintList = progressTintList
+        }
+        val note = TextView(this).apply { setText(R.string.update_connecting); setTextColor(text2); textSize = 13f }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(16), dp(24), 0) }
+        for (v in listOf(bar, note)) box.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val stop = java.util.concurrent.atomic.AtomicBoolean()
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(getString(R.string.update_downloading, version))
+            .setView(box)
+            .setNegativeButton(getString(R.string.action_cancel)) { _, _ -> stop.set(true); loading = null }
+            .setCancelable(false)
+            .open()
+        loading = dialog
         Thread {
             cacheDir.listFiles { f -> f.name.startsWith("update-") }?.forEach { it.delete() }
-            val dest = File(cacheDir, "update-${java.util.UUID.randomUUID()}.apk")
-            val okDownload = UpdateChecker.download(info.version, dest)
-            val okVerify = okDownload && UpdateChecker.verify(dest, info.sha256) &&
-                UpdateChecker.isUpgradeOfThisApp(this, dest, info.version)
+            val apk = File(cacheDir, "update-${java.util.UUID.randomUUID()}.apk")
+            val got = UpdateChecker.download(UpdateChecker.packageUrl(version), apk, stop::get) { done, size ->
+                runOnUiThread {
+                    bar.isIndeterminate = size <= 0
+                    if (size > 0) { bar.max = size.toInt(); bar.progress = done.toInt() }
+                    note.text = String.format(Locale.ROOT, if (size > 0) "%.1f / %.1f MB" else "%.1f MB", done / 1e6, size / 1e6)
+                }
+            }
+            val right = got && UpdateChecker.verify(apk, sha256) && UpdateChecker.isUpgradeOfThisApp(this, apk, version)
+            if (!right) apk.delete()
             runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (stop.get() || isDestroyed) return@runOnUiThread
+                loading = null
+                dialog.dismiss()
                 when {
-                    !okDownload -> {
-                        dest.delete()
-                        tvInfo.text = getString(R.string.update_download_failed_card, info.version)
-                        Toast.makeText(this, getString(R.string.update_download_failed_toast), Toast.LENGTH_LONG).show()
-                    }
-                    !okVerify -> {
-                        dest.delete()
-                        tvInfo.text = getString(R.string.update_verify_failed)
-                        Toast.makeText(this, getString(R.string.update_verify_failed), Toast.LENGTH_LONG).show()
-                    }
-                    else -> {
-                        tvInfo.text = getString(R.string.update_downloaded_card, info.version)
-                        installDownloaded(dest)
-                    }
+                    right && polling -> openInstaller(apk)
+                    right -> downloaded = apk // only an app that is on the screen may open another one
+                    else -> AlertDialog.Builder(this)
+                        .setTitle(getString(R.string.update_failed_title))
+                        .setMessage(getString(if (got) R.string.update_verify_failed else R.string.update_download_failed))
+                        .setPositiveButton(getString(R.string.action_retry)) { _, _ -> downloadUpdate(version, sha256) }
+                        .setNegativeButton(getString(R.string.action_cancel), null)
+                        .open()
                 }
             }
         }.start()
     }
 
-    private fun installDownloaded(apk: File) {
-        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
-            AlertDialog.Builder(this)
-                .setTitle(getString(R.string.install_perm_title))
-                .setMessage(getString(R.string.install_perm_msg))
-                .setPositiveButton(getString(R.string.action_go_settings)) { _, _ ->
-                    try {
-                        startActivity(
-                            Intent(
-                                android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                android.net.Uri.parse("package:$packageName")
-                            )
-                        )
-                    } catch (_: Exception) {}
-                }
-                .setNegativeButton(getString(R.string.action_cancel), null)
-                .open()
-            return
-        }
+    private fun openInstaller(apk: File) {
         try {
             startActivity(UpdateInstaller.installIntent(apk))
         } catch (e: Exception) {
@@ -1220,6 +1252,7 @@ class MainActivity : Activity() {
         startGate.clear()
         cameraAsk?.dismiss()
         pairAskDialog?.dismiss()
+        loading?.dismiss()
         if (isFinishing) AudioEngine.endCameraShare() // swiped away
         previewWorker.shutdownNow()
         contentResolver.unregisterContentObserver(volumeObserver)
@@ -1249,6 +1282,7 @@ class MainActivity : Activity() {
         if (!opened && AudioEngine.startsByItself(this) &&
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) withReadyBridge { }
         opened = true
+        goOnWithUpdate()
     }
 
     override fun onPause() {
@@ -2844,5 +2878,6 @@ class MainActivity : Activity() {
         private const val REQ_AUDIO = 42
         private const val REQ_CAMERA = 43
         private const val REQ_CAMERA_RELAY = 45
+        private const val WANTED_UPDATE = "wanted_update"
     }
 }
