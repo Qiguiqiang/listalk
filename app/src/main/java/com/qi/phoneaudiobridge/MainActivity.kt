@@ -172,6 +172,7 @@ class MainActivity : Activity() {
         if (seek.progress != cur) seek.progress = cur
     }
     private var polling = false
+    private var opened = false
     private var searchStartMs = 0L
     private var wasRunning = false
     private var lastCardSignature = ""
@@ -771,7 +772,7 @@ class MainActivity : Activity() {
         }
         btnStop.setOnClickListener {
             stopService(Intent(this, BridgeService::class.java))
-            AudioEngine.stop()
+            AudioEngine.stop(byUser = true)
         }
         btnStats.setOnClickListener { showStats = !showStats; refreshUi() }
         btnPcMenu.setOnClickListener { onlyPc?.let { pc -> showDeviceMenu(it, pc) } }
@@ -1248,6 +1249,9 @@ class MainActivity : Activity() {
         refreshPlaybackVolumeSeek() // keys may have moved it while we were away
         polling = true
         handler.post(pollRunnable)
+        if (!opened && AudioEngine.startsByItself(this) &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) withReadyBridge { }
+        opened = true
     }
 
     override fun onPause() {

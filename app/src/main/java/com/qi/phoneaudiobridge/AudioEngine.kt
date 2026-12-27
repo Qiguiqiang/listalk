@@ -1008,6 +1008,18 @@ object AudioEngine {
 
     // ---------------- lifecycle ----------------
 
+    /** Is there anything to do before the user has tapped start? With a PC to connect to by itself there is, unless
+     * the user stopped the app the last time or wants no connection to be made for them. */
+    fun startsByItself(context: Context): Boolean {
+        if (running || AppSettings.reconnectMode(context) == RECONNECT_NEVER) return false
+        val p = context.getSharedPreferences("airbridge_registry", Context.MODE_PRIVATE)
+        if (p.getBoolean("stopped", false)) return false
+        return try {
+            val pcs = JSONArray(p.getString("devices", "[]"))
+            (0 until pcs.length()).any { pcs.getJSONObject(it).optBoolean("autoConnect", true) }
+        } catch (_: Exception) { false }
+    }
+
     fun start(context: Context) {
         // Preserve the pre-33 in-app locale applied by the activity/service.
         appContext = AppLocale.wrap(context.applicationContext)
@@ -1030,6 +1042,7 @@ object AudioEngine {
             return
         }
         running = true
+        prefs?.edit()?.remove("stopped")?.apply()
         engineStartedMs = System.currentTimeMillis()
         acquireWifiLocks()
         statusText = str(R.string.status_searching_pc)
@@ -1668,7 +1681,9 @@ object AudioEngine {
             )
     }
 
-    fun stop() {
+    /** [byUser]: and it stays off when the app is opened again. */
+    fun stop(byUser: Boolean = false) {
+        if (byUser) prefs?.edit()?.putBoolean("stopped", true)?.apply()
         if (!running) return
         stopCameraRelay()
         for (s in sessions.values) {

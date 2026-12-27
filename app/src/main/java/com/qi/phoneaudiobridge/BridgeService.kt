@@ -50,7 +50,7 @@ class BridgeService : Service() {
                 return START_STICKY
             }
             ACTION_DISCONNECT -> {
-                AudioEngine.stop()
+                AudioEngine.stop(byUser = true)
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY
