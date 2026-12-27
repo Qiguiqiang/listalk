@@ -126,9 +126,18 @@ object AudioEngine {
         /** The secret from a scanned QR code: proves this phone to the PC, and the PC to this phone. */
         @Volatile var qrToken: String? = null
         @Volatile var channel: SecureChannel? = null
-        // pairing awaiting the user's verification-confirm
-        @Volatile var pendingPairToken: String? = null
+        /** The six digits to compare with the PC's screen; null when there is nothing to compare. */
         @Volatile var pendingVerifyCode: String? = null
+        /** The channel whose digits this phone's user has confirmed. A new channel has new ones. */
+        @Volatile var agreed: SecureChannel? = null
+        @Volatile var autoConnectWhenPaired = true
+        /** A PC up to 3.2.0 lets the phone in before the digits are compared: the key waits here. */
+        @Volatile var pendingPairToken: String? = null
+        /** When this PC was paired, for the screen to say once. */
+        @Volatile var pairedMs = 0L
+        /** Why the PC takes no sound from this phone, or sends none (with its PING); "" when it does. */
+        @Volatile var pcMic = ""
+        @Volatile var pcSpeaker = ""
         // auto-connect bookkeeping (§5: failure fuse, "just auto-connected" mark)
         @Volatile var autoInitiated = false
         @Volatile var autoFailEpisodes = 0
@@ -154,6 +163,8 @@ object AudioEngine {
         @Volatile var askedMs = 0L
         /** The question is on the PC's screen right now. */
         val asking: Boolean get() = wantConnect && !connected && System.currentTimeMillis() - askedMs < 20_000
+        /** Confirmed here, so it is the PC's turn. */
+        val agreedHere: Boolean get() = agreed != null && agreed === channel
         /** Ended on purpose, here or on the PC: a short dropout must not bring it back by itself. */
         @Volatile var heldOff = false
         /** How an attempt ended, for the screen to say once: a string resource, 0 when there is nothing. */
@@ -216,7 +227,10 @@ object AudioEngine {
         /** The PC is asking its user, so someone has to go there. */
         val asking: Boolean = false,
         /** Compact-group pin (plan A.2.5); paired devices only. */
-        val pinned: Boolean = false
+        val pinned: Boolean = false,
+        /** See Session: why this PC takes or sends no sound. */
+        val pcMic: String = "",
+        val pcSpeaker: String = ""
     )
 
     // ---------------- UI-visible aggregate state ----------------
@@ -1672,14 +1686,19 @@ object AudioEngine {
 
     // ---------------- device view / UI actions ----------------
 
+    /** On cable and Wi-Fi at once a PC is heard from two addresses. This is the one in use, or else
+     * the one it keeps being heard from. */
+    private fun sessionFor(deviceId: String): Session? =
+        sessionOf(deviceId)?.takeIf { it.connected || it.wantConnect } ?: presenceIp[deviceId]?.let { sessions[it] }
+
     fun deviceViews(): List<DeviceView> {
         val now = System.currentTimeMillis()
         val out = ArrayList<DeviceView>()
         val seenIps = HashSet<String>()
         // paired devices first (from registry), enriched with live session/presence
         for (d in registry.values) {
-            val ip = presenceIp[d.deviceId] ?: d.lastIp
-            val sess = sessions[ip]
+            val sess = sessionFor(d.deviceId) ?: sessions[d.lastIp]
+            val ip = sess?.ip ?: d.lastIp
             val online = (presence[d.deviceId]?.let { now - it < PeerDirectory.FRESH_MS } == true) || (sess?.connected == true)
             out.add(DeviceView(
                 deviceId = d.deviceId, ip = ip, name = d.displayName, os = d.os,
@@ -1695,14 +1714,16 @@ object AudioEngine {
                 versionMismatch = sess?.versionMismatch == true,
                 connecting = sess?.let { isConnecting(it, now) } == true,
                 asking = sess?.asking == true,
-                pinned = d.pinned
+                pinned = d.pinned,
+                pcMic = sess?.pcMic ?: "", pcSpeaker = sess?.pcSpeaker ?: ""
             ))
             seenIps.add(ip)
         }
         // unpaired live sessions / discoveries
         for (s in sessions.values.sortedBy { it.name }) {
             if (s.ip in seenIps) continue
-            if (s.deviceId != null && registry.containsKey(s.deviceId)) continue
+            val id = s.deviceId
+            if (id != null && (registry.containsKey(id) || sessionFor(id) !== s)) continue
             val online = now - s.lastBeaconMs < PeerDirectory.FRESH_MS || s.connected
             if (!online && !s.wantConnect) continue
             out.add(DeviceView(
@@ -1715,7 +1736,8 @@ object AudioEngine {
                 pcAppVersion = s.pcAppVersion, versionMismatch = s.versionMismatch,
                 connecting = isConnecting(s, now),
                 asking = s.asking,
-                connectedSinceMs = s.connectedSinceMs
+                connectedSinceMs = s.connectedSinceMs,
+                pcMic = s.pcMic, pcSpeaker = s.pcSpeaker
             ))
         }
         // spec order: streaming > online > offline; recent first within a tier
@@ -1735,7 +1757,9 @@ object AudioEngine {
         s.autoFailEpisodes = 0
         s.episodeStartMs = 0L
         s.lastHelloMs = 0L
-        if (!s.connected) s.channel = null // greet afresh: the PC may have forgotten the old one
+        if (!s.connected) { // greet afresh: the PC may have forgotten the old one
+            s.channel = null; s.agreed = null; s.pendingVerifyCode = null
+        }
         trace("CONNECT_REQUEST target=${s.addr?.hostAddress}:${Protocol.PORT}")
         // UI callers never send on Android's main thread. The running
         // adapt worker performs the first send on its next tick (~1s).
@@ -1790,46 +1814,47 @@ object AudioEngine {
     @Volatile var codeSearchFound = false
         private set
 
-    /** The session (if any) whose pairing is waiting for the §4.3 verification confirm. */
-    fun pendingPairSession(): Session? =
-        sessions.values.firstOrNull { it.pendingPairToken != null && it.connected }
+    /** The session (if any) whose digits have to be compared: before the PC lets this phone in, or
+     * right after that with a PC up to 3.2.0. */
+    fun comparingSession(): Session? =
+        sessions.values.firstOrNull { it.pendingVerifyCode != null && (it.asking || it.connected) }
 
-    /**
-     * Register the pending pairing. Returns false when there is nothing
-     * to register (session gone / no pending token / no device id) —
-     * the caller must surface that instead of pretending success (B-05:
-     * the confirm overlay used to close optimistically either way).
-     */
-    fun confirmPairing(ip: String, autoConnect: Boolean): Boolean {
-        val s = sessions[ip] ?: return false
-        val token = s.pendingPairToken ?: return false
-        val deviceId = s.deviceId ?: return false
-        val existing = registry[deviceId]
-        if (existing == null) {
-            registry[deviceId] = PairedDevice(
-                deviceId = deviceId, name = s.name, os = s.os, lastIp = s.ip,
-                token = token, autoConnect = autoConnect,
-                lastSeenMs = System.currentTimeMillis()
-            )
-        } else {
-            existing.token = token
-            existing.lastIp = s.ip
-            existing.name = s.name
-            if (s.os.isNotEmpty()) existing.os = s.os
-            existing.autoConnect = autoConnect
+    /** The user says that the PC shows [code] as well. It lets this phone in once someone there has
+     * said the same. False when that code is gone and there is nothing left to confirm. */
+    fun confirmPairing(s: Session, code: String, autoConnect: Boolean): Boolean {
+        if (s.pendingVerifyCode != code) return false
+        val token = s.pendingPairToken
+        if (token != null) { // a PC up to 3.2.0: this phone is in already
+            if (!s.connected) return false
+            remember(s, token, autoConnect)
+            return true
         }
-        s.pendingPairToken = null
-        s.pendingVerifyCode = null
-        s.pendingPairCode = null
-        saveRegistry()
-        Log.i(TAG, "pairing confirmed with ${s.name} ($deviceId)")
+        s.agreed = s.channel?.takeIf { it.verifyCode == code } ?: return false
+        s.autoConnectWhenPaired = autoConnect
+        s.manualUntilMs = System.currentTimeMillis() + RecoveryPolicy.ASKED_WINDOW_MS
+        sendHello(s) // now, not with the next tick: someone may be waiting at the PC
         return true
+    }
+
+    /** Paired: this PC and the key both ends worked out are kept from now on. */
+    private fun remember(s: Session, key: String, autoConnect: Boolean) {
+        val id = s.deviceId ?: return
+        val known = registry[id]
+        if (known == null) {
+            registry[id] = PairedDevice(id, s.name, s.os, s.ip, key, autoConnect, lastSeenMs = System.currentTimeMillis())
+        } else {
+            known.token = key; known.lastIp = s.ip; known.name = s.name; known.autoConnect = autoConnect
+            if (s.os.isNotEmpty()) known.os = s.os
+        }
+        s.pairedMs = System.currentTimeMillis() // first: the screen looks at it once there are no digits left
+        s.pendingPairToken = null; s.pendingVerifyCode = null; s.pendingPairCode = null; s.agreed = null
+        saveRegistry()
+        trace("PAIRED target=${s.ip}")
     }
 
     fun cancelPairing(ip: String) {
         val s = sessions[ip] ?: return
         s.pendingPairToken = null
-        s.pendingVerifyCode = null
         s.pendingPairCode = null
         disconnectDevice(ip, "cancelled") // the PC forgets this phone again
     }
@@ -1869,7 +1894,7 @@ object AudioEngine {
         s.wantConnect = false
         s.heldOff = true
         s.connected = false
-        s.channel = null
+        s.channel = null; s.agreed = null; s.pendingVerifyCode = null
         s.reResolving = false
         s.helloAttempts = 0
         s.firstHelloAttemptMs = 0L
@@ -1956,6 +1981,29 @@ object AudioEngine {
         return pairedFor(s)?.speakerRecv ?: true
     }
 
+    /** Why this phone sends or plays nothing for a PC, told once a second with PING: the meters there
+     * must not move for sound that nobody hears. Empty while both take part. */
+    private fun soundState(s: Session): ByteArray {
+        val d = pairedFor(s)
+        val mic = when {
+            !micEnabled || d?.micSend == false -> "off"
+            focusPolicy.uplinkPaused -> "call"
+            captureSilenced -> "taken"
+            else -> ""
+        }
+        val speaker = when {
+            !speakerEnabled || d?.speakerRecv == false -> "off"
+            d?.muted == true || d?.speakerVolume == 0f -> "muted"
+            focusPolicy.downlinkPaused -> "paused"
+            else -> ""
+        }
+        if (mic.isEmpty() && speaker.isEmpty()) return ByteArray(0)
+        val o = JSONObject()
+        if (mic.isNotEmpty()) o.put("mic", mic)
+        if (speaker.isNotEmpty()) o.put("speaker", speaker)
+        return o.toString().toByteArray(Charsets.UTF_8)
+    }
+
     // ---------------- sending ----------------
 
     private fun sendTo(type: Int, payload: ByteArray, addr: InetAddress, seq: Int = 0, tsUs: Long = Protocol.nowUs(), flags: Int = Protocol.flags(Protocol.CODEC_PCM16, currentRateCode)): Boolean {
@@ -1985,7 +2033,7 @@ object AudioEngine {
         if (s.helloAttempts >= 2) answeredVia.remove(s.ip) // the way it last answered may be gone
         if (greet(s, addr)) {
             diag.inc(DiscoveryDiag.Channel.DIRECT, DiscoveryDiag.Dir.SENT)
-            trace("HELLO_SENT target=${addr.hostAddress}:${Protocol.PORT} attempt=${s.helloAttempts + 1}")
+            if (s.pendingVerifyCode == null) trace("HELLO_SENT target=${addr.hostAddress}:${Protocol.PORT} attempt=${s.helloAttempts + 1}")
         } else if (socket == null) trace("HELLO_NOT_SENT socket=closed")
 
         s.lastHelloMs = System.currentTimeMillis()
@@ -2001,7 +2049,9 @@ object AudioEngine {
     private fun greet(s: Session, addr: InetAddress): Boolean = synchronized(s) {
         var channel = s.channel
         val age = System.nanoTime() / 1_000_000L - (channel?.createdMs ?: 0L)
-        if (channel == null || channel.unanswered >= 2 || (!channel.ready && age > 8000)) {
+        // A new channel has new digits, so a few lost packets must not cost the one being compared.
+        val patience = if (s.pendingVerifyCode != null) 6 else 2
+        if (channel == null || channel.unanswered >= patience || (!channel.ready && age > 8000)) {
             channel = SecureChannel(); s.channel = channel
         }
         if (channel.ready) sendGreeting(s, channel, addr) else dispatch(channel.first(), addr)
@@ -2028,6 +2078,9 @@ object AudioEngine {
             json.put("speakerVolume", paired.speakerVolume.toDouble())
             if (paired.token.isNotEmpty()) json.put("proof", channel.prove(paired.token, "phone"))
         }
+        // For a PC that does not know this phone (any more): it can show the digits before it is let
+        // in, and this says whether its user has confirmed them. A scanned code makes that unnecessary.
+        json.put("compare", s.agreed === channel)
         s.qrToken?.let { json.put("qrProof", channel.prove(it, "phone")) }
         (s.pendingPairCode ?: codeSearch)?.let { json.put("pairCode", it) }
         channel.unanswered++
@@ -2344,6 +2397,8 @@ object AudioEngine {
                 if (s == null || !s.connected) return
                 sendTo(Protocol.TYPE_PONG, ByteArray(0), from, seq = h.seq, tsUs = h.timestampUs)
                 s.lastRxMs = nowMs
+                val o = jsonIn(buf)
+                s.pcMic = o.optString("mic"); s.pcSpeaker = o.optString("speaker")
             }
             Protocol.TYPE_PONG -> {
                 val s = sessions[ip] ?: return
@@ -2366,10 +2421,7 @@ object AudioEngine {
             Protocol.TYPE_BYE -> {
                 sessions[ip]?.let {
                     if (cameraOwner === it) stopCameraRelay()
-                    val json = String(buf, Protocol.HEADER_SIZE, buf.size - Protocol.HEADER_SIZE, Charsets.UTF_8)
-                    val reason = try { JSONObject(json).optString("reason") } catch (_: Exception) { "" }
-                    onGoodbye(it, reason, nowMs)
-                    if (reason != "asking") it.channel = null
+                    onGoodbye(it, channel, jsonIn(buf), nowMs)
                 }
             }
             Protocol.TYPE_SET_VOLUME -> {
@@ -2398,17 +2450,40 @@ object AudioEngine {
         }
     }
 
+    /** The JSON of an opened packet; an empty object when it carries none. */
+    private fun jsonIn(packet: ByteArray): JSONObject = try {
+        JSONObject(String(packet, Protocol.HEADER_SIZE, packet.size - Protocol.HEADER_SIZE, Charsets.UTF_8))
+    } catch (_: Exception) { JSONObject() }
+
     /** A PC that is only shutting down gives no reason, and is rejoined when it is back. */
-    private fun onGoodbye(s: Session, reason: String, nowMs: Long) {
+    private fun onGoodbye(s: Session, channel: SecureChannel, o: JSONObject, nowMs: Long) {
+        val reason = o.optString("reason")
         val wasConnected = s.connected
-        val tapped = s.manualUntilMs > 0L // someone here is waiting for an answer
         s.cameraRequestId = ""; s.connected = false; s.resetJitterBuffer()
         if (reason == "asking") {
+            val compare = o.optBoolean("compare")
+            if (compare) {
+                // Reached by its address alone, the PC has not said who it is before this.
+                o.optString("deviceId").takeIf { it.isNotEmpty() }?.let { s.deviceId = it }
+                o.optString("name").takeIf { it.isNotEmpty() }?.let { s.name = it }
+                o.optString("os").takeIf { it.isNotEmpty() }?.let { s.os = it }
+                s.qrToken = null // it did not recognise the scanned code, an old one perhaps: the digits settle it
+                if (s.pendingVerifyCode != channel.verifyCode) trace("COMPARE_CODES target=${s.ip}")
+            }
+            val typed = if (compare) codeSearch else null // of all PCs in sight only the one with that code answers
+            if (typed != null) {
+                s.pendingPairCode = typed; s.wantConnect = true; s.autoInitiated = false
+                s.manualUntilMs = nowMs; s.askedMs = 0L
+            }
             // Go on asking: the question stays on the PC's screen that long. Give someone time to walk there.
-            if (tapped && s.askedMs == 0L) s.manualUntilMs = nowMs + RecoveryPolicy.ASKED_WINDOW_MS
+            if (s.manualUntilMs > 0L && s.askedMs == 0L) s.manualUntilMs = nowMs + RecoveryPolicy.ASKED_WINDOW_MS
             s.askedMs = nowMs
+            s.pendingVerifyCode = if (compare) channel.verifyCode else null
+            if (typed != null) { codeSearchFound = true; codeSearch = null } // last: see pollPairingProgress
             return
         }
+        val tapped = s.manualUntilMs > 0L // someone here is waiting for an answer
+        s.channel = null; s.agreed = null; s.pendingVerifyCode = null
         val notice = when (reason) {
             "user" -> R.string.pc_ended
             "declined" -> R.string.pc_declined
@@ -2437,14 +2512,16 @@ object AudioEngine {
         upsertNearby(deviceId.ifEmpty { null }, ip, name, os, "LAN", null, null)
         if (deviceId.isEmpty()) return
         presence[deviceId] = nowMs
-        presenceIp[deviceId] = ip
+        // Heard from two addresses, it does not jump between them: the first one counts as long as it lasts.
+        val at = presenceIp[deviceId]?.takeIf { nowMs - (sessions[it]?.lastBeaconMs ?: 0L) < PeerDirectory.FRESH_MS } ?: ip
+        presenceIp[deviceId] = at
         peerDirectory.note(deviceId, ip, nowMs)
         updateVersionInfo(s, o)
         val paired = registry[deviceId]
         if (paired != null) {
             // paired PC sighted: refresh identity, persist occasionally
-            val changed = paired.lastIp != ip || paired.name != name
-            paired.lastIp = ip
+            val changed = paired.lastIp != at || paired.name != name
+            paired.lastIp = at
             paired.name = name
             if (os.isNotEmpty()) paired.os = os
             paired.lastSeenMs = nowMs
@@ -2581,7 +2658,7 @@ object AudioEngine {
             for (other in sessions.values) if (other !== s && other.deviceId == deviceId) {
                 if (cameraOwner === other) stopCameraRelay()
                 other.connected = false; other.wantConnect = false; other.reResolving = false
-                other.pendingPairToken = null; other.pendingVerifyCode = null; other.pendingPairCode = null
+                other.pendingPairToken = null; other.pendingVerifyCode = null; other.pendingPairCode = null; other.agreed = null
                 other.resetJitterBuffer()
             }
         }
@@ -2601,28 +2678,21 @@ object AudioEngine {
             // config for the already-running relay right away.
             if (s.videoWanted && cameraRelayActive) sendVideoConfigTo(s)
         }
+        s.pcMic = ""; s.pcSpeaker = ""
         if (o.optBoolean("pair") && deviceId.isNotEmpty()) {
-            // Both ends worked these out for themselves; neither was ever sent.
-            val token = channel.pairKey
-            s.pendingVerifyCode = channel.verifyCode
-            val existing = registry[deviceId]
-            if (existing != null && existing.token == token) {
-                // already paired with this exact token: silent refresh, no confirm gate
-                existing.lastIp = s.ip
-                existing.name = s.name
-                if (s.os.isNotEmpty()) existing.os = s.os
-                existing.lastSeenMs = System.currentTimeMillis()
-                s.pendingPairToken = null
-                s.pendingPairCode = null
-                saveRegistry()
-            } else {
-                // new pairing: hold as PENDING until the user passes the §4.3
-                // verification confirm on the phone.
-                s.pendingPairToken = token
-                Log.i(TAG, "pairing pending confirm with ${s.name} ($deviceId)")
+            // Both ends worked this out for themselves; it was never sent.
+            val key = channel.pairKey
+            val scanned = s.qrToken != null // and acceptAck has seen the PC's proof that the code was its own
+            when {
+                registry[deviceId]?.token == key -> Unit // the same answer once more
+                scanned || s.agreed === channel -> remember(s, key, scanned || s.autoConnectWhenPaired)
+                else -> { // a PC up to 3.2.0: the digits are compared now
+                    s.pendingPairToken = key; s.pendingVerifyCode = channel.verifyCode
+                    trace("COMPARE_CODES target=${s.ip} (older PC)")
+                }
             }
             if (codeSearch != null) { codeSearchFound = true; codeSearch = null }
-        }
+        } else { s.pendingPairToken = null; s.pendingVerifyCode = null }
         s.qrToken = null
     }
 
@@ -2657,6 +2727,11 @@ object AudioEngine {
     private class VideoFrame(val jpeg: ByteArray, val captureUs: Long, val request: String)
 
     private val videoTxQueue = java.util.concurrent.ArrayBlockingQueue<VideoFrame>(3)
+    /** No more picture than the network carries, or none arrives whole and the sound suffers too. */
+    private val videoPace = VideoPace(ConsentCamera.FRAME_BUDGET)
+    private fun paceMs() = android.os.SystemClock.elapsedRealtime()
+    /** The camera is on, but the PC says that none of its pictures arrives. */
+    val cameraStuck: Boolean get() = cameraStreaming && videoPace.stuck(paceMs())
     private var videoTxThread: Thread? = null
     @Volatile private var videoFrameId = 0
     @Volatile private var videoTxSeq = 0
@@ -2745,6 +2820,7 @@ object AudioEngine {
         stopCameraRelay("moved")
         cameraOwner = s; approvedRequest = target.request; s.videoWanted = true; cameraRelayActive = true
         cameraPcName = target.name; cameraNote = null; videoFrameId = 0
+        videoPace.reset(Protocol.CAP_CAMERA_GOT in s.pcCaps)
         val relay = newCamera(ctx, s, target.request)
         cameraRelay = relay; refreshServiceForeground(); ensureVideoTxThread(); relay.start()
         return true
@@ -2790,6 +2866,10 @@ object AudioEngine {
                     videoConfigJson = config.put("request", request).toString()
                     sendVideoConfigTo(s); sendVideoState(s, true, request)
                 }
+            }
+            override fun ready(): Boolean {
+                self?.frameBudget = videoPace.budget
+                return videoTxQueue.isEmpty() && videoPace.ready(paceMs())
             }
             override fun onFrame(jpeg: ByteArray, captureUs: Long) {
                 if (!current() || !eligible(s, request)) return
@@ -2865,16 +2945,22 @@ object AudioEngine {
                 val now = System.currentTimeMillis()
                 if (now - lastLogMs >= 2000) {
                     lastLogMs = now
-                    Log.i(TAG, "VideoRelay $videoStatsText targets=${targets.size}")
-                    val loss = worstLossPct
-                    cameraRelay?.frameBudget = ConsentCamera.FRAME_BUDGET / (if (loss > 5) 4 else if (loss > 1.5) 2 else 1)
+                    Log.i(TAG, "VideoRelay $videoStatsText targets=${targets.size} budget=${videoPace.budget}; ${videoPace.timing}")
                 }
                 if (targets.isEmpty()) {
                     videoDroppedNoTarget++
                     continue
                 }
                 var seq = videoTxSeq
-                for (payload in payloads) {
+                val startMs = paceMs(); val startNs = System.nanoTime(); var pausedNs = 0L
+                for ((i, payload) in payloads.withIndex()) {
+                    // 12 packets a millisecond: a whole picture at once overruns Wi-Fi queues, and one lost part costs the picture.
+                    val at = System.nanoTime()
+                    if (i % 12 == 0 && at - startNs < i / 12 * 1_000_000L) {
+                        try { Thread.sleep(1) } catch (_: InterruptedException) {}
+                        pausedNs += System.nanoTime() - at
+                    }
+                    if (i == payloads.lastIndex) videoPace.sent(videoFrameId - 1, frame.jpeg.size, startMs, pausedNs / 1_000_000L, paceMs())
                     for (s in targets) {
                         // flags = 0: the header's codec/rate bits are an
                         // audio concept; video types don't use them.
@@ -2884,8 +2970,6 @@ object AudioEngine {
                         videoPacketsSent++
                     }
                     seq++
-                    // A whole frame at once overruns Wi-Fi queues, and one lost packet costs the frame.
-                    if (seq % 12 == 0) try { Thread.sleep(1) } catch (_: InterruptedException) {}
                 }
                 videoTxSeq = seq
             }
@@ -2931,6 +3015,8 @@ object AudioEngine {
                 if (first) sendVideoState(s, false, req, "awaiting_phone_approval")
                 if (!uiInForeground && notificationsEnabled) postCameraAskNotification(pairedFor(s)?.displayName ?: s.name)
             }
+            "got" -> if (cameraOwner === s && req == approvedRequest)
+                videoPace.got(o.optInt("picture", -1), o.optInt("lost"), o.optLong("tookMs"), paceMs())
             "stop" -> if(req==s.cameraRequestId){
                 if (cameraOwner === s) { stopCameraRelay(); cameraNote = R.string.camera_note_pc_closed }
                 s.cameraRequestId=""
@@ -3135,7 +3221,7 @@ object AudioEngine {
                     val addr = s.addr
                     if (addr != null) {
                         s.pingSeq++
-                        sendTo(Protocol.TYPE_PING, ByteArray(0), addr, seq = s.pingSeq)
+                        sendTo(Protocol.TYPE_PING, soundState(s), addr, seq = s.pingSeq)
                     }
                     // dead-peer detection (v2.2 defect A): >2 s of silence
                     // enters the re-resolving state IMMEDIATELY — burst a
@@ -3173,7 +3259,9 @@ object AudioEngine {
                         s.pendingPairCode = null
                         s.pendingPairToken = null
                         s.qrToken = null
-                        s.notice = if (nowMs - s.askedMs < 20_000) R.string.pc_not_confirmed else if (s.pcProtoVersion in 1 until Protocol.PROTO_VERSION) R.string.pc_too_old else R.string.pc_no_answer
+                        val compared = s.pendingVerifyCode != null
+                        s.pendingVerifyCode = null; s.agreed = null
+                        s.notice = if (compared) R.string.pair_not_finished else if (nowMs - s.askedMs < 20_000) R.string.pc_not_confirmed else if (s.pcProtoVersion in 1 until Protocol.PROTO_VERSION) R.string.pc_too_old else R.string.pc_no_answer
                         trace("HELLO_TIMEOUT target=${s.addr?.hostAddress}:${Protocol.PORT} attempts=${s.helloAttempts}; no ACK received")
                         continue
                     }
@@ -3204,15 +3292,17 @@ object AudioEngine {
                         // re-resolve before every retry (v2.2 defect A): a
                         // fresher sighting for this deviceId wins over the
                         // address this session was born with.
+                        // Not while the PC answers right here with its question: elsewhere it would
+                        // start over, with other digits.
                         val id = s.deviceId
-                        val retargeted = if (id != null) {
+                        val retargeted = if (id != null && !s.asking) {
                             RecoveryPolicy.retargetIp(peerDirectory.freshIp(id, nowMs), s.ip)
                                 ?.let { retargetSession(s, it); true } ?: false
                         } else false
                         // exponential backoff, capped (SessionRecovery.kt)
-                        if (!retargeted && nowMs - s.lastHelloMs >= RecoveryPolicy.helloBackoffMs(s.helloAttempts)) {
-                            sendHello(s)
-                        }
+                        val pause = if (s.asking && s.pendingVerifyCode != null) RecoveryPolicy.COMPARE_RETRY_MS
+                            else RecoveryPolicy.helloBackoffMs(s.helloAttempts)
+                        if (!retargeted && nowMs - s.lastHelloMs >= pause) sendHello(s)
                     }
                 }
             }
@@ -3421,7 +3511,8 @@ object AudioEngine {
             val targets = sessions.values.filter { it.connected && effectiveMicSend(it) }
             if (targets.isEmpty()) { Thread.sleep(15); continue }
             if (recorder == null) {
-                if (!buildRecorder()) { Thread.sleep(300); continue }
+                if (!buildRecorder()) { captureSilenced = true; Thread.sleep(300); continue }
+                captureSilenced = false
                 recorderBuiltRate = currentRateCode
                 captureWatchdog.onRecorderStarted(System.currentTimeMillis())
                 // Starting the record stream is one of the events that

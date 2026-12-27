@@ -50,6 +50,8 @@ public static class Protocol
     public const string CapCamera = "camera-consent-jpeg1";
     /// <summary>PC only: it answers VIDEO_CTRL {action:"offer"}, so sharing can start on the phone.</summary>
     public const string CapCameraOffer = "camera-offer1";
+    /// <summary>PC only: it tells the phone which pictures have arrived (VIDEO_CTRL {action:"got"}).</summary>
+    public const string CapCameraGot = "camera-got1";
 
     public const int CodecPcm16 = 0;
     public const int Rate48k = 0;

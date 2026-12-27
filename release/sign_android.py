@@ -1,7 +1,7 @@
 """Signs the Android package that was built and reviewed, and checks the result. It never uploads
 anything and never makes a key.
 
-  python release/sign_android.py UNSIGNED.apk OUT/LisTalkCam-3.2.0-Android.apk SHA256_OF_UNSIGNED
+  python release/sign_android.py UNSIGNED.apk OUT/LisTalkCam-X.Y.Z-Android.apk SHA256_OF_UNSIGNED
   python release/sign_android.py --verify UNSIGNED.apk SIGNED.apk SHA256_OF_UNSIGNED
 
 Signing takes the key from LISTALK_ANDROID_KEYSTORE_PATH, LISTALK_ANDROID_KEYSTORE_PASSWORD and

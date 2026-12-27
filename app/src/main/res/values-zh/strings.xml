@@ -14,7 +14,7 @@
     <string name="label_pc_to_speaker">电脑 → 扬声器</string>
     <string name="stats_placeholder" formatted="false">丢包 --% · 抖动 -- ms · 缓冲 -- ms</string>
     <string name="section_pc_devices">电脑设备</string>
-    <string name="section_pc_devices_hint">新电脑点「配对」，再到那台电脑上确认一次</string>
+    <string name="section_pc_devices_hint">新电脑点「配对」，再核对两边显示的六位数</string>
     <string name="action_pair_new_pc">配对新电脑</string>
     <string name="label_other_ways">其他方式：</string>
     <string name="action_pair_by_scan">扫码配对</string>
@@ -25,7 +25,7 @@
     <string name="label_echo_suppression">回声抑制</string>
     <string name="speaker_card_desc">电脑的声音从手机播放</string>
     <string name="speaker_state_playing">● 正在播放</string>
-    <string name="loop_guard_note">⚠ 电脑把你的声音又传了回来，已经拦下。请在电脑的听说看里换一个「把电脑上哪里的声音送到手机」</string>
+    <string name="loop_guard_note">⚠ 电脑把你的声音又传了回来，已经拦下。请在电脑的听说看里，给「电脑 → 扬声器」换一个来源</string>
     <string name="label_playback_volume">播放音量</string>
     <string name="action_start_search">开始搜索</string>
     <string name="action_torch">🔦 手电</string>
@@ -37,13 +37,19 @@
     <string name="code_auto_hint">输满 6 位会自动开始查找</string>
     <string name="action_find_and_pair">查找并配对</string>
     <string name="code_to_scan_link">用扫码更快 → 扫码配对</string>
-    <string name="confirm_found_title">找到这台电脑</string>
+    <string name="confirm_title">电脑上也是这六位数吗？</string>
+    <string name="confirm_title_pc">请到电脑上点「一样」</string>
     <string name="confirm_verify_label">核对验证码</string>
-    <string name="confirm_verify_hint">与电脑屏幕上显示的 6 位数一致再点配对</string>
+    <string name="confirm_hint">一样就点「一样」，电脑上也要点一下。两边都点了，才开始传声音和画面。不一样就别点，那不是你面前的这台电脑。</string>
+    <string name="confirm_hint_pc">手机这边已经确认，电脑那边点了就能用。</string>
+    <string name="confirm_waiting">等电脑确认…</string>
+    <string name="pair_confirm_there_too">电脑上也要点一下「一样」，点完才有声音和画面</string>
+    <string name="pair_not_finished">和“%1$s”的配对没有完成，要两边都点「一样」。请重试</string>
     <string name="confirm_error_failed">配对失败，电脑那边没有确认，请重试</string>
     <string name="label_auto_connect">自动连接</string>
     <string name="confirm_auto_hint">这台电脑以后出现在同一网络时，自动连接并按上次的设置开始传输</string>
-    <string name="action_confirm_pair">确认配对</string>
+    <string name="action_same">一样</string>
+    <string name="action_different">不一样</string>
     <string name="action_cancel">取消</string>
     <string name="settings_title">← 设置</string>
     <string name="settings_language_title">语言</string>
@@ -267,6 +273,12 @@
     <string name="mic_state_call_paused">通话中，麦克风已暂停发送</string>
     <string name="mic_state_taken">麦克风正被其他应用占用，电脑暂时听不到</string>
     <string name="speaker_state_focus_paused">已暂停（其他应用正在播放）</string>
+    <string name="pc_mic_off">电脑上关着「麦克风 → 电脑」，打开后才听得到</string>
+    <string name="pc_speaker_off">电脑上关着「电脑 → 扬声器」，打开后才有声音</string>
+    <string name="pc_paused">电脑上暂停了传输</string>
+    <string name="pc_speaker_loop">电脑录到了手机自己的声音，已先停下。请在电脑上给「电脑 → 扬声器」换一个来源</string>
+    <string name="pc_mic_no_device">电脑上没有选好播放设备，声音送不过去</string>
+    <string name="pc_speaker_no_device">电脑上没有选好声音的来源</string>
     <string name="speaker_state_ducked">已降低音量（其他应用正在播放）</string>
     <string name="capture_fault_rebuilt">麦克风采集异常，已自动重建</string>
     <string name="notif_action_resume">继续</string>
@@ -301,7 +313,7 @@
     <string name="app_name">听说看</string>
     <string name="hero_searching_eyebrow">搜索中</string>
     <string name="conn_details">连接详情</string>
-    <string name="discover_found">点「配对」，再到那台电脑上确认一次</string>
+    <string name="discover_found">点「配对」，再核对手机和电脑上显示的六位数</string>
     <string name="connection_log_link">找不到电脑？查看连接日志</string>
     <string name="pair_waiting">请在这台电脑上点「配对」</string>
     <string name="pair_ask_title">和这台电脑配对？</string>

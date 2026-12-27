@@ -16,6 +16,7 @@ Lens and quality are switched on the phone. Held sideways, the phone fills the p
 
 - The app has to stay on the phone's screen. Sharing stops when you switch to another app, lock the phone or lose the connection.
 - The camera on the phone only ever opens after a tap on the phone.
+- On a slow network the picture gets coarser and less fluent by itself, so that the sound keeps going.
 - LisTalkCam is a DirectShow camera. The Camera app of Windows, and programs run as administrator, do not see it.
 - It needs no driver and no administrator rights. It is registered for your Windows user only; **Use as a camera in other apps** in Settings removes it.
 - While the phone's camera is off, LisTalkCam shows a notice instead of a picture.

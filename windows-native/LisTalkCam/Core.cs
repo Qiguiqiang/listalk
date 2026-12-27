@@ -37,6 +37,8 @@ public sealed class AppConfig
     /// installed app's pairing data, autostart entry, audio devices or LAN. Not a user option.</summary>
     private static readonly string? TestProfileDir = Environment.GetEnvironmentVariable("LISTALK_PROFILE_DIR");
     public static bool IsTestProfile => !string.IsNullOrWhiteSpace(TestProfileDir);
+    /// <summary>A check that is about the sound itself opens the audio devices all the same.</summary>
+    public static bool LeavesAudioAlone => IsTestProfile && Environment.GetEnvironmentVariable("LISTALK_PROFILE_AUDIO") != "1";
 
     private static string LocalFolder(string name) => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), name);

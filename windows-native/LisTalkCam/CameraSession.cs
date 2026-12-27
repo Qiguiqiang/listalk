@@ -11,8 +11,8 @@ public sealed partial class BridgeEngine
     private volatile IPEndPoint? _confirmedCameraPeer, _cameraEndpoint;
     private volatile string _cameraRequest="", _cameraPhoneId="", _confirmedCameraPhoneId="";
     private volatile string _cameraConfigIdentity="";
-    private readonly ConcurrentQueue<(string Request,byte[] Payload)> _cameraQueue=new();
-    private long _cameraAskedMs, _cameraRenewedMs, _cameraFpsMark;
+    private readonly ConcurrentQueue<(string Request,byte[] Payload,long AtMs)> _cameraQueue=new();
+    private long _cameraAskedMs, _cameraRenewedMs, _cameraFpsMark, _cameraOnMs;
     private volatile bool _cameraFromPhone;
     private volatile Func<string>? _cameraNote; // a recipe, not a text: it follows a language switch
 
@@ -25,6 +25,7 @@ public sealed partial class BridgeEngine
     public string CameraStatus =>
         !CameraRequested ? _cameraNote?.Invoke() ?? "" :
         CameraLive ? "" :
+        VideoStreaming && NowMs()-_cameraOnMs>6000 ? Loc.T("手机的摄像头已经打开，但画面传不过来。让手机离路由器近一点，或者换个 Wi-Fi 试试","The phone's camera is on, but its picture does not get through. Move the phone closer to the router, or try another Wi-Fi") :
         VideoStreaming || _cameraFromPhone ? Loc.T("手机正在打开摄像头…","The phone is opening its camera…") :
         Loc.T("请在手机上点「允许」。没看到提示的话，先在手机上打开听说看","Tap Allow on the phone. If nothing shows up there, open LisTalkCam on it first");
     /// <summary>The camera was switched on at the phone.</summary>
@@ -113,31 +114,39 @@ public sealed partial class BridgeEngine
         lock(_frameLock){
             if(id.Length==0 || id!=_cameraRequest || _cameraConfigIdentity==generation)return;
             CurrentVideoConfig=new VideoStreamConfig(w,h,fps,rot,o.TryGetValue("mirrored",out var m)&&m.ValueKind==JsonValueKind.True,Str(o,"lensFacing"),null);
-            _cameraConfigIdentity=generation; VideoStreaming=true;
+            _cameraConfigIdentity=generation;
+            if(!VideoStreaming) _cameraOnMs=NowMs();
+            VideoStreaming=true;
         }
         StateChanged?.Invoke();
     }
     private void AcceptCameraPacket(byte[] pkt){
         var id=_cameraRequest;
         if(id.Length!=32||!VideoStreaming||pkt.Length is <43 or >1450||!pkt.AsSpan(0,32).SequenceEqual(Encoding.ASCII.GetBytes(id)) || _cameraQueue.Count>=600)return;
-        _cameraQueue.Enqueue((id,pkt[32..])); Interlocked.Increment(ref _videoPacketsReceived);
+        _cameraQueue.Enqueue((id,pkt[32..],NowMs())); Interlocked.Increment(ref _videoPacketsReceived);
     }
     private void VideoLoop(CancellationToken ct){
-        var reasm=new VideoReassembler(maxAuBytes:250000);
-        string session=""; int dropped=0;
+        var reasm=new VideoReassembler(maxBytes:250000);
+        string session="", told=""; int dropped=0, done=-1, lost=0;
         while(!ct.IsCancellationRequested && Running){
             var id=_cameraRequest; var config=CurrentVideoConfig;
             var generation=id+_cameraConfigIdentity;
-            if(session!=generation){ reasm.Reset(); dropped=0; session=generation; }
+            if(session!=generation){ reasm.Reset(); dropped=0; done=-1; session=generation; }
+            if(told!=id){ told=id; lost=0; }
             bool work=false;
             if(_cameraQueue.TryDequeue(out var msg)){
                 work=true;
-                if(msg.Request==id && config!=null && VideoPackets.TryParseFrag(msg.Payload,out var f,out var d) && f.Codec==1){
-                    foreach(var au in reasm.Offer(f.FrameId,f.FragIndex,f.FragCount,true,d,NowMs())) PublishCameraFrame(id,config,au);
-                }
+                if(msg.Request==id && config!=null && VideoPackets.TryParseFrag(msg.Payload,out var f,out var d) && f.Codec==1
+                    && reasm.Offer(f.FrameId,f.FragIndex,f.FragCount,d,msg.AtMs) is { } jpeg) PublishCameraFrame(id,config,jpeg);
             }
-            if(config!=null)foreach(var au in reasm.Expire(NowMs())) PublishCameraFrame(id,config,au);
-            VideoFramesDropped+=reasm.DroppedFrames-dropped; dropped=reasm.DroppedFrames;
+            else reasm.Expire(NowMs());
+            VideoFramesDropped+=reasm.DroppedFrames-dropped; lost+=reasm.DroppedFrames-dropped; dropped=reasm.DroppedFrames;
+            // The phone sends no more than what gets through: tell it how far this end has come.
+            if(reasm.Done!=done){
+                done=reasm.Done;
+                if(id.Length!=0 && done>=0 && _cameraEndpoint is { } phone)
+                    Send(Protocol.TypeVideoCtrl,JsonBytes(new {action="got",request=id,picture=done,lost,tookMs=reasm.TookMs}),0,0,RateCode,phone);
+            }
             if(!work)ct.WaitHandle.WaitOne(5);
         }
     }

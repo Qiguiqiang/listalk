@@ -35,7 +35,7 @@ object Protocol {
     const val TYPE_VIDEO_CONFIG = 12
     /** Phone → PC, binary: request ID, 10-byte fragment header, part of a JPEG (see VideoPackets). */
     const val TYPE_VIDEO_DATA = 13
-    /** Both ways, JSON {action,request,…}: PC "request" / "stop", phone "offer" / "state". */
+    /** Both ways, JSON {action,request,…}: PC "request" / "stop" / "got", phone "offer" / "state". */
     const val TYPE_VIDEO_CTRL = 14
     /** Not used: it asked a video codec for a whole picture, and every JPEG is one. */
     const val TYPE_VIDEO_KEYFRAME_REQ = 15
@@ -44,6 +44,8 @@ object Protocol {
     const val CAP_CAMERA = "camera-consent-jpeg1"
     /** PC only: it answers VIDEO_CTRL {action:"offer"}, so sharing can start on the phone. */
     const val CAP_CAMERA_OFFER = "camera-offer1"
+    /** PC only: it tells the phone which pictures have arrived (VIDEO_CTRL {action:"got"}). */
+    const val CAP_CAMERA_GOT = "camera-got1"
 
     // The three packets that open an encrypted session, and the envelope of everything after them.
     const val TYPE_KX1 = 16

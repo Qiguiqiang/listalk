@@ -1,10 +1,13 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Reflection;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -300,7 +303,7 @@ try
     Invoke(window, "TogglePause");
     Dispatcher.UIThread.RunJobs();
     Assert(Text("devStatusWord") == Loc.Tr("已暂停"), "paused: status word 已暂停");
-    Assert(Text("heroEyebrow") == Loc.Tr("已暂停 · 已连接手机"), "paused: hero eyebrow not LIVE (B-06)");
+    Assert(Text("heroEyebrow").StartsWith(Loc.Tr("已暂停")), "paused: hero eyebrow not LIVE (B-06)");
     var btnPause = window.FindControl<Button>("btnPause")
         ?? throw new InvalidOperationException("btnPause not found");
     Assert((btnPause.Content as string) == Loc.Tr("恢复传输"), "paused: pause button offers resume (B-03)");
@@ -322,6 +325,54 @@ try
         && Text("statUp") == "--" && Text("statDown") == "--", "reconnecting: stats strip cleared (B-07)");
     Assert(window.FindControl<Border>("bannerVdev")?.IsVisible == false, "reconnecting: vdev hint hidden while not connected");
     SaveRender(window, Path.Combine(outDir, "state-reconnecting.png"), 96);
+
+    // -- a new phone, over a real key exchange: nobody is in before both ends have confirmed the code --
+    var phoneEnd = SecureChannel.Call();
+    var pcEnd = SecureChannel.Answer(phoneEnd.Sid, phoneEnd.First().AsSpan(Protocol.HeaderSize))!;
+    phoneEnd.OnSecond(pcEnd.Second().AsSpan(Protocol.HeaderSize));
+    pcEnd.OnThird(phoneEnd.Third([]).AsSpan(Protocol.HeaderSize), out _);
+    var link = Activator.CreateInstance(typeof(BridgeEngine).GetNestedType("Link", BindingFlags.NonPublic)!, pcEnd);
+    if (GetField(engine, "_udp") is null) SetField(engine, "_udp", new UdpClient(0)); // the usual port may be taken here
+    void Greet(bool confirmed)
+    {
+        typeof(BridgeEngine).GetMethod("HandleHello", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(engine,
+            [JsonSerializer.SerializeToUtf8Bytes(new { deviceId = "smoke-new", name = "New Phone", appVersion = Protocol.AppVersion, protoVersion = Protocol.ProtoVersion, compare = confirmed }),
+             new IPEndPoint(IPAddress.Loopback, 9), link]);
+        Invoke(window, "Poll");
+        Dispatcher.UIThread.RunJobs();
+    }
+    bool Shown(string name) => window.FindControl<Control>(name)!.IsVisible;
+    var settingsNow = (AppSettings)GetField(window, "_settings")!;
+    var configNow = (AppConfig)GetField(window, "_config")!;
+    Greet(false);
+    Assert(Shown("verifyBar") && Text("tvVerifyCode").Replace(" ", "") == phoneEnd.VerifyCode && Text("tvVerify").Contains("New Phone"),
+        "new phone: its code is on this screen");
+    Assert(Shown("btnVerifyOk") && Shown("btnVerifyNo") && !Shown("bannerAsk") && !engine.Connected, "new phone: one question, and it is not in yet");
+    SaveRender(window, Path.Combine(outDir, "state-codes.png"), 96);
+    window.FindControl<Button>("btnVerifyOk")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    Dispatcher.UIThread.RunJobs();
+    Assert(Shown("verifyBar") && !Shown("btnVerifyOk") && !engine.Connected, "confirmed here only: the phone's turn, still not in");
+    SaveRender(window, Path.Combine(outDir, "state-codes-phone.png"), 96);
+    Greet(true);
+    Assert(engine.Connected && configNow.PairedPhones.ContainsKey("smoke-new") && !Shown("verifyBar") && Text("devStatusWord") == Loc.Tr("传输中"),
+        "confirmed at both ends: in, paired and nothing left to answer");
+
+    // -- sound that nobody hears moves no meter, and the card says why --
+    engine.Stats.LevelIn = engine.Stats.LevelOut = 0.6;
+    Invoke(window, "PollMeters");
+    double Level(string name) => window.FindControl<SegmentMeter>(name)!.Level;
+    Assert(Level("meterMic") > 0.5 && Level("meterSpk") > 0.5, "both ends take part: the meters move");
+    string usual = Text("spkNote");
+    SetBacking(engine, "PhoneMic", "taken"); SetBacking(engine, "PhoneSpeaker", "off");
+    Invoke(window, "PollMeters"); Invoke(window, "Poll");
+    Dispatcher.UIThread.RunJobs();
+    Assert(Level("meterMic") == 0 && Level("meterSpk") == 0 && Text("spkNote") != usual, "silent at the phone: the meters rest and the card says why");
+    SaveRender(window, Path.Combine(outDir, "state-phone-silent.png"), 96);
+    settingsNow.PcToPhone = false; Invoke(window, "Poll");
+    Assert(Text("spkNote") == usual, "switched off here: no remark about the phone");
+    settingsNow.PcToPhone = true;
+    SetBacking(engine, "PhoneMic", ""); SetBacking(engine, "PhoneSpeaker", "");
+    engine.RemovePhone("smoke-new");
 
     RestoreSettings();
 

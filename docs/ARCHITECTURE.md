@@ -20,7 +20,7 @@ Kotlin on plain Android APIs, in `app/src/main/java/com/qi/phoneaudiobridge`.
 | `AudioEngine.kt` | Sessions, discovery, pairing, sending, receiving and mixing |
 | `SecureChannel.kt` | Key exchange and encryption |
 | `EchoProcessor.kt`, `EchoCanceller.kt` | Takes the phone's own loudspeaker out of the microphone |
-| `ConsentCamera.kt` | Takes pictures and compresses them, after a tap |
+| `ConsentCamera.kt`, `VideoPace.kt` | Takes pictures and compresses them, after a tap; no more than the network carries |
 | `SubnetSweep.kt`, `MdnsDiscovery.kt`, `BleDiscovery.kt` | Ways to find a PC |
 | `MainActivity.kt`, `Skin.kt`, `AppLocale.kt` | The screen, its colours and its language |
 | `BridgeService.kt` | Keeps everything running in the background |

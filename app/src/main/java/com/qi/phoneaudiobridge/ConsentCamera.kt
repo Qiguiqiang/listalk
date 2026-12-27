@@ -42,6 +42,8 @@ class ConsentCamera(
     interface Listener {
         /** The body of VIDEO_CONFIG. Always comes before the first picture it describes. */
         fun onConfig(config: JSONObject)
+        /** Whether another picture can leave now; if not, this one is not even compressed. */
+        fun ready(): Boolean
         /** One JPEG and when it was taken, on the clock of [Protocol.nowUs]. */
         fun onFrame(jpeg: ByteArray, captureUs: Long)
         fun onError(reason: String)
@@ -59,13 +61,16 @@ class ConsentCamera(
      * struggling, because audio goes first. */
     @Volatile var frameBudget = FRAME_BUDGET
 
-    private var size = Size(0, 0) // of the picture sent
-    private var step = 1          // the camera delivers it this many times larger
+    private var full = Size(0, 0) // the largest picture sent
+    private var fullStep = 1      // the camera delivers that one this many times larger
+    private var size = Size(0, 0) // of the picture sent now
+    private var step = 0          // and its step
     private var sensorTurn = 0
     private var lensIsFront = false
     @Volatile private var phoneTurn = 0
     private var sentTurn = -1
-    private var quality = 80
+    private var quality = GOOD_QUALITY
+    private var half = false // half the width and height
     private var nv21 = ByteArray(0)
     private var rowY = ByteArray(0)
     private var rowU = ByteArray(0)
@@ -97,11 +102,10 @@ class ConsentCamera(
         val offered = info.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
             ?.getOutputSizes(ImageFormat.YUV_420_888) ?: emptyArray()
         val capture = pickSize(offered, hd) ?: return fail(ERROR, "no usable size in ${offered.joinToString()}")
-        step = stepFor(capture)
-        size = sentSize(capture)
+        fullStep = stepFor(capture)
+        full = sentSize(capture)
         lensIsFront = info.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT
         sensorTurn = info.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
-        nv21 = ByteArray(size.width * size.height * 3 / 2)
         followTilt()
         val r = ImageReader.newInstance(capture.width, capture.height, ImageFormat.YUV_420_888, 3)
         reader = r
@@ -155,19 +159,41 @@ class ConsentCamera(
     private fun onFrame(source: ImageReader) {
         val image = try { source.acquireLatestImage() } catch (_: Exception) { null } ?: return
         image.use {
-            if (stopped.get()) return
+            if (stopped.get() || !listener.ready()) return
+            fit()
             announce()
             pack(it)
             jpeg.reset()
             YuvImage(nv21, ImageFormat.NV21, size.width, size.height, null)
                 .compressToJpeg(Rect(0, 0, size.width, size.height), quality, jpeg)
             val bytes = jpeg.size()
-            if (bytes > frameBudget) quality = maxOf(MIN_QUALITY, quality - 6)
-            else if (bytes < frameBudget * 3 / 4) quality = minOf(MAX_QUALITY, quality + 2)
+            adapt(bytes)
             // The PC refuses anything larger; the next frame is already smaller.
             if (bytes > MAX_FRAME) return
             listener.onFrame(jpeg.toByteArray(), Protocol.nowUs())
         }
+    }
+
+    /** Keeps the pictures within [frameBudget] by their quality. Where that would leave only blocks, a
+     * smaller picture shows more. Only the large one is ever halved: 360 lines are little enough. */
+    private fun adapt(bytes: Int) {
+        if (bytes > frameBudget) {
+            if (half || quality > POOR_QUALITY || full.height < 480) quality = maxOf(MIN_QUALITY, quality - 6)
+            else { half = true; quality = GOOD_QUALITY }
+        } else if (bytes < frameBudget * 3 / 4) {
+            if (quality < MAX_QUALITY) quality = minOf(MAX_QUALITY, quality + 2)
+            else if (half && bytes * 3 < frameBudget) { half = false; quality = GOOD_QUALITY } // it fits again, with room to spare
+        }
+    }
+
+    /** Takes up a change of [half]. */
+    private fun fit() {
+        val by = if (half) 2 else 1
+        if (step == fullStep * by) return
+        step = fullStep * by
+        size = Size(full.width / by / 2 * 2, full.height / by / 2 * 2)
+        nv21 = ByteArray(size.width * size.height * 3 / 2)
+        sentTurn = -1 // the PC has to hear about it like about a turn
     }
 
     private fun announce() {
@@ -243,6 +269,8 @@ class ConsentCamera(
         const val FRAME_BUDGET = 90_000
         private const val MAX_FRAME = 250_000
         private const val MIN_QUALITY = 35
+        private const val POOR_QUALITY = 45
+        private const val GOOD_QUALITY = 70
         private const val MAX_QUALITY = 85
 
         // What the PC accepts.

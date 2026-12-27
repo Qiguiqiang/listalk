@@ -9,6 +9,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using QRCoder;
+using System.Runtime.InteropServices;
 
 namespace LisTalkCam;
 
@@ -71,6 +72,7 @@ public partial class MainWindow : Window
 
     private VideoPreviewWindow? _cameraWindow;
     private DateTime _pairHintUntilUtc, _verifySeenUtc;
+    private string _codeShown = ""; // in the bar on top, waiting for an answer
     private string _peerId = "";
 
     public MainWindow()
@@ -309,7 +311,8 @@ public partial class MainWindow : Window
         bannerInfo.PointerPressed += (_, _) => { bannerInfo.IsVisible = false; OpenUpdateEntry(); };
         btnAskYes.Click += (_, _) => { _engine.AcceptKnock(); Poll(); };
         btnAskNo.Click += (_, _) => { _engine.DeclineKnock(); Poll(); };
-        btnVerifyOk.Click += (_, _) => { _engine.ConfirmVerify(); _verifySeenUtc = _engine.LastPairUtc; _pairHintUntilUtc = default; Poll(); };
+        btnVerifyOk.Click += (_, _) => AnswerCodes(same: true);
+        btnVerifyNo.Click += (_, _) => AnswerCodes(same: false);
         btnReconnect.Click += (_, _) =>
         {
             if (btnReconnect.Tag is not NearbyDevice d) return;
@@ -332,7 +335,6 @@ public partial class MainWindow : Window
         btnToggleService.Click += (_, _) => SetServiceRunning(!_engine.Running);
         btnPause.Click += (_, _) => TogglePause();
         SyncPauseLabels(); // B-03: labels mirror the persisted Paused from the start
-        btnVerifyNo.Click += (_, _) => { _engine.RejectVerify(); Poll(); };
         btnFirewallLater.Click += (_, _) => { _firewallLater = true; Poll(); };
         btnFirewallFix.Click += async (_, _) =>
         {
@@ -681,7 +683,7 @@ public partial class MainWindow : Window
 
     private void StartAudioFromSelection()
     {
-        if (AppConfig.IsTestProfile || !AudioRoutePolicy.CanOpen(_engine.Running, _selInput, _selOutput))
+        if (AppConfig.LeavesAudioAlone || !AudioRoutePolicy.CanOpen(_engine.Running, _selInput, _selOutput))
         {
             _audio.Stop();
             return;
@@ -979,6 +981,19 @@ public partial class MainWindow : Window
         Activate();
     }
 
+    [DllImport("user32.dll")] private static extern bool ShowWindow(nint window, int how);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(nint window, nint after, int x, int y, int w, int h, uint flags);
+    /// <summary>Someone at the phone waits for an answer here: out of the tray, up from the taskbar and in
+    /// front of other windows, but without taking the keyboard away from whatever it is used for.</summary>
+    private void ComeIntoView()
+    {
+        if (!IsVisible) { ShowActivated = false; Show(); }
+        if (TryGetPlatformHandle() is not { HandleDescriptor: "HWND", Handle: var h }) return;
+        if (WindowState == WindowState.Minimized) ShowWindow(h, 4 /* as it was, not activated */);
+        // Above everything for a moment, then an ordinary window again: that leaves it in front.
+        foreach (nint place in (nint[])[-1, -2]) SetWindowPos(h, place, 0, 0, 0, 0, 0x13 /* no move, no size, not activated */);
+    }
+
     public void RequestExit()
     {
         _reallyExit = true;
@@ -1077,7 +1092,7 @@ public partial class MainWindow : Window
     /// <summary>A phone wants to connect or to pair, and waits for the answer here.</summary>
     private void UpdateAsk()
     {
-        bool ask = _engine.KnockingPhoneId.Length != 0;
+        bool ask = _engine.KnockingPhoneId.Length != 0 && !_engine.KnockCompares;
         if (ask)
         {
             bool pair = _engine.KnockIsPairing;
@@ -1087,26 +1102,87 @@ public partial class MainWindow : Window
                 + (_engine.Connected ? Loc.F("，连上后会断开 {0}", ". That disconnects {0}", _engine.PeerName) : "");
             btnAskYes.Content = pair ? Loc.Tr("配对") : Loc.Tr("连接");
             btnAskNo.Content = pair ? Loc.T("不配对", "Don't pair") : Loc.T("这次不连", "Not now");
-            if (!bannerAsk.IsVisible && !IsVisible && _settings.ReturnAskNotify) { ShowActivated = false; Show(); } // never takes the keyboard
+            if (!bannerAsk.IsVisible && _settings.ReturnAskNotify) ComeIntoView();
         }
         bannerAsk.IsVisible = ask;
     }
 
+    /// <summary>A new phone shows the same six digits as this bar. Nothing goes either way until someone
+    /// has confirmed them at both ends, so the bar must not be missed.</summary>
+    private void UpdateCodes(DateTime now)
+    {
+        var asked = _engine.Comparing;
+        // A 3.2.0 phone that scanned the QR code puts the question to its own user; here is what to compare with.
+        bool there = asked is null && _engine.LastVerifyCode.Length != 0 && _engine.LastPairUtc != _verifySeenUtc && now - _engine.LastPairUtc < TimeSpan.FromMinutes(2);
+        string code = asked?.Code ?? (there ? _engine.LastVerifyCode : "");
+        bool agreed = asked is { Agreed: true };
+        if (code.Length != 0) _pairHintUntilUtc = default;
+        verifyBar.IsVisible = code.Length != 0 || now < _pairHintUntilUtc;
+        tvVerifyCode.IsVisible = code.Length != 0;
+        tvVerifyCode.Text = code.Length == 6 ? $"{code[..3]} {code[3..]}" : code;
+        tvVerify.Text =
+            agreed ? Loc.F("电脑这边已经确认。再到 {0} 上点「一样」，就开始传声音和画面", "Confirmed here. Tap Same on {0} as well, and sound and picture start", asked!.Phone)
+            : asked is not null ? Loc.F("{0} 上显示的也是这六位数吗？两边都点了「一样」，才会有声音和画面", "Does {0} show the same six digits? Sound and picture start once Same is pressed at both ends", asked.Phone)
+            : there ? Loc.F("{0} 上显示的也是这个码的话，在手机上点确认。不一样就点取消", "If {0} shows the same code, confirm on the phone. If not, cancel there", _engine.LastPairPhone)
+            : Loc.T("现在到手机上的听说看里点「配对」，再核对两边显示的六位数", "Now tap Pair in LisTalkCam on the phone, then compare the six digits on both screens");
+        btnVerifyOk.Content = asked is null ? Loc.Tr("知道了") : Loc.T("一样", "Same");
+        btnVerifyOk.IsVisible = !agreed;
+        btnVerifyNo.Content = agreed ? Loc.Tr("取消") : Loc.T("不一样", "Different");
+        btnVerifyNo.IsVisible = asked is not null;
+        if (asked is not null && code != _codeShown && _settings.ReturnAskNotify) ComeIntoView();
+        _codeShown = asked is null ? "" : code;
+    }
+
+    private void AnswerCodes(bool same)
+    {
+        if (_codeShown.Length != 0) _engine.AnswerCodes(_codeShown, same);
+        _verifySeenUtc = _engine.LastPairUtc; _pairHintUntilUtc = default;
+        Poll();
+    }
+
+    /// <summary>What each sound channel does, or why it is silent although it is switched on here.</summary>
+    private void UpdateSoundNotes()
+    {
+        string mic = "", speaker = "";
+        if (_engine.AwaitingVerify) mic = speaker = Loc.T("核对验证码以后才有声音", "Sound starts once the codes have been compared");
+        else if (_engine.Connected)
+        {
+            mic = _engine.PhoneMic switch
+            {
+                "" => "",
+                "call" => Loc.T("手机正在通话，麦克风先停下了", "The phone is in a call, so its microphone is on hold"),
+                "taken" => Loc.T("手机的麦克风正被其他应用占用", "Another app is using the phone's microphone"),
+                _ => Loc.T("手机上关着「麦克风 → 电脑」", "“Microphone → PC” is switched off on the phone"),
+            };
+            speaker = _engine.PhoneSpeaker switch
+            {
+                "" => "",
+                "muted" => Loc.T("手机上把这台电脑静音了", "This PC is muted on the phone"),
+                "paused" => Loc.T("手机上有其他应用在播放，先停下了", "Another app is playing on the phone, so this is on hold"),
+                _ => Loc.T("手机上关着「电脑 → 扬声器」", "“PC → Speaker” is switched off on the phone"),
+            };
+        }
+        void Say(TextBlock line, string problem, string usual)
+        {
+            line.Text = problem.Length != 0 ? problem : usual;
+            line.Foreground = problem.Length != 0 ? Warn : Text2;
+        }
+        Say(micNote, _settings.MicToPc ? mic : "", Loc.Tr("手机的声音送到电脑，当麦克风用"));
+        Say(spkNote, _settings.PcToPhone ? speaker : "", Loc.Tr("电脑的声音送到手机播放"));
+    }
+
     // ---------------- periodic UI ----------------
+    /// <summary>Only sound that gets through moves a meter. Without a connection both rest at zero.</summary>
     private void PollMeters()
     {
-        if (!_engine.Connected)
+        bool live = _engine.Connected && !_engine.AwaitingVerify;
+        void Show(SegmentMeter meter, TextBlock db, bool flows, double level, int floor)
         {
-            // spec §4: while disconnected / reconnecting the meters freeze at zero
-            meterMic.Level = 0; meterSpk.Level = 0;
-            dbMic.Text = "— dB"; dbSpk.Text = "— dB";
-            return;
+            meter.Level = flows ? Math.Clamp(level, 0, 1) : 0;
+            db.Text = meter.Level > 0.02 ? $"{floor + meter.Level * 22:F0} dB" : "— dB";
         }
-        var s = _engine.Stats;
-        meterMic.Level = _settings.MicToPc ? Math.Clamp(s.LevelOut, 0, 1) : 0;
-        meterSpk.Level = _settings.PcToPhone ? Math.Clamp(s.LevelIn, 0, 1) : 0;
-        dbMic.Text = _settings.MicToPc && meterMic.Level > 0.02 ? $"{-26 + meterMic.Level * 22:F0} dB" : "— dB";
-        dbSpk.Text = _settings.PcToPhone && meterSpk.Level > 0.02 ? $"{-30 + meterSpk.Level * 22:F0} dB" : "— dB";
+        Show(meterMic, dbMic, live && _settings.MicToPc && _engine.PhoneMic.Length == 0, _engine.Stats.LevelOut, -26);
+        Show(meterSpk, dbSpk, live && _settings.PcToPhone && _engine.PhoneSpeaker.Length == 0, _engine.Stats.LevelIn, -30);
     }
 
     private void Poll()
@@ -1131,23 +1207,10 @@ public partial class MainWindow : Window
         }
         var s = _engine.Stats;
         var now = DateTime.UtcNow;
-        bool must = _engine.AwaitingVerify;
-        bool verify = must || _engine.LastVerifyCode.Length != 0 && _engine.LastPairUtc != _verifySeenUtc && now - _engine.LastPairUtc < TimeSpan.FromMinutes(2);
-        verifyBar.IsVisible = verify || now < _pairHintUntilUtc;
-        tvVerifyCode.IsVisible = verify;
-        if (verify)
-        {
-            _pairHintUntilUtc = default;
-            tvVerifyCode.Text = _engine.LastVerifyCode;
-            tvVerify.Text = must
-                ? Loc.F("{0} 上显示的也是这个码吗？两边都确认后才会开始传声音", "Does {0} show the same code? Sound starts once both sides have confirmed", _engine.LastPairPhone)
-                : Loc.F("{0} 上显示的也是这个码的话，在手机上点确认。不一样就点取消", "If {0} shows the same code, confirm on the phone. If not, cancel there", _engine.LastPairPhone);
-            btnVerifyNo.Content = Loc.T("不一样", "Different");
-            if (must && !IsVisible) { ShowActivated = false; Show(); }
-        }
-        btnVerifyNo.IsVisible = must;
-        btnVerifyOk.Content = must ? Loc.T("一样", "Same") : Loc.Tr("知道了");
-        if (!verify) tvVerify.Text = Loc.T("现在到手机上的听说看里点「配对」，再核对两边显示的验证码", "Now tap Pair in LisTalkCam on the phone, then compare the codes on both screens");
+        UpdateCodes(now);
+        // What the connection does right now. A 3.2.0 phone is in before the codes are compared, but nothing flows yet.
+        bool flows = !_engine.AwaitingVerify && !_settings.Paused;
+        string state = flows ? Loc.Tr("传输中") : _engine.AwaitingVerify ? Loc.T("等待核对", "Compare codes") : Loc.Tr("已暂停");
 
         double dt = Math.Max(0.1, (now - _lastPollUtc).TotalSeconds);
         _lastPollUtc = now;
@@ -1181,7 +1244,7 @@ public partial class MainWindow : Window
                 _volSynced = true;
             }
 
-            devStatusWord.Text = _settings.Paused ? Loc.Tr("已暂停") : Loc.Tr("传输中");
+            devStatusWord.Text = state;
             devStatusWord.Foreground = Text1B;
             devPulse.IsActive = true;
             sidePulse.IsActive = true;
@@ -1192,8 +1255,8 @@ public partial class MainWindow : Window
             hero.IsVisible = true;
             heroEmpty.IsVisible = false;
             // B-06: the eyebrow follows the real state, also through pause (and reconnect below).
-            heroEyebrow.Text = _settings.Paused ? Loc.Tr("已暂停 · 已连接手机") : Loc.Tr("● 已连接手机");
-            heroEyebrow.Foreground = _settings.Paused ? Warn : Accent;
+            heroEyebrow.Text = flows ? Loc.Tr("● 已连接手机") : Loc.F("{0} · 已连接手机", "{0} · Phone connected", state);
+            heroEyebrow.Foreground = flows ? Accent : Warn;
             heroName.Text = _engine.PeerName;
             heroSub.Text = $"{_engine.Peer?.Address} · {Protocol.RateHz(_engine.RateCode) / 1000} kHz" +
                 (_engine.PhoneAppVersion.Length > 0 ? Loc.F(" · 手机端 {0}", " · phone app {0}", _engine.PhoneAppVersion) : "");
@@ -1222,10 +1285,7 @@ public partial class MainWindow : Window
             int frameBytes = Protocol.FrameSamples(_engine.RateCode) * 2;
             statUp.Text = $"{(s.Rx - _lastRx) * frameBytes * 8.0 / dt / 1000:F0}";
             statDown.Text = $"{(s.Tx - _lastTx) * frameBytes * 8.0 / dt / 1000:F0}";
-            // B-03: while paused the sidebar must not claim 传输中 either.
-            sideConnTitle.Text = _settings.Paused
-                ? Loc.F("已暂停 · {0}", "Paused · {0}", _engine.PeerName)
-                : Loc.F("传输中 · {0}", "Streaming · {0}", _engine.PeerName);
+            sideConnTitle.Text = $"{state} · {_engine.PeerName}"; // B-03: must not claim 传输中 while paused
             sideConnSub.Text = s.RttMs >= 0
                 ? $"UDP · {s.RttMs:F0} ms · {Protocol.RateHz(_engine.RateCode) / 1000} kHz"
                 : $"UDP · {Protocol.RateHz(_engine.RateCode) / 1000} kHz";
@@ -1348,12 +1408,8 @@ public partial class MainWindow : Window
             pillVersionsText.Foreground = Accent;
         }
         if (_trayStatus is not null)
-            // B-03: the tray status item follows the same paused truth as
-            // the sidebar — 传输中 only while actually streaming.
             _trayStatus.Header = _engine.Connected
-                ? _settings.Paused
-                    ? Loc.F("听说看 · 已暂停 · {0}", "LisTalkCam · Paused · {0}", _engine.PeerName)
-                    : Loc.F("听说看 · 传输中 · {0} · {1} ms", "LisTalkCam · Streaming · {0} · {1} ms", _engine.PeerName, s.RttMs.ToString("F0"))
+                ? $"{Loc.Tr("听说看")} · {state} · {_engine.PeerName}" + (flows && s.RttMs >= 0 ? $" · {s.RttMs:F0} ms" : "")
                 : Loc.Tr("听说看 · 未连接");
         if (_trayDisc is not null)
         {
@@ -1374,6 +1430,7 @@ public partial class MainWindow : Window
 
         tvTrayHint.IsVisible = _settings.CloseToTray;
         UpdateCamera();
+        UpdateSoundNotes();
         UpdateAsk();
         UpdateFirewall();
         RebuildDeviceLists();

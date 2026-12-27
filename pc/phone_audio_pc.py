@@ -423,8 +423,9 @@ def pick_device(sd, kind, explicit_index=None):
 class VideoReassembler:
     """In-order H.264 access-unit reassembler for VIDEO_DATA (plan §B.2).
 
-    Mirror of the Kotlin VideoReassembler (VideoPackets.kt): fragments
-    are collected per frameId, AUs are emitted strictly in frameId
+    Phones send JPEG now, and VideoPackets.kt gives out each picture as
+    soon as it is complete. H.264 needs the order: fragments are
+    collected per frameId, AUs are emitted strictly in frameId
     order, a frame incomplete after 200 ms (or missing entirely while
     later frames complete) is dropped whole and raises keyframe_needed.
     The clock is injected (seconds, monotonic) so tests can drive time.

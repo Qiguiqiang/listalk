@@ -20,7 +20,7 @@ Kotlin，只用安卓自带的接口，在 `app/src/main/java/com/qi/phoneaudiob
 | `AudioEngine.kt` | 会话、发现、配对、收发和混音 |
 | `SecureChannel.kt` | 密钥交换和加密 |
 | `EchoProcessor.kt`、`EchoCanceller.kt` | 从麦克风里去掉手机自己喇叭的声音 |
-| `ConsentCamera.kt` | 点过允许之后拍摄并压缩画面 |
+| `ConsentCamera.kt`、`VideoPace.kt` | 点过允许之后拍摄并压缩画面，按网络能承受的量发送 |
 | `SubnetSweep.kt`、`MdnsDiscovery.kt`、`BleDiscovery.kt` | 几种找电脑的方式 |
 | `MainActivity.kt`、`Skin.kt`、`AppLocale.kt` | 界面、颜色和语言 |
 | `BridgeService.kt` | 让一切在后台继续运行 |

@@ -64,12 +64,20 @@ string ReceiveRequest(){
             if(m.RootElement.GetProperty("action").GetString()=="request")return m.RootElement.GetProperty("request").GetString()!;
         }}
 }
-string Goodbye(UdpClient p){ // the reason given in the next goodbye
+string Goodbye(UdpClient p){ // the reason given in the next goodbye, and whether the codes are to be compared
     p.Client.ReceiveTimeout=2500;
     while(true){var packet=Receive(p);
         if(Protocol.TryUnpack(packet,out var h,out var bytes)&&h.Type==Protocol.TypeBye){
-            using var m=JsonDocument.Parse(bytes.ToArray());return m.RootElement.GetProperty("reason").GetString()!;
+            using var m=JsonDocument.Parse(bytes.ToArray());return m.RootElement.GetProperty("reason").GetString()!+(m.RootElement.TryGetProperty("compare",out _)?"+compare":"");
         }}
+}
+(string request,int lost) Got(int pictures){ // the report about the last of this many pictures
+    peer.Client.ReceiveTimeout=2500;
+    while(true){var packet=Receive(peer);
+        if(!Protocol.TryUnpack(packet,out var h,out var bytes)||h.Type!=Protocol.TypeVideoCtrl)continue;
+        using var m=JsonDocument.Parse(bytes.ToArray());var o=m.RootElement;
+        if(o.GetProperty("action").GetString()=="got"&&o.GetProperty("picture").GetInt32()==pictures-1&&o.GetProperty("tookMs").GetInt64()>=0)
+            return (o.GetProperty("request").GetString()!,o.GetProperty("lost").GetInt32());}
 }
 void Hello()=>Greet(peer,c=>new {deviceId="phone-test",proof=c.Prove(keyOne,"phone"),caps=new[]{Protocol.CapCamera},name="SyntheticPhone"});
 var streamId=Guid.NewGuid().ToString();
@@ -99,7 +107,9 @@ try{
     Frags(req,frames[0].Take(1));Config(req);Config(req);Frags(req,frames[0].Skip(1).Reverse());
     Wait(()=>engine.VideoFramesDecoded==1,"Kotlin JPEG with reordered fragments and duplicate CONFIG decoded");
     Want(engine.TryGetLatestVideoFrame(-1,out var pixels,out int w,out int h,out var idx)&&w==320&&h==240&&pixels!.Length==w*h*4&&pixels.Distinct().Count()>60,"decoded full-size nonblank synthetic BGRA");
+    var got=Got(1);Want(got.lost==0&&got.request==req,"the phone hears that it has arrived");
     Frags(req,frames[1].Skip(1));Frags(req,frames[2]);Wait(()=>engine.VideoFramesDecoded==2,"missing frame skipped; next JPEG recovers");
+    Want(Got(3).lost==1,"and how many did not");
     engine.StopVideo();Config(req);Frags(req,frames[2]);Thread.Sleep(100);
     Want(!engine.CameraRequested&&!engine.TryGetLatestVideoFrame(-1,out _,out _,out _,out _),"stop clears image and ignores late packets");
 
@@ -138,7 +148,27 @@ try{
     Wait(()=>engine.Connected,"but with a fresh scan");
     Want(!engine.AwaitingVerify&&cfg.PairedPhones["phone-two"].Key==lines[other].PairKey,"a scan needs no second look, and leaves this phone its own key");
     Json(Protocol.TypeBye,new {reason="cancelled"},other);Wait(()=>!cfg.PairedPhones.ContainsKey("phone-two"),"a cancelled pairing leaves nothing behind");
-    // by code: nothing counts until someone here has compared the digits
+    // a phone that shows its code before it is in: both ends have to confirm, in either order
+    object New(SecureChannel c,bool same)=>new{deviceId="phone-new",name="New",compare=same,caps=new[]{Protocol.CapCamera}};
+    void Again(UdpClient p,bool same)=>Json(Protocol.TypeHello,New(lines[p],same),p);
+    bool In()=>engine.Connected||cfg.PairedPhones.ContainsKey("phone-new");
+    Greet(peer,c=>New(c,false));Want(Goodbye(peer)=="asking+compare"&&engine.Comparing is {Agreed:false} q&&q.Code==lines[peer].VerifyCode&&!In(),"a new phone stays outside while the codes are compared");
+    Again(peer,true);Goodbye(peer);engine.AcceptKnock();engine.AnswerCodes("000000",true);Thread.Sleep(100);Want(!In(),"its own word is not enough, nor is a code that is not on the screen");
+    Greet(other,c=>new{deviceId="phone-other",compare=true});Goodbye(other);Want(engine.Comparing!.Code==lines[peer].VerifyCode,"another phone does not swap the code being compared");
+    engine.AnswerCodes(lines[peer].VerifyCode,true);Wait(()=>engine.Connected&&cfg.PairedPhones.TryGetValue("phone-new",out var n)&&n.Key==lines[peer].PairKey,"confirmed there, then here: in and paired");
+    Want(!engine.AwaitingVerify&&engine.Comparing is null&&engine.LastVerifyCode=="","and nothing is asked a second time");
+    Send(Protocol.TypePing,JsonSerializer.SerializeToUtf8Bytes(new{speaker="muted"}));Wait(()=>engine.PhoneSpeaker=="muted"&&engine.PhoneMic=="","the phone says why it plays nothing");
+    Send(Protocol.TypePing,[]);Wait(()=>engine.PhoneSpeaker=="","and when it plays again");
+    engine.RemovePhone("phone-new");
+    Greet(peer,c=>New(c,false));Goodbye(peer);engine.AnswerCodes(lines[peer].VerifyCode,true);Thread.Sleep(100);
+    Want(!In()&&engine.Comparing is {Agreed:true},"confirmed here only: still outside");
+    Again(peer,true);Wait(()=>In(),"then there: in");engine.RemovePhone("phone-new");
+    Greet(peer,c=>New(c,true));Goodbye(peer);engine.AnswerCodes(lines[peer].VerifyCode,false);
+    Want(Goodbye(peer)=="declined"&&!In()&&engine.Comparing is null,"different codes: turned away");
+    Greet(peer,c=>New(c,false));Goodbye(peer);Json(Protocol.TypeBye,new{reason="cancelled"});Wait(()=>engine.Comparing is null,"given up at the phone: the question goes away here");
+    Greet(peer,c=>new{deviceId="phone-new",compare=false,qrProof=c.Prove(cfg.Token,"phone")});
+    Wait(()=>In()&&engine.LastVerifyCode=="","a scan leaves nothing to compare");engine.RemovePhone("phone-new");
+    // a 3.2.0 phone, by code: it is let in, but nothing counts until someone here has compared the digits
     cfg.EnsurePairCode();
     void ByCode(string code)=>Greet(other,c=>new{deviceId="phone-two",pairCode=code,caps=new[]{Protocol.CapCamera}});
     ByCode(cfg.PairCode);Wait(()=>engine.AwaitingVerify,"right code: waits for the comparison");

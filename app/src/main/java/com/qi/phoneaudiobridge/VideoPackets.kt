@@ -133,183 +133,72 @@ object VideoPackets {
 }
 
 /**
- * In-order reassembler for one video stream (plan §B.2): fragments are
- * collected per frameId; a frame is emitted only when complete AND all
- * earlier frames have been emitted or dropped. A frame that stays
- * incomplete for [deadlineMs] — or never arrives at all while later
- * frames complete — is dropped whole (real-time wins over completeness)
- * and raises [keyframeNeeded] so the caller can ask the phone for an
- * IDR. The emission base is the first frameId seen after construction /
- * [reset]: production resets on every VIDEO_CONFIG and the phone starts
- * each stream at frameId 0 with a keyframe, so pre-base frames cannot
- * occur on the wire.
+ * Puts pictures together again. Each one stands on its own (JPEG), so a complete picture is given out
+ * at once, and older ones that still miss a part are given up: a lost packet costs one picture and
+ * holds up none. The app itself only sends; this is the PC's half (VideoPackets.cs), kept here so
+ * that the tests can run both.
  *
- * Not thread-safe: the owner (one video thread per stream) serializes.
- * The clock is injected ([nowMs] parameters) so tests drive time.
+ * Not thread-safe. The clock is injected ([nowMs]) so tests drive time.
  */
 class VideoReassembler(
     private val deadlineMs: Long = 200,
     private val maxInFlight: Int = 4,
-    private val maxAuBytes: Int = 2_000_000
+    private val maxBytes: Int = 2_000_000
 ) {
-    var droppedFrames = 0
-        private set
-    var completedFrames = 0
-        private set
-    var keyframeNeeded = false
-        private set
-
-    val inFlightFrames: Int get() = partials.size
-
-    private class Partial(val fragCount: Int, val firstSeenMs: Long) {
+    private class Partial(fragCount: Int, val firstSeenMs: Long) {
         val frags = arrayOfNulls<ByteArray>(fragCount)
         var received = 0
         var bytes = 0
     }
 
-    private val partials = HashMap<Int, Partial>()
-    private val completed = HashMap<Int, ByteArray>()
-    private var nextExpected: Int? = null
-    private var gapSinceMs = -1L
+    private val partials = java.util.TreeMap<Int, Partial>()
+    private var next: Int? = null // the oldest picture that may still come
 
-    fun clearKeyframeNeeded() {
-        keyframeNeeded = false
-    }
+    /** Pictures that never became complete. */
+    var droppedFrames = 0
+        private set
+    /** The last picture given out or given up; -1 before the first. */
+    val done: Int get() = (next ?: 0) - 1
+    /** From the first to the last part of the newest complete picture: how fast the way here is. */
+    var tookMs = 0L
+        private set
+    val inFlightFrames: Int get() = partials.size
 
-    fun reset() {
-        partials.clear()
-        completed.clear()
-        nextExpected = null
-        gapSinceMs = -1L
-        droppedFrames = 0
-        completedFrames = 0
-        keyframeNeeded = false
-    }
+    fun reset() { partials.clear(); next = null; droppedFrames = 0; tookMs = 0 }
 
-    /**
-     * Offer one fragment. Returns any access units that became emittable
-     * (in frameId order) as a result — usually empty or one AU.
-     */
-    fun offer(
-        frameId: Int, fragIndex: Int, fragCount: Int, keyframe: Boolean,
-        data: ByteArray, nowMs: Long
-    ): List<ByteArray> {
-        val out = advance(nowMs)
-        if (fragCount <= 0 || fragCount > VideoPackets.MAX_FRAGS) return out
-        if (fragIndex < 0 || fragIndex >= fragCount) return out
-        val ne = nextExpected
-        if (ne == null) {
-            nextExpected = frameId
-        } else if (frameId < ne) {
-            return out // late / duplicate of an emitted or dropped frame
+    /** The picture this part completes, or null. */
+    fun offer(frameId: Int, fragIndex: Int, fragCount: Int, data: ByteArray, nowMs: Long): ByteArray? {
+        expire(nowMs)
+        if (fragCount !in 1..VideoPackets.MAX_FRAGS || fragIndex !in 0 until fragCount) return null
+        if (frameId < (next ?: frameId.also { next = it })) return null // too late, or here before
+        val p = partials.getOrPut(frameId) { Partial(fragCount, nowMs) }
+        if (p.frags.size != fragCount || p.frags[fragIndex] != null || p.bytes + data.size > maxBytes) return null
+        p.frags[fragIndex] = data
+        p.bytes += data.size
+        if (++p.received < fragCount) {
+            while (partials.size > maxInFlight) giveUp(partials.firstKey())
+            return null
         }
-        if (!completed.containsKey(frameId)) {
-            val p = partials.getOrPut(frameId) { Partial(fragCount, nowMs) }
-            if (p.fragCount != fragCount) return out // inconsistent fragment: ignore
-            if (p.frags[fragIndex] == null) {
-                if (p.bytes + data.size > maxAuBytes) return out // poisoned frame: let the deadline reap it
-                p.frags[fragIndex] = data
-                p.received++
-                p.bytes += data.size
-                if (p.received == p.fragCount) {
-                    partials.remove(frameId)
-                    val au = ByteArray(p.bytes)
-                    var off = 0
-                    for (f in p.frags) {
-                        System.arraycopy(f!!, 0, au, off, f.size)
-                        off += f.size
-                    }
-                    completed[frameId] = au
-                }
-            }
-            evictOverflow()
-        }
-        out += advance(nowMs)
-        noteGap(nowMs)
-        return out
+        tookMs = nowMs - p.firstSeenMs
+        partials.remove(frameId)
+        giveUp(frameId - 1)
+        next = frameId + 1
+        val picture = ByteArray(p.bytes)
+        var off = 0
+        for (f in p.frags) { f!!.copyInto(picture, off); off += f.size }
+        return picture
     }
 
-    /** Drive the loss deadlines without a new fragment. */
-    fun expire(nowMs: Long): List<ByteArray> {
-        val out = advance(nowMs)
-        noteGap(nowMs)
-        return out
+    /** Give up what is still incomplete after the deadline. */
+    fun expire(nowMs: Long) {
+        partials.entries.lastOrNull { nowMs - it.value.firstSeenMs > deadlineMs }?.let { giveUp(it.key) }
     }
 
-    /** Emit what's emittable; drop a blocking frame whose deadline passed. */
-    private fun advance(nowMs: Long): MutableList<ByteArray> {
-        val out = ArrayList<ByteArray>()
-        while (true) {
-            val ne = nextExpected ?: break
-            val done = completed.remove(ne)
-            if (done != null) {
-                out += done
-                completedFrames++
-                nextExpected = ne + 1
-                gapSinceMs = -1L
-                continue
-            }
-            val p = partials[ne]
-            if (p != null) {
-                if (nowMs - p.firstSeenMs > deadlineMs) {
-                    partials.remove(ne)
-                    noteDrop()
-                    nextExpected = ne + 1
-                    gapSinceMs = -1L
-                    continue
-                }
-                break // blocking frame still within its deadline
-            }
-            // No trace of frame ne: a whole-frame gap, but only a gap if
-            // later frames are already known — otherwise nothing to do.
-            val hasHigher = partials.keys.any { it > ne } || completed.keys.any { it > ne }
-            if (!hasHigher) break
-            if (gapSinceMs < 0) {
-                gapSinceMs = nowMs
-                break
-            }
-            if (nowMs - gapSinceMs > deadlineMs) {
-                noteDrop()
-                nextExpected = ne + 1
-                gapSinceMs = -1L
-                continue
-            }
-            break
-        }
-        // Stale non-blocking partials are reaped too: when their turn
-        // came they would already be past the deadline.
-        val stale = partials.entries
-            .filter { it.key != nextExpected && nowMs - it.value.firstSeenMs > deadlineMs }
-            .map { it.key }
-        for (id in stale) {
-            partials.remove(id)
-            noteDrop()
-        }
-        return out
-    }
-
-    private fun noteGap(nowMs: Long) {
-        val ne = nextExpected ?: return
-        if (gapSinceMs >= 0) return
-        if (partials.containsKey(ne) || completed.containsKey(ne)) return
-        if (partials.keys.any { it > ne } || completed.keys.any { it > ne }) gapSinceMs = nowMs
-    }
-
-    private fun noteDrop() {
-        droppedFrames++
-        keyframeNeeded = true
-    }
-
-    /** Bound memory: too many incomplete frames evicts the oldest one. */
-    private fun evictOverflow() {
-        while (partials.size > maxInFlight) {
-            val oldest = partials.keys.minOrNull() ?: break
-            partials.remove(oldest)
-            noteDrop()
-            if (nextExpected == oldest) {
-                nextExpected = (partials.keys + completed.keys).minOrNull() ?: (oldest + 1)
-                gapSinceMs = -1L
-            }
-        }
+    private fun giveUp(last: Int) {
+        val from = next ?: return
+        if (last < from) return
+        droppedFrames += last - from + 1
+        partials.headMap(last, true).clear()
+        next = last + 1
     }
 }

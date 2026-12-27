@@ -27,13 +27,13 @@ Codec: `0` PCM16, `1` reserved for Opus and not used. Sample rate: `0` 48000, `1
 | 0 | AUDIO | PCM16 little-endian, mono, 10 ms: 960, 480 or 320 bytes |
 | 1 | DISCOVER | JSON `{app, kind: "discover", name, deviceId}`, phone to all or to one address |
 | 2 | DISCOVER_RESP | JSON `{app, kind, name, os, deviceId, appVersion, protoVersion, ips?}` |
-| 3 | HELLO | JSON `{name, deviceId, rate, codec, appVersion, protoVersion, proof?, qrProof?, pairCode?, speakerVolume?, caps?}` |
+| 3 | HELLO | JSON `{name, deviceId, rate, codec, appVersion, protoVersion, proof?, qrProof?, pairCode?, compare?, speakerVolume?, caps?}` |
 | 4 | HELLO_ACK | JSON `{deviceId, name, os, rate, codec, appVersion, protoVersion, pair?, proof?, caps?}` |
-| 5 | PING | empty, once a second |
+| 5 | PING | once a second: empty, or JSON `{mic?, speaker?}`, see [Sound](#sound) |
 | 6 | PONG | empty, timestamp of the PING |
 | 7 | RATE_REQ | the proposed sample rate, in the flags |
 | 8 | RATE_ACK | the accepted sample rate, in the flags |
-| 9 | BYE | JSON `{reason}`, or empty |
+| 9 | BYE | JSON `{reason, compare?}`, or empty |
 | 10 | SET_VOLUME | JSON `{speakerVolume}`, 0.0 to 1.0, PC to phone: how loud this PC is on the phone. HELLO reports the current value |
 | 11 | BEACON | JSON `{app, kind: "beacon", name, os, deviceId, appVersion, protoVersion, ips?}`, PC to all, once a second |
 | 12 | VIDEO_CONFIG | JSON, phone to PC, see [Camera](#camera) |
@@ -73,12 +73,16 @@ What a HELLO leads to on the PC; the first match wins:
 
 1. `qrProof = prove(token, "phone")` is right: **pair**.
 2. `proof = prove(pair key, "phone")` is right for this `deviceId`: authenticated.
-3. `pairCode` equals the PC's 6-digit code (it changes every 10 minutes, and after ten wrong ones), or the user let this phone in on the PC, or no phone is paired and the PC started less than 120 s ago: **pair**.
-4. Otherwise BYE with a `reason`, or silence for a wrong code.
+3. `pairCode` is there and does not equal the PC's 6-digit code (which changes every 10 minutes, and after ten wrong ones): silence.
+4. `compare` is there: **pair** once both users have compared the codes.
+5. `pairCode` was right, or the user let this phone in on the PC, or no phone is paired and the PC started less than 120 s ago: **pair**.
+6. Otherwise BYE with a `reason`.
 
-HELLO_ACK carries `proof = prove(pair key, "pc")`, or `prove(token, "pc")` after a scan; the phone drops a PC that cannot prove itself. With `pair: true` both ends show the verify code, `first 8 bytes of (verify code) mod 900000 + 100000`, worked out on each side.
+HELLO_ACK carries `proof = prove(pair key, "pc")`, or `prove(token, "pc")` after a scan; the phone drops a PC that cannot prove itself. `pair: true` tells it to keep the key.
 
-Unless the QR code was scanned, **both** users confirm the code. Before that neither side stores the key, plays or sends sound, or opens a camera; the PC hangs up after 120 s.
+**Comparing the codes.** Unless the QR code was scanned, **both** users confirm that both screens show the same verify code, `first 8 bytes of (verify code) mod 900000 + 100000`, worked out on each side. `compare` in a HELLO says whether the phone's user has confirmed the code of this very channel. Until the PC's user has done so as well, the PC answers BYE `{reason: "asking", compare: true}`, and both ends show the code. The phone repeats its HELLO every 2 s meanwhile. A new channel has a new code, and nothing is confirmed there. Until both have agreed the phone is not connected: no key is stored, no sound or picture is sent.
+
+Up to 3.2.0 the codes were compared after the connection was made. For such a phone, whose HELLO has no `compare`, and for such a PC, which sends `pair: true` before the code was confirmed, that still works: they are connected, but until the user here has confirmed the code this end stores no key, plays and sends no sound and opens no camera. The PC hangs up after 120 s.
 
 The QR code contains `{"app":"AirBridge","v":1,"deviceId","name","os","ip","port","token","ips"?}`.
 
@@ -97,11 +101,12 @@ Pairing by code: the phone opens a channel to every PC it knows an address of an
 - The phone sends each microphone frame to every session that wants it, with a sequence number per session. It plays the sum of all PCs, each at its own volume, clamped to 16 bits.
 - The sample rate is the same for all sessions and follows the worst link: above 5 % loss or 15 ms jitter it steps down, after about 30 s without trouble it steps up again.
 - Each session has a jitter buffer of 20 to 60 ms (2.5 × jitter). Missing frames are silent and count as lost.
+- PING says why an end takes no part in a channel, so that the other end can show it instead of moving a level meter for sound nobody hears. `mic`: `off`, `call`, `taken` by another app (phone), `off`, `paused`, `no_device` (PC). `speaker`: `off`, `muted`, `paused` by another app (phone), `off`, `paused`, `loop`, `no_device` (PC). A channel that works is left out.
 - After 5 s without a packet the session is over. Reconnecting is automatic.
 
 ## Camera
 
-Optional, and agreed on by capability rather than by version: both ends list `camera-consent-jpeg1` in `caps`. A PC that also lists `camera-offer1` lets sharing start on the phone.
+Optional, and agreed on by capability rather than by version: both ends list `camera-consent-jpeg1` in `caps`. A PC that also lists `camera-offer1` lets sharing start on the phone, and one that lists `camera-got1` says which pictures have arrived.
 
 The camera opens only after a tap on the phone. VIDEO_CTRL carries `{action, request, …}`, where `request` is 32 hex digits the PC picks for this one time:
 
@@ -111,8 +116,9 @@ The camera opens only after a tap on the phone. VIDEO_CTRL carries `{action, req
 | `offer` | phone | The user chose this PC. No `request` field. Repeated every 0.5 s for up to 6 s; the PC answers with `request`, which then needs no second tap |
 | `state` | phone | `streaming`: true, or false with a `reason`: `awaiting_phone_approval`, `declined`, `no_permission`, `left_app`, `moved`, `camera_in_use`, `no_camera`, `camera_error` |
 | `stop` | PC | The PC no longer needs the camera |
+| `got` | PC | After each picture: `picture`, the last one it is done with; `lost`, how many it had to give up during this request; `tookMs`, the time between the first and the last part of the newest complete one |
 
-VIDEO_CONFIG is sent three times before the first picture, and again when the phone is turned: `{request, streamId, codec: "mjpeg", width, height, fps, rotation, mirrored, lensFacing}`. Up to 1280 × 960. Pictures are sent as the sensor sees them; the PC turns them by `rotation`.
+VIDEO_CONFIG is sent three times before the first picture, and again when the phone is turned or the size changes: `{request, streamId, codec: "mjpeg", width, height, fps, rotation, mirrored, lensFacing}`. Up to 1280 × 960. Pictures are sent as the sensor sees them; the PC turns them by `rotation`.
 
 VIDEO_DATA carries a part of one JPEG of at most 250 000 bytes: `request` as 32 ASCII bytes, a 10-byte header, then data. The packet, header included, is at most 1200 bytes before it is sealed.
 
@@ -124,7 +130,9 @@ VIDEO_DATA carries a part of one JPEG of at most 250 000 bytes: `request` as 32 
 | 8 | 1 | flags: bit 0 set, bit 1 on the last part |
 | 9 | 1 | codec, `1` JPEG |
 
-The PC shows pictures in order and drops one that is incomplete after 200 ms. Sound goes first: pictures have their own queue and thread on both ends, are dropped when it is full, and get smaller when packets are lost.
+The PC shows a picture as soon as it is complete. That gives up older ones that are not, and so do 200 ms.
+
+Sound goes first: pictures have their own queue and thread on both ends, and the phone sends no more of them than the network carries. `tookMs` tells how fast the way is. Pictures are made so large that they fill little more than half of it, with half the width and height when little fits, and the next one waits while an answer is overdue (`VideoPace.kt`).
 
 ## Versions and updates
 

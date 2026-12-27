@@ -947,9 +947,10 @@
         android:visibility="gone">
 
         <TextView
+            android:id="@+id/tvConfirmTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/confirm_found_title"
+            android:text="@string/confirm_title"
             android:textColor="@color/text1"
             android:textSize="20sp"
             android:textStyle="bold" />
@@ -989,15 +990,17 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:fontFamily="monospace"
-                android:letterSpacing="0.3"
+                android:letterSpacing="0.1"
                 android:tag="accent"
-                android:textSize="28sp"
+                android:textSize="32sp"
                 android:textStyle="bold" />
 
             <TextView
+                android:id="@+id/tvConfirmHint"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/confirm_verify_hint"
+                android:layout_marginTop="8dp"
+                android:text="@string/confirm_hint"
                 android:textColor="@color/text2"
                 android:textSize="13sp" />
         </LinearLayout>
@@ -1049,7 +1052,7 @@
             android:layout_height="56dp"
             android:layout_marginTop="20dp"
             android:background="@drawable/btn_primary"
-            android:text="@string/action_confirm_pair"
+            android:text="@string/action_same"
             android:tag="fill"
             android:textSize="16sp"
             android:textStyle="bold" />
@@ -1061,7 +1064,7 @@
             android:layout_marginTop="10dp"
             android:gravity="center"
             android:padding="10dp"
-            android:text="@string/action_cancel"
+            android:text="@string/action_different"
             android:textColor="@color/text2"
             android:textSize="15sp" />
     </LinearLayout>

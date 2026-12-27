@@ -163,7 +163,7 @@
           <Grid ColumnDefinitions="Auto,*,Auto,Auto">
             <TextBlock Name="tvVerifyCode" Text="" Classes="mono" FontSize="24" FontWeight="Bold" Foreground="{StaticResource AccentText}" Margin="0,0,16,0" VerticalAlignment="Center"/>
             <TextBlock Name="tvVerify" Grid.Column="1" Text="" FontSize="13" Foreground="{StaticResource Text1}" TextWrapping="Wrap" VerticalAlignment="Center"/>
-            <Button Name="btnVerifyOk" Grid.Column="2" Classes="btn sm" Content="知道了" Margin="14,0,0,0"/>
+            <Button Name="btnVerifyOk" Grid.Column="2" Classes="btn sm pri" Content="知道了" Margin="14,0,0,0"/>
             <Button Name="btnVerifyNo" Grid.Column="3" Classes="btn sm" Margin="8,0,0,0" IsVisible="False"/>
           </Grid>
         </Border>
@@ -309,7 +309,7 @@
                             </Border>
                             <StackPanel Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
                               <TextBlock Text="麦克风 → 电脑" Classes="cardt"/>
-                              <TextBlock Text="手机的声音送到电脑，当麦克风用" Classes="desc115" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                              <TextBlock Name="micNote" Text="手机的声音送到电脑，当麦克风用" Classes="desc115" TextWrapping="Wrap" Margin="0,1,0,0"/>
                             </StackPanel>
                             <local:SwitchControl Name="swMic" Grid.Column="2" Width="42" Height="24" VerticalAlignment="Center"/>
                           </Grid>
@@ -352,7 +352,7 @@
                             </Border>
                             <StackPanel Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
                               <TextBlock Text="电脑 → 扬声器" Classes="cardt"/>
-                              <TextBlock Text="电脑的声音送到手机播放" Classes="desc115" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                              <TextBlock Name="spkNote" Text="电脑的声音送到手机播放" Classes="desc115" TextWrapping="Wrap" Margin="0,1,0,0"/>
                             </StackPanel>
                             <local:SwitchControl Name="swSpk" Grid.Column="2" Width="42" Height="24" Variant="Sky" VerticalAlignment="Center"/>
                           </Grid>
@@ -536,7 +536,7 @@
                   </StackPanel>
                 </Grid>
               </Border>
-              <TextBlock Text="配对时两边会显示同一个 6 位验证码，核对一致后，手机和电脑都点确认"
+              <TextBlock Text="配对时两边会显示同样的六位数，核对后在手机和电脑上都点「一样」"
                          FontSize="11.5" Foreground="{StaticResource Text3}" TextAlignment="Center" Margin="0,14,0,0"/>
             </StackPanel>
           </ScrollViewer>

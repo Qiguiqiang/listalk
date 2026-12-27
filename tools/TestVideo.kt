@@ -5,11 +5,10 @@ import com.qi.phoneaudiobridge.VideoReassembler
 /**
  * JVM tests for the camera wire layer: packet types
  * 12–15, the 10-byte VIDEO_DATA fragmentation subheader, packetize /
- * depacketize round-trip, and the reassembler's in-order delivery,
- * 200 ms loss deadline and keyframe-needed signalling. The C# mirror
- * (VideoPackets.cs) is pinned to the same golden subheader bytes by the
- * SmokeTest video stage; the type numbers are pinned across Kotlin /
- * PC Python / C# by tools/check_protocol.py.
+ * depacketize round-trip, and what the reassembler does with lost, late
+ * and repeated parts. tools/camera-check feeds the C# twin
+ * (VideoPackets.cs) with parts made here; the type numbers are pinned
+ * across Kotlin / PC Python / C# by tools/check_protocol.py.
  */
 fun main() {
     var checks = 0
@@ -94,134 +93,58 @@ fun main() {
             VideoPackets.Frag(fh, p.copyOfRange(Protocol.HEADER_SIZE + 10, p.size))
         }
     }
-    fun feed(r: VideoReassembler, f: VideoPackets.Frag, nowMs: Long): List<ByteArray> =
-        r.offer(f.header.frameId, f.header.fragIndex, f.header.fragCount, f.header.keyframe, f.data, nowMs)
+    fun feed(r: VideoReassembler, f: VideoPackets.Frag, nowMs: Long): ByteArray? =
+        r.offer(f.header.frameId, f.header.fragIndex, f.header.fragCount, f.data, nowMs)
 
-    // ---- round-trip in order ----
     run {
         val r = VideoReassembler()
-        val fs = fragsOf(10, big, keyframe = true)
-        var emitted: List<ByteArray> = emptyList()
-        fs.forEachIndexed { i, f ->
-            val out = feed(r, f, 1000L + i)
-            if (i < fs.size - 1) expect(out.isEmpty(), "round-trip: nothing emitted before last frag (${i + 1}/${fs.size})")
-            else emitted = out
-        }
-        expect(emitted.size == 1 && emitted[0].contentEquals(big), "round-trip: complete AU emitted byte-identical")
-        expect(r.completedFrames == 1 && r.droppedFrames == 0 && !r.keyframeNeeded, "round-trip: counters clean")
+        val out = fragsOf(10, big, keyframe = true).mapIndexed { i, f -> feed(r, f, 1000L + i) }
+        expect(out.dropLast(1).all { it == null } && out.last().contentEquals(big), "a picture comes out with its last part, byte for byte")
+        expect(r.done == 10 && r.droppedFrames == 0 && r.tookMs == 4L, "and how long it took is known")
     }
-
-    // ---- round-trip with shuffled frags ----
     run {
         val r = VideoReassembler()
         val fs = fragsOf(3, big, keyframe = false)
-        val shuffled = listOf(fs[2], fs[0], fs[4], fs[1], fs[3])
-        var emitted: List<ByteArray> = emptyList()
-        shuffled.forEach { f -> emitted = emitted + feed(r, f, 2000L) }
-        expect(emitted.size == 1 && emitted[0].contentEquals(big), "shuffled frags still reassemble byte-identical")
+        val out = listOf(fs[2], fs[0], fs[4], fs[0], fs[1], fs[3]).mapNotNull { feed(r, it, 2000L) }
+        expect(out.size == 1 && out[0].contentEquals(big), "parts in any order, one of them twice")
+        expect(fs.all { feed(r, it, 2001L) == null } && r.done == 3, "the whole picture again changes nothing")
     }
-
-    // ---- duplicate frag is harmless ----
+    // Every picture is a JPEG of its own: none waits for another.
     run {
         val r = VideoReassembler()
-        val fs = fragsOf(1, small, keyframe = true)
-        val first = feed(r, fs[0], 0L)
-        expect(first.size == 1 && first[0].contentEquals(small), "single-frag frame emits on arrival")
-        val out = feed(r, fs[0], 1L)
-        expect(out.isEmpty() && r.completedFrames == 1, "duplicate of an already-emitted frame ignored")
+        val a = au(2500, 33); val b = au(300, 44)
+        val fa = fragsOf(30, a, keyframe = true); val fb = fragsOf(31, b, keyframe = false)
+        feed(r, fa[0], 4000L); feed(r, fa[2], 4000L) // one part is lost
+        expect(feed(r, fb[0], 4001L).contentEquals(b) && r.droppedFrames == 1 && r.done == 31, "a complete picture does not wait for an incomplete older one")
+        expect(feed(r, fa[1], 4002L) == null && r.done == 31, "and that one does not turn up afterwards")
+        expect(feed(r, fragsOf(34, b, keyframe = false)[0], 4100L).contentEquals(b) && r.droppedFrames == 3, "two that never arrived at all count as lost")
     }
-
-    // ---- out-of-order frames: later frame waits for the earlier one ----
-    // (the emission base is the first frameId seen after a reset — in
-    // production the PC resets on VIDEO_CONFIG and the phone starts each
-    // stream at frameId 0 with a keyframe, plan §B.2.)
     run {
         val r = VideoReassembler()
-        val base = fragsOf(19, au(120, 5), keyframe = true)
-        expect(feed(r, base[0], 2999L).size == 1, "base frame 19 emits, nextExpected becomes 20")
-        val a = au(300, 11); val b = au(300, 22)
-        val fa = fragsOf(20, a, keyframe = true); val fb = fragsOf(21, b, keyframe = false)
-        var out = feed(r, fb[0], 3000L)
-        expect(out.isEmpty(), "frame 21 complete but held: frame 20 still missing")
-        out = feed(r, fa[0], 3001L)
-        expect(out.size == 2 && out[0].contentEquals(a) && out[1].contentEquals(b), "frame 20 arrival releases 20 then 21 in order")
+        val fa = fragsOf(0, au(2500, 5), keyframe = true)
+        feed(r, fa[0], 5000L)
+        r.expire(5200L); expect(r.droppedFrames == 0 && r.done == -1, "nothing newer: an incomplete picture has 200 ms")
+        r.expire(5201L); expect(r.droppedFrames == 1 && r.done == 0 && r.inFlightFrames == 0, "and is given up then")
+        expect(feed(r, fa[1], 5202L) == null && r.inFlightFrames == 0, "its late parts are not kept")
     }
-
-    // ---- loss: missing frag + 200 ms deadline drops the frame, stream continues ----
-    run {
-        val r = VideoReassembler()
-        val a = au(2500, 33); val b = au(200, 44)
-        val fa = fragsOf(30, a, keyframe = true)   // 3 frags
-        val fb = fragsOf(31, b, keyframe = false)  // 1 frag
-        feed(r, fa[0], 4000L); feed(r, fa[2], 4000L) // frag 1 lost
-        var out = feed(r, fb[0], 4001L)
-        expect(out.isEmpty(), "frame 31 held behind incomplete frame 30")
-        out = r.expire(4000L + 199)
-        expect(out.isEmpty() && r.droppedFrames == 0, "frame 30 survives at +199 ms (deadline is 200 ms)")
-        out = r.expire(4000L + 201)
-        expect(out.size == 1 && out[0].contentEquals(b), "frame 30 dropped at deadline; frame 31 released")
-        expect(r.droppedFrames == 1, "droppedFrames == 1 after deadline drop")
-        expect(r.keyframeNeeded, "keyframeNeeded raised after a dropped frame")
-        r.clearKeyframeNeeded()
-        expect(!r.keyframeNeeded, "clearKeyframeNeeded resets the flag")
-        // a late frag of the dropped frame must not resurrect it
-        val late = feed(r, fa[1], 4300L)
-        expect(late.isEmpty() && r.completedFrames == 1, "late frag of dropped frame ignored")
-    }
-
-    // ---- whole frame lost (no frags at all): gap also expires ----
-    run {
-        val r = VideoReassembler()
-        val base = fragsOf(39, au(120, 6), keyframe = true)
-        feed(r, base[0], 4999L) // establishes nextExpected = 40
-        val b = au(200, 55)
-        val fb = fragsOf(41, b, keyframe = false)
-        feed(r, fb[0], 5000L) // frame 40 never arrives; the gap is noted now
-        var out = r.expire(5000L + 199)
-        expect(out.isEmpty(), "gap frame 40: frame 41 still held at +199 ms")
-        out = r.expire(5000L + 201)
-        expect(out.size == 1 && out[0].contentEquals(b) && r.droppedFrames == 1, "gap expires: frame 40 counted dropped, 41 released")
-    }
-
-    // ---- inconsistent fragCount is rejected ----
     run {
         val r = VideoReassembler()
         val a = au(2500, 66)
         val fa = fragsOf(50, a, keyframe = true)
         feed(r, fa[0], 6000L)
-        val bogus = VideoPackets.Frag(
-            VideoPackets.FragHeader(50, 1, 99, keyframe = true, frameEnd = false, codec = 0),
-            ByteArray(100)
-        )
-        feed(r, bogus, 6001L)
-        val out = feed(r, fa[1], 6002L) + feed(r, fa[2], 6003L)
-        expect(out.size == 1 && out[0].contentEquals(a), "frag with mismatched fragCount ignored; frame still completes")
+        expect(r.offer(50, 1, 99, ByteArray(100), 6001L) == null, "a part that does not fit the picture is ignored")
+        feed(r, fa[1], 6002L)
+        expect(feed(r, fa[2], 6003L).contentEquals(a), "and the picture still becomes complete")
+        expect(r.offer(60, 0, 60000, ByteArray(10), 7000L) == null && r.inFlightFrames == 0, "an absurd number of parts is refused")
     }
-
-    // ---- absurd fragCount rejected outright ----
-    run {
-        val r = VideoReassembler()
-        val bogus = VideoPackets.Frag(
-            VideoPackets.FragHeader(60, 0, 60000, keyframe = true, frameEnd = false, codec = 0),
-            ByteArray(10)
-        )
-        val out = feed(r, bogus, 7000L)
-        expect(out.isEmpty() && r.inFlightFrames == 0, "fragCount 60000 (> MAX_FRAGS) rejected, nothing buffered")
-    }
-
-    // ---- in-flight bound: oldest incomplete frame evicted ----
     run {
         val r = VideoReassembler(maxInFlight = 2)
         val a = au(2500, 77)
-        val f1 = fragsOf(70, a, keyframe = true)
-        val f2 = fragsOf(71, a, keyframe = false)
-        val f3 = fragsOf(72, a, keyframe = false)
-        feed(r, f1[0], 8000L)             // frame 70 incomplete (blocking)
-        feed(r, f2[0], 8001L)             // frame 71 incomplete
-        feed(r, f3[0], 8002L)             // exceeds bound -> frame 70 evicted (it blocks emission)
-        expect(r.droppedFrames == 1, "in-flight bound evicts the oldest (blocking) frame")
-        val out = feed(r, f2[1], 8003L) + feed(r, f2[2], 8004L) + feed(r, f3[1], 8005L) + feed(r, f3[2], 8006L)
-        expect(out.size == 2, "frames 71 and 72 complete and emit after the eviction")
+        val f = (70..72).map { fragsOf(it, a, keyframe = true) }
+        f.forEachIndexed { i, one -> feed(r, one[0], 8000L + i) }
+        expect(r.droppedFrames == 1 && r.inFlightFrames == 2, "no more than a few incomplete pictures are kept")
+        feed(r, f[1][1], 8003L)
+        expect(feed(r, f[1][2], 8004L).contentEquals(a) && feed(r, f[2][1], 8005L) == null && feed(r, f[2][2], 8006L).contentEquals(a), "the newer ones still come out")
     }
 
     println("VIDEO ALL OK ($checks checks)")

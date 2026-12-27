@@ -108,186 +108,71 @@ public static class VideoPackets
 }
 
 /// <summary>
-/// In-order reassembler for one video stream — semantics identical to
-/// the Kotlin VideoReassembler: fragments are collected per frameId; a
-/// frame is emitted only when complete AND all earlier frames have been
-/// emitted or dropped. A frame incomplete after the deadline — or
-/// missing entirely while later frames complete — is dropped whole and
-/// raises KeyframeNeeded. The emission base is the first frameId seen
-/// after construction / Reset (production resets on every VIDEO_CONFIG
-/// and the phone starts each stream at frameId 0 with a keyframe).
-/// Not thread-safe: the owning video thread serializes. The clock is
-/// injected (monotonic milliseconds) so tests drive time.
+/// Puts pictures together again. Each one stands on its own (JPEG), so a complete picture is given out
+/// at once, and older ones that still miss a part are given up: a lost packet costs one picture and
+/// holds up none. The Kotlin twin in VideoPackets.kt is what the tests measure over simulated networks.
+/// Not thread-safe: it belongs to the video thread. The clock is injected (monotonic milliseconds).
 /// </summary>
-public sealed class VideoReassembler
+public sealed class VideoReassembler(long deadlineMs = 200, int maxInFlight = 4, int maxBytes = 2_000_000)
 {
-    private readonly long _deadlineMs;
-    private readonly int _maxInFlight;
-    private readonly int _maxAuBytes;
+    private sealed class Partial(int fragCount, long firstSeenMs)
+    {
+        public readonly long FirstSeenMs = firstSeenMs;
+        public readonly byte[]?[] Frags = new byte[]?[fragCount];
+        public int Received, Bytes;
+    }
 
+    private readonly SortedDictionary<int, Partial> _partials = new();
+    private int? _next; // the oldest picture that may still come
+
+    /// <summary>Pictures that never became complete.</summary>
     public int DroppedFrames { get; private set; }
-    public int CompletedFrames { get; private set; }
-    public bool KeyframeNeeded { get; private set; }
+    /// <summary>The last picture given out or given up; -1 before the first.</summary>
+    public int Done => (_next ?? 0) - 1;
+    /// <summary>From the first to the last part of the newest complete picture: how fast the way here is.</summary>
+    public long TookMs { get; private set; }
     public int InFlightFrames => _partials.Count;
 
-    private sealed class Partial
+    public void Reset() { _partials.Clear(); _next = null; DroppedFrames = 0; TookMs = 0; }
+
+    /// <returns>The picture this part completes, or null.</returns>
+    public byte[]? Offer(int frameId, int fragIndex, int fragCount, byte[] data, long nowMs)
     {
-        public required int FragCount;
-        public required long FirstSeenMs;
-        public required byte[]?[] Frags;
-        public int Received;
-        public int Bytes;
-    }
-
-    private readonly Dictionary<int, Partial> _partials = new();
-    private readonly Dictionary<int, byte[]> _completed = new();
-    private int? _nextExpected;
-    private long _gapSinceMs = -1;
-
-    public VideoReassembler(long deadlineMs = 200, int maxInFlight = 4, int maxAuBytes = 2_000_000)
-    {
-        _deadlineMs = deadlineMs;
-        _maxInFlight = maxInFlight;
-        _maxAuBytes = maxAuBytes;
-    }
-
-    public void ClearKeyframeNeeded() => KeyframeNeeded = false;
-
-    public void Reset()
-    {
-        _partials.Clear();
-        _completed.Clear();
-        _nextExpected = null;
-        _gapSinceMs = -1;
-        DroppedFrames = 0;
-        CompletedFrames = 0;
-        KeyframeNeeded = false;
-    }
-
-    /// <summary>Offer one fragment; returns AUs that became emittable, in frameId order.</summary>
-    public List<byte[]> Offer(int frameId, int fragIndex, int fragCount, bool keyframe, byte[] data, long nowMs)
-    {
-        var outp = Advance(nowMs);
-        if (fragCount <= 0 || fragCount > VideoPackets.MaxFrags) return outp;
-        if (fragIndex < 0 || fragIndex >= fragCount) return outp;
-        if (_nextExpected is null) _nextExpected = frameId;
-        else if (frameId < _nextExpected.Value) return outp; // late / duplicate
-        if (!_completed.ContainsKey(frameId))
+        Expire(nowMs);
+        if (fragCount is < 1 or > VideoPackets.MaxFrags || fragIndex < 0 || fragIndex >= fragCount) return null;
+        if (frameId < (_next ??= frameId)) return null; // too late, or here before
+        if (!_partials.TryGetValue(frameId, out var p)) _partials[frameId] = p = new Partial(fragCount, nowMs);
+        if (p.Frags.Length != fragCount || p.Frags[fragIndex] is not null || p.Bytes + data.Length > maxBytes) return null;
+        p.Frags[fragIndex] = data;
+        p.Bytes += data.Length;
+        if (++p.Received < fragCount)
         {
-            if (!_partials.TryGetValue(frameId, out var p))
-            {
-                p = new Partial { FragCount = fragCount, FirstSeenMs = nowMs, Frags = new byte[]?[fragCount] };
-                _partials[frameId] = p;
-            }
-            if (p.FragCount != fragCount) return outp; // inconsistent fragment: ignore
-            if (p.Frags[fragIndex] is null)
-            {
-                if (p.Bytes + data.Length > _maxAuBytes) return outp; // poisoned: deadline reaps it
-                p.Frags[fragIndex] = data;
-                p.Received++;
-                p.Bytes += data.Length;
-                if (p.Received == p.FragCount)
-                {
-                    _partials.Remove(frameId);
-                    var au = new byte[p.Bytes];
-                    int off = 0;
-                    foreach (var f in p.Frags)
-                    {
-                        Array.Copy(f!, 0, au, off, f!.Length);
-                        off += f.Length;
-                    }
-                    _completed[frameId] = au;
-                }
-            }
-            EvictOverflow();
+            while (_partials.Count > maxInFlight) GiveUp(_partials.Keys.First());
+            return null;
         }
-        outp.AddRange(Advance(nowMs));
-        NoteGap(nowMs);
-        return outp;
+        TookMs = nowMs - p.FirstSeenMs;
+        _partials.Remove(frameId);
+        GiveUp(frameId - 1);
+        _next = frameId + 1;
+        var picture = new byte[p.Bytes];
+        int off = 0;
+        foreach (var f in p.Frags) { f!.CopyTo(picture, off); off += f.Length; }
+        return picture;
     }
 
-    /// <summary>Drive the loss deadlines without a new fragment.</summary>
-    public List<byte[]> Expire(long nowMs)
+    /// <summary>Give up what is still incomplete after the deadline.</summary>
+    public void Expire(long nowMs)
     {
-        var outp = Advance(nowMs);
-        NoteGap(nowMs);
-        return outp;
+        int? late = null;
+        foreach (var (id, p) in _partials) if (nowMs - p.FirstSeenMs > deadlineMs) late = id;
+        if (late is { } last) GiveUp(last);
     }
 
-    private List<byte[]> Advance(long nowMs)
+    private void GiveUp(int last)
     {
-        var outp = new List<byte[]>();
-        while (_nextExpected is int ne)
-        {
-            if (_completed.Remove(ne, out var done))
-            {
-                outp.Add(done);
-                CompletedFrames++;
-                _nextExpected = ne + 1;
-                _gapSinceMs = -1;
-                continue;
-            }
-            if (_partials.TryGetValue(ne, out var p))
-            {
-                if (nowMs - p.FirstSeenMs > _deadlineMs)
-                {
-                    _partials.Remove(ne);
-                    NoteDrop();
-                    _nextExpected = ne + 1;
-                    _gapSinceMs = -1;
-                    continue;
-                }
-                break; // blocking frame still within its deadline
-            }
-            bool hasHigher = _partials.Keys.Any(k => k > ne) || _completed.Keys.Any(k => k > ne);
-            if (!hasHigher) break;
-            if (_gapSinceMs < 0) { _gapSinceMs = nowMs; break; }
-            if (nowMs - _gapSinceMs > _deadlineMs)
-            {
-                NoteDrop();
-                _nextExpected = ne + 1;
-                _gapSinceMs = -1;
-                continue;
-            }
-            break;
-        }
-        var stale = _partials
-            .Where(kv => kv.Key != _nextExpected && nowMs - kv.Value.FirstSeenMs > _deadlineMs)
-            .Select(kv => kv.Key).ToList();
-        foreach (var id in stale)
-        {
-            _partials.Remove(id);
-            NoteDrop();
-        }
-        return outp;
-    }
-
-    private void NoteGap(long nowMs)
-    {
-        if (_nextExpected is not int ne || _gapSinceMs >= 0) return;
-        if (_partials.ContainsKey(ne) || _completed.ContainsKey(ne)) return;
-        if (_partials.Keys.Any(k => k > ne) || _completed.Keys.Any(k => k > ne)) _gapSinceMs = nowMs;
-    }
-
-    private void NoteDrop()
-    {
-        DroppedFrames++;
-        KeyframeNeeded = true;
-    }
-
-    private void EvictOverflow()
-    {
-        while (_partials.Count > _maxInFlight)
-        {
-            int oldest = _partials.Keys.Min();
-            _partials.Remove(oldest);
-            NoteDrop();
-            if (_nextExpected == oldest)
-            {
-                var rest = _partials.Keys.Concat(_completed.Keys).ToList();
-                _nextExpected = rest.Count > 0 ? rest.Min() : oldest + 1;
-                _gapSinceMs = -1;
-            }
-        }
+        if (_next is not { } from || last < from) return;
+        DroppedFrames += last - from + 1;
+        foreach (int id in _partials.Keys.TakeWhile(k => k <= last).ToList()) _partials.Remove(id);
+        _next = last + 1;
     }
 }

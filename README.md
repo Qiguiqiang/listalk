@@ -19,7 +19,7 @@ Needs Android 8.0 or later and 64-bit Windows 11.
 
 1. **Phone:** install the APK and open LisTalkCam. Android asks for permission to install it, and later for the microphone and the camera.
 2. **PC:** unpack the ZIP into a folder of its own and run `LisTalkCam.exe`. There is nothing to install. The program has no publisher signature, so Windows may ask first.
-3. **Pair:** tap the PC in the phone's list. Or scan the QR code the PC shows, or type its six-digit code. Compare the code on both screens and confirm on both.
+3. **Pair:** tap the PC in the phone's list. Both screens show the same six digits: compare them, then press **Same** on both. Sound and picture start after that. Instead of tapping you can type the PC's pairing code, or scan its QR code, where there is nothing to compare.
 
 If the PC says that Windows Firewall blocks phones, press **Allow** there.
 

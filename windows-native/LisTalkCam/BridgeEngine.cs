@@ -223,21 +223,28 @@ public sealed partial class BridgeEngine
     }
 
     // ---- a phone that waits for an answer here ----
-    private sealed record Knock(string Id, string Name, bool Pairing, byte[] Hello, IPEndPoint From, Link Link, long AtMs);
+    /// <param name="Compare">The phone shows its code already, so the question here is about the codes.</param>
+    /// <param name="Agreed">Someone at the phone has confirmed that code.</param>
+    /// <param name="ByCode">It came with the right 6-digit pairing code.</param>
+    private sealed record Knock(string Id, string Name, bool Pairing, byte[] Hello, IPEndPoint From, Link Link, long AtMs,
+        bool Compare = false, bool Agreed = false, bool ByCode = false);
     private volatile Knock? _knock;
     private Knock? _letIn; // handed to the receive loop, the only thread that handles a HELLO
+    private const long KnockMs = 20_000;
     /// <summary>The phone that asks to connect or to pair; empty when there is none. A phone
     /// repeats its request every 15 s at the slowest.</summary>
-    public string KnockingPhoneId => _knock is { } k && NowMs() - k.AtMs < 20_000 ? k.Id : "";
+    public string KnockingPhoneId => _knock is { } k && NowMs() - k.AtMs < KnockMs ? k.Id : "";
     public string KnockingPhoneName => _knock?.Name ?? "";
     /// <summary>It is not paired with this PC and wants to be.</summary>
     public bool KnockIsPairing => _knock is { Pairing: true };
+    /// <summary>The question is whether both screens show the same code (Comparing), not whether to let it in.</summary>
+    public bool KnockCompares => _knock is { Compare: true };
     /// <summary>The phone itself ended the session, as opposed to a link that broke.</summary>
     public bool EndedByPhone { get; private set; }
 
     public void AcceptKnock()
     {
-        if (_knock is not { } k) return;
+        if (_knock is not { Compare: false } k) return; // the codes have to be compared: AnswerCodes
         _knock = null;
         lock (_winLock) (k.Pairing ? _pairWindows : _connectWindows)[k.Id] = DateTime.UtcNow.AddSeconds(60);
         Interlocked.Exchange(ref _letIn, k);
@@ -248,13 +255,45 @@ public sealed partial class BridgeEngine
     {
         if (_knock is not { } k) return;
         _knock = null;
+        if (k.ByCode) Config.PairCodeExpires = 0; // whoever it was may have learned the code
         Bye(k.From, "declined", k.Link);
+    }
+
+    // ---- the same six digits on both screens ----
+    /// <summary>A phone that wants to pair, and the code it has to show. Agreed: confirmed here, and
+    /// waiting for the same at the phone.</summary>
+    public sealed record CodeQuestion(string Phone, string Code, bool Agreed);
+    public CodeQuestion? Comparing =>
+        KnockingPhoneId.Length != 0 && _knock is { Compare: true } k ? new(k.Name, k.Link.Channel.VerifyCode, k.Link.Agreed)
+        : AwaitingVerify ? new(PeerName, LastVerifyCode, false) : null;
+
+    /// <param name="code">The one that was on the screen: another attempt may have taken its place.</param>
+    public void AnswerCodes(string code, bool same)
+    {
+        if (Comparing is not { } asked || asked.Code != code) return;
+        lock (_winLock)
+        {
+            if (_knock is { Compare: true } k && k.Link.Channel.VerifyCode == code)
+            {
+                if (!same) DeclineKnock();
+                else
+                {
+                    k.Link.Agreed = true;
+                    // Confirmed there already: in it comes. Otherwise its next HELLO will say so.
+                    if (k.Agreed) { _knock = null; Interlocked.Exchange(ref _letIn, k); }
+                }
+            }
+            else if (same) ConfirmVerify();
+            else RejectVerify();
+        }
+        StateChanged?.Invoke();
     }
 
     /// <summary>A goodbye the phone can explain to its user. After "user", "declined" and "manual" it
     /// stays away until it is asked for again; after "asking" it goes on waiting.</summary>
-    private void Bye(IPEndPoint phone, string reason, Link? link = null) =>
-        Send(Protocol.TypeBye, JsonBytes(new { reason }), 0, 0, RateCode, phone, link);
+    /// <param name="compare">The phone is to show its code now.</param>
+    private void Bye(IPEndPoint phone, string reason, Link? link = null, bool compare = false) =>
+        Send(Protocol.TypeBye, compare ? JsonBytes(new { reason, compare }) : JsonBytes(new { reason }), 0, 0, RateCode, phone, link);
 
     // ---- encrypted sessions ----
     /// <summary>One phone's channel. Whoever finds this PC may open one; a HELLO inside decides what it is worth.</summary>
@@ -265,7 +304,9 @@ public sealed partial class BridgeEngine
         public long LastMs = NowMs();
         /// <summary>The answer that let it in, for a phone that missed it and greets again.</summary>
         public volatile byte[]? Ack;
-        /// <summary>Set until someone here has compared the codes.</summary>
+        /// <summary>Someone here has said that the phone shows the same code.</summary>
+        public volatile bool Agreed;
+        /// <summary>A 3.2.0 phone shows its code only once it is in: set until someone here has compared them.</summary>
         public volatile Unverified? Unverified;
     }
     private readonly Dictionary<uint, Link> _links = new();
@@ -302,7 +343,8 @@ public sealed partial class BridgeEngine
     // ---- a pairing nobody here has confirmed yet ----
     private sealed record Unverified(string Id, AppConfig.PairedPhone Phone, long AtMs);
     /// <summary>The codes have to be compared here too: until then this phone gets no sound, no
-    /// camera and no key. A scanned QR code already settles who is who.</summary>
+    /// camera and no key. A scanned QR code already settles who is who. Only for phones with 3.2.0:
+    /// a newer one stays outside until both ends have confirmed (see Knock.Compare).</summary>
     public bool AwaitingVerify => Connected && _peerLink?.Unverified is not null;
 
     public void ConfirmVerify()
@@ -574,15 +616,36 @@ public sealed partial class BridgeEngine
     private void SendToPeer(byte type, ReadOnlySpan<byte> payload = default, uint seq = 0, ulong ts = 0, int? rateCode = null)
     { if (Peer is not null) Send(type, payload, seq, ts, rateCode ?? RateCode, Peer); }
 
-    public void SendAudioFrame(byte[] pcmFrame)
+    /// <returns>Whether it left this PC: the level shown here must not move for sound that goes nowhere.</returns>
+    public bool SendAudioFrame(byte[] pcmFrame)
     {
-        if (!Connected || Peer is null || Paused || !Settings.PcToPhone || AwaitingVerify) return;
+        if (!Connected || Peer is null || Paused || !Settings.PcToPhone || AwaitingVerify) return false;
         // Loop net (5b): always feed the detector; while a return loop is
         // detected the contaminated speaker stream is NOT sent on.
         Loop.FeedSpeakerFrame(pcmFrame);
-        if (Loop.LoopDetected) return;
+        if (Loop.LoopDetected) return false;
         _txSeq++; Stats.Tx++;
         SendToPeer(Protocol.TypeAudio, pcmFrame, _txSeq);
+        return true;
+    }
+
+    // ---- why a channel is silent, told to the other end once a second with PING ----
+    /// <summary>What the phone says about its microphone and speaker for this PC: "" when they take
+    /// part, else "off", "muted", "paused" (another app plays), "call" or "taken".</summary>
+    public string PhoneMic { get; private set; } = "";
+    public string PhoneSpeaker { get; private set; } = "";
+    /// <summary>Set by the audio side while there is no device to play to, or to record from.</summary>
+    public volatile bool NoPlayback, NoCapture;
+
+    private byte[] PingPayload()
+    {
+        string mic = !Settings.MicToPc ? "off" : Paused ? "paused" : NoPlayback ? "no_device" : "";
+        string speaker = !Settings.PcToPhone ? "off" : Paused ? "paused" : Loop.LoopDetected ? "loop" : NoCapture ? "no_device" : "";
+        if (mic.Length + speaker.Length == 0) return [];
+        var state = new Dictionary<string, string>();
+        if (mic.Length != 0) state["mic"] = mic;
+        if (speaker.Length != 0) state["speaker"] = speaker;
+        return JsonBytes(state);
     }
 
     private static byte[] JsonBytes(object o) => Encoding.UTF8.GetBytes(JsonSerializer.Serialize(o));
@@ -863,6 +926,11 @@ public sealed partial class BridgeEngine
                     // silent, so that the phone notices within seconds and says HELLO again.
                     if (!FromPeer(addr, fromPeer, latest)) break;
                     Send(Protocol.TypePong, ReadOnlySpan<byte>.Empty, seq, ts, RateCode, addr);
+                    if (latest)
+                    {
+                        var state = payload.Length == 0 ? [] : ParseJson(payload);
+                        PhoneMic = Str(state, "mic"); PhoneSpeaker = Str(state, "speaker");
+                    }
                     break;
                 case Protocol.TypePong:
                     NoteSweepResponse(addr.Address);
@@ -981,6 +1049,32 @@ public sealed partial class BridgeEngine
             InWindow(_pairWindows, phoneId),
             InWindow(_connectWindows, phoneId) || renew,
             Settings.AllowPairedAutoReconnect && !busy);
+        // It can show the code before it is in, and says whether its user has confirmed it. So there is
+        // one question at each end and nothing in between: once both have agreed, it is in and paired.
+        bool compares = info.TryGetValue("compare", out var compareEl) && compareEl.ValueKind is JsonValueKind.True or JsonValueKind.False;
+        bool byCodes = compares && !scanned && !known && phoneId.Length != 0 && (action == PairingPolicy.Action.Pair || code.Length == 0);
+        if (byCodes)
+        {
+            bool agreed = compareEl.ValueKind == JsonValueKind.True, open;
+            lock (_winLock)
+            {
+                open = agreed && link.Agreed;
+                // While someone compares one code, another phone must not swap it for its own.
+                bool free = _knock is not { Compare: true } now || now.Id == phoneId || NowMs() - now.AtMs >= KnockMs || InWindow(_pairWindows, phoneId);
+                if (!open && free)
+                {
+                    if (_knock?.Link != link) EmitLog($"[{Loc.T("配对", "Pairing")}] COMPARE_CODES source={addr}");
+                    _knock = new Knock(phoneId, phoneName.Length != 0 ? phoneName : Loc.Tr("未知手机"), true, payload, addr, link, NowMs(), Compare: true, agreed, codeFits);
+                }
+            }
+            if (!open)
+            {
+                Bye(addr, "asking", link, compare: true);
+                StateChanged?.Invoke();
+                return;
+            }
+            action = PairingPolicy.Action.Pair;
+        }
         if (action == PairingPolicy.Action.Reject)
         {
             EmitLog($"[{Loc.T("配对", "Pairing")}] HELLO_REJECTED source={addr} hint={(known ? "check_manual_connect_window_or_pairing" : "check_pairing_credentials_or_window")}");
@@ -1002,7 +1096,8 @@ public sealed partial class BridgeEngine
         }
         if (!renew) { Jb.Reset(); Stats.ResetSequence(); }
         lock (_winLock) { _pairWindows.Remove(phoneId); _connectWindows.Clear(); }
-        _knock = null; EndedByPhone = false;
+        if (_knock is not { Compare: true } other || other.Id == phoneId) _knock = null; // someone may be comparing another one's code
+        EndedByPhone = false; PhoneMic = PhoneSpeaker = "";
         // unified versioning: parse the phone's reported versions from HELLO
         PhoneAppVersion = Str(info, "appVersion");
         PhoneProtoVersion = info.TryGetValue("protoVersion", out var pvEl) &&
@@ -1015,7 +1110,7 @@ public sealed partial class BridgeEngine
         { Name = PeerName, Key = link.Channel.PairKey, LastSeen = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
           AppVersion = PhoneAppVersion, ProtoVersion = Math.Max(0, PhoneProtoVersion),
           LastIp = addr.Address.ToString() };
-        if (action == PairingPolicy.Action.Pair && !scanned) link.Unverified = new Unverified(phoneId, paired, NowMs());
+        if (action == PairingPolicy.Action.Pair && !scanned && !byCodes) link.Unverified = new Unverified(phoneId, paired, NowMs());
         _peerLink = link; Peer = addr; PeerDeviceId = phoneId; Connected = true;
         // Phone-reported per-device speaker gain (see PhoneSpeakerVolume).
         PhoneSpeakerVolume = info.TryGetValue("speakerVolume", out var svEl) && svEl.ValueKind == JsonValueKind.Number &&
@@ -1041,16 +1136,19 @@ public sealed partial class BridgeEngine
             ["rate"] = Protocol.RateHz(RateCode), ["codec"] = "pcm16",
             ["deviceId"] = Config.DeviceId, ["name"] = Environment.MachineName, ["os"] = "Windows",
             ["appVersion"] = Protocol.AppVersion, ["protoVersion"] = Protocol.ProtoVersion,
-            ["caps"] = new[] { Protocol.CapCamera, Protocol.CapCameraOffer },
+            ["caps"] = new[] { Protocol.CapCamera, Protocol.CapCameraOffer, Protocol.CapCameraGot },
         };
         if (action == PairingPolicy.Action.Pair)
         {
-            if (scanned) { Config.SetPaired(phoneId, paired); ack["proof"] = link.Channel.Prove(Config.Token, "pc"); }
+            if (scanned || byCodes) Config.SetPaired(phoneId, paired);
+            if (scanned) ack["proof"] = link.Channel.Prove(Config.Token, "pc");
             ack["pair"] = true;
-            LastVerifyCode = link.Channel.VerifyCode; LastPairUtc = DateTime.UtcNow;
+            // A phone with 3.2.0 asks its user about the code only now.
+            LastVerifyCode = compares ? "" : link.Channel.VerifyCode; LastPairUtc = DateTime.UtcNow;
             LastPairPhone = PeerName;
-            LastEvent = Loc.F("新手机已配对：{0}，核对验证码 {1}", "New phone paired: {0} — verify code {1}", PeerName, LastVerifyCode);
-            EmitLog(Loc.T($"[配对] PAIR_ACCEPTED source={addr} — 请在手机和电脑屏幕核对验证码", $"[Pairing] PAIR_ACCEPTED source={addr}, compare the codes on the phone and this PC"));
+            LastEvent = Loc.F("已和 {0} 配对", "Paired with {0}", PeerName);
+            EmitLog(Loc.T($"[配对] PAIR_ACCEPTED source={addr}", $"[Pairing] PAIR_ACCEPTED source={addr}")
+                + (compares ? "" : Loc.T("，请核对手机和电脑上的验证码", ", compare the codes on the phone and this PC")));
         }
         else if (Config.PairedPhones.TryGetValue(phoneId, out var pp))
         {
@@ -1133,7 +1231,7 @@ public sealed partial class BridgeEngine
             if (Connected && Peer is not null)
             {
                 _pingSeq++;
-                SendToPeer(Protocol.TypePing, ReadOnlySpan<byte>.Empty, _pingSeq);
+                SendToPeer(Protocol.TypePing, PingPayload(), _pingSeq);
                 if (_lastRxUtc != DateTime.MinValue && (DateTime.UtcNow - _lastRxUtc).TotalSeconds > 5.0)
                 {
                     EmitLog(Loc.T("[重连] 5 秒无手机数据，标记断开，等待手机自动重连…", "[Reconnecting] Nothing from the phone for 5 seconds, waiting for it to reconnect…"));

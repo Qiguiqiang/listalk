@@ -74,6 +74,10 @@ export PATH="${JAVA_HOME:+$JAVA_HOME/bin:}$PATH"
     app/src/main/java/com/qi/phoneaudiobridge/VideoPackets.kt \
     tools/TestVideo.kt
 "$JAVA" -cp "tools/video-test.jar:$KOTLIN_STDLIB" TestVideoKt
+# the camera over weak networks: how many pictures arrive, and whether the sound still does
+"$KOTLINC" -jvm-target 17 -no-reflect -d tools/pace-test.jar \
+    app/src/main/java/com/qi/phoneaudiobridge/{Protocol,VideoPackets,VideoPace}.kt tools/TestPace.kt
+"$JAVA" -cp "tools/pace-test.jar:$KOTLIN_STDLIB" TestPaceKt
 # interaction policy (wave 3, plan Part A): the overlay stack behind the
 # three back channels, FB-12 density form rules + disconnect pruning +
 # compact ordering, pull-to-refresh eligibility, and the pairing-confirm

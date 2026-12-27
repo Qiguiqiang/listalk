@@ -185,6 +185,7 @@ class MainActivity : Activity() {
     private var pairAskDialog: AlertDialog? = null
     private var pairSubmittedAtMs = 0L // a 6-digit code is being looked up
     private var confirmId: String? = null
+    private var confirmCode = "" // the digits on the page
     private var confirmShown = false
     private var draggingVolume = false
 
@@ -219,14 +220,12 @@ class MainActivity : Activity() {
     private var pullRefreshStartMs = 0L
     private var pullRefreshSettledSinceMs = 0L
 
-    // B-05 verification watch: after the user taps 确认配对, the pairing
-    // only counts as succeeded once the session demonstrably stays up
-    // for InteractionPolicy.VERIFY_OK_MS (see pollPairingProgress).
+    // A PC up to 3.2.0 lets this phone in before the digits are compared, and hangs up when they are
+    // turned down there. So the pairing only counts once the session has stayed up for
+    // InteractionPolicy.VERIFY_OK_MS after the tap here (see pollPairingProgress).
     private var confirmVerifying = false
     private var confirmVerifyStartMs = 0L
     private var confirmVerifyFailed = false
-    private var confirmVerifyName: String = ""
-    private var confirmVerifyAuto: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -992,6 +991,7 @@ class MainActivity : Activity() {
         swCamera.isEnabled = on || supported
         val note = e.cameraNote
         tvCameraState.text = when {
+            on && e.cameraStuck -> getString(R.string.camera_state_stuck)
             on && e.cameraStreaming -> getString(R.string.camera_state_sharing, e.cameraPcName)
             on -> getString(R.string.camera_state_opening)
             e.cameraOffering -> getString(R.string.camera_state_waiting)
@@ -1000,7 +1000,7 @@ class MainActivity : Activity() {
             else -> getString(R.string.camera_card_desc)
         }
         tvCameraState.setTextColor(when {
-            on && e.cameraStreaming -> accent
+            on && e.cameraStreaming && !e.cameraStuck -> accent
             on || e.cameraOffering || (note != null && supported) -> warn
             else -> text2
         })
@@ -1310,10 +1310,15 @@ class MainActivity : Activity() {
             val speakerOn = e.speakerEnabled && only?.speakerRecv != false && only?.muted != true
             setSwitch(swMic, micOn)
             setSwitch(swSpeaker, speakerOn)
-            paintMeter(micSegs, e.micLevel, skin.accent, micOn)
-            paintMeter(spkSegs, e.speakerLevel, skin.sky, speakerOn)
-            tvMicDb.text = levelDb(if (micOn) e.micLevel else 0f)
-            tvSpkDb.text = levelDb(if (speakerOn) e.speakerLevel else 0f)
+            // The meters show what gets through, so they never move here for sound the PC does not take.
+            val pcMic = pcSilence(true, only?.pcMic ?: "")
+            val pcSpeaker = pcSilence(false, only?.pcSpeaker ?: "")
+            val micFlows = micOn && pcMic == null && !e.uplinkCallPaused
+            val speakerFlows = speakerOn && pcSpeaker == null
+            paintMeter(micSegs, e.micLevel, skin.accent, micFlows)
+            paintMeter(spkSegs, e.speakerLevel, skin.sky, speakerFlows)
+            tvMicDb.text = levelDb(if (micFlows) e.micLevel else 0f)
+            tvSpkDb.text = levelDb(if (speakerFlows) e.speakerLevel else 0f)
             // Each PC has a volume of its own, 70 % to begin with, set by the slider there. Worth
             // a word only when it is so low that the speaker seems broken.
             val volume = only?.let { Protocol.percentForGain(it.speakerVolume) } ?: 100
@@ -1336,12 +1341,14 @@ class MainActivity : Activity() {
                 e.uplinkCallPaused -> getString(R.string.mic_state_call_paused)
                 e.captureSilenced -> getString(R.string.mic_state_taken)
                 e.captureFaultActive -> "⚠ ${e.captureFaultText ?: getString(R.string.capture_fault_rebuilt)}"
+                pcMic != null -> pcMic
                 else -> getString(R.string.mic_state_sending)
             }
             tvMicState.setTextColor(when {
                 !micOn -> text2
                 e.uplinkCallPaused || e.captureSilenced -> warn
                 e.captureFaultActive -> error
+                pcMic != null -> warn
                 else -> accent
             })
             findViewById<TextView>(R.id.tvEchoStatus).text = echoStatusText()
@@ -1349,6 +1356,7 @@ class MainActivity : Activity() {
                 !speakerOn -> getString(R.string.speaker_card_desc)
                 e.downlinkFocusPaused -> getString(R.string.speaker_state_focus_paused)
                 e.playoutFaultActive -> "⚠ ${e.playoutFaultText ?: getString(R.string.playout_fault_default)}"
+                pcSpeaker != null -> pcSpeaker
                 e.downlinkDucked -> getString(R.string.speaker_state_ducked)
                 else -> getString(if (conn.size > 1) R.string.speaker_state_playing_mix else R.string.speaker_state_playing)
             }
@@ -1356,6 +1364,7 @@ class MainActivity : Activity() {
                 !speakerOn -> text2
                 e.downlinkFocusPaused -> warn
                 e.playoutFaultActive -> error
+                pcSpeaker != null -> warn
                 e.downlinkDucked -> text2
                 else -> sky
             })
@@ -1412,7 +1421,7 @@ class MainActivity : Activity() {
         // form, pin and connecting state are part of the signature so
         // density changes re-render in the same poll that causes them)
         val sig = views.joinToString("|") { v ->
-            "${v.deviceId}/${v.ip}/${v.paired}/${v.online}/${v.connected}/${(v.rttMs / 5).toInt()}/${v.autoConnect}/${v.micSend}/${v.speakerRecv}/${(v.speakerVolume * 20).toInt()}/${v.muted}/${v.autoPaused}/${v.justAutoConnected}/${v.name}/${formOf(v)}/${v.pinned}/${v.connecting}/${v.asking}"
+            "${v.deviceId}/${v.ip}/${v.paired}/${v.online}/${v.connected}/${(v.rttMs / 5).toInt()}/${v.autoConnect}/${v.micSend}/${v.speakerRecv}/${(v.speakerVolume * 20).toInt()}/${v.muted}/${v.autoPaused}/${v.justAutoConnected}/${v.name}/${formOf(v)}/${v.pinned}/${v.connecting}/${v.asking}/${v.pcMic}/${v.pcSpeaker}"
         } + "#flash$flashDeviceId"
         val cardsChanged = sig != lastCardSignature
         if (cardsChanged && now >= listAnimUntilMs && !draggingVolume) {
@@ -1430,6 +1439,15 @@ class MainActivity : Activity() {
         if (overlayDiscover.visibility == View.VISIBLE) refreshDiscoverSheet(views)
         refreshPairAsk(now)
         pollPairingProgress(now)
+    }
+
+    /** Why no sound flows although all is well here: the reason lies at the PC. */
+    private fun pcSilence(mic: Boolean, state: String): String? = when (state) {
+        "" -> null
+        "paused" -> getString(R.string.pc_paused)
+        "loop" -> getString(R.string.pc_speaker_loop)
+        "no_device" -> getString(if (mic) R.string.pc_mic_no_device else R.string.pc_speaker_no_device)
+        else -> getString(if (mic) R.string.pc_mic_off else R.string.pc_speaker_off)
     }
 
     /** Shared by the channel card and Settings. How it is done stands in the connection log. */
@@ -1480,12 +1498,11 @@ class MainActivity : Activity() {
 
     private fun confirmSession(): AudioEngine.Session? = confirmId?.let { AudioEngine.sessionOf(it) }
 
-    /** Ask this PC to pair. The question appears on its screen; once someone agrees there,
-     * both screens show a code to compare. */
+    /** Ask this PC to pair. Both screens then show the same digits to compare. */
     private fun requestPair(ip: String, deviceId: String?) {
         withReadyBridge {
             AudioEngine.pairAndConnect(ip, null)
-            awaitPairing(deviceId, R.string.pair_waiting)
+            awaitPairing(deviceId, R.string.chip_connecting)
         }
         if (overlayStack.current == InteractionPolicy.Overlay.DISCOVER) closeTopOverlay()
     }
@@ -1862,12 +1879,18 @@ class MainActivity : Activity() {
             row.addView(sw)
             return row
         }
+        fun pcNote(reason: String?) {
+            if (!v.connected || reason == null) return
+            channels.addView(TextView(this).apply { text = reason; setTextColor(warn); textSize = 12f })
+        }
         channels.addView(switchRow(getString(R.string.switch_mic_to_this_pc), v.micSend, null) { c ->
             v.deviceId?.let { AudioEngine.setMicSend(it, c) }
         })
+        if (v.micSend) pcNote(pcSilence(true, v.pcMic))
         channels.addView(switchRow(getString(R.string.switch_speaker_from_this_pc), v.speakerRecv, "sky") { c ->
             v.deviceId?.let { AudioEngine.setSpeakerRecv(it, c) }
         })
+        if (v.speakerRecv) pcNote(pcSilence(false, v.pcSpeaker))
 
         // per-device volume + mute
         val volRow = LinearLayout(this); volRow.orientation = LinearLayout.HORIZONTAL; volRow.gravity = Gravity.CENTER_VERTICAL
@@ -2146,11 +2169,7 @@ class MainActivity : Activity() {
     }
 
     private fun pollPairingProgress(now: Long) {
-        // B-05 verification watch: after 确认配对 the overlay stays up
-        // in a verifying state until the session proves itself for
-        // VERIFY_OK_MS; a drop inside the window surfaces the error bar
-        // (it used to stay GONE forever — audit R-A6) and offers a retry
-        // instead of the old silent optimistic close.
+        // A PC up to 3.2.0, see confirmVerifying.
         if (confirmVerifying && !confirmVerifyFailed) {
             val sess = confirmSession()
             when (InteractionPolicy.verifyOutcome(
@@ -2160,7 +2179,8 @@ class MainActivity : Activity() {
                 elapsedMs = now - confirmVerifyStartMs)) {
                 InteractionPolicy.VerifyOutcome.OK -> {
                     confirmVerifying = false
-                    finishConfirmSuccess()
+                    sess?.let { showPaired(it) }
+                    Toast.makeText(this, R.string.pair_confirm_there_too, Toast.LENGTH_LONG).show()
                 }
                 InteractionPolicy.VerifyOutcome.FAILED -> {
                     confirmVerifyFailed = true
@@ -2176,12 +2196,20 @@ class MainActivity : Activity() {
             }
             return
         }
-        // Read before the pending pairing: the engine sets that first and then ends the search.
+        // Read before the digits: the engine sets those first and then ends the search.
         val searching = AudioEngine.codeSearch != null
-        // a pending pair appeared -> verification confirm (§4.3)
-        val pending = AudioEngine.pendingPairSession()
-        if (pending != null && !confirmShown) showConfirm(pending)
-        if (confirmShown) return
+        val comparing = AudioEngine.comparingSession()
+        if (comparing != null) {
+            // Other digits belong to a new channel, where nothing is confirmed yet.
+            if (!confirmShown || comparing.pendingVerifyCode != confirmCode) showConfirm(comparing)
+            return
+        }
+        // Both have confirmed, or a scanned code has settled it.
+        AudioEngine.sessions.values.firstOrNull { it.pairedMs != 0L }?.let { showPaired(it); return }
+        if (confirmShown) {
+            if (!confirmVerifying) { confirmShown = false; hideAllOverlays() } // refreshUi says why (Session.notice)
+            return
+        }
         val waitingFor = awaitingId
         if (waitingFor != null) {
             val sess = AudioEngine.sessionOf(waitingFor)
@@ -2210,16 +2238,17 @@ class MainActivity : Activity() {
         bannerShownAtMs = System.currentTimeMillis()
     }
 
-    /** The pairing counts as done (verify watch OK): close the overlay
-     *  and run the success banner + card flash, with the name/auto text
-     *  captured at tap time. */
-    private fun finishConfirmSuccess() {
-        val did = confirmId
+    /** A new pairing is done: back to the home page, where a banner says so and its card lights up. */
+    private fun showPaired(s: AudioEngine.Session) {
+        s.pairedMs = 0L
         confirmShown = false
+        awaitPairing(null, awaitingHint)
+        pairSubmittedAtMs = 0L
         hideAllOverlays()
-        if (did != null) { flashDeviceId = did; flashUntilMs = System.currentTimeMillis() + 1000 }
-        tvBannerAutoText.text = getString(R.string.paired_banner, confirmVerifyName,
-            getString(if (confirmVerifyAuto) R.string.auto_on_word else R.string.auto_off_word))
+        flashDeviceId = s.deviceId
+        flashUntilMs = System.currentTimeMillis() + 1000
+        val auto = AudioEngine.registry[s.deviceId ?: ""]?.autoConnect == true
+        tvBannerAutoText.text = getString(R.string.paired_banner, s.name, getString(if (auto) R.string.auto_on_word else R.string.auto_off_word))
         bannerIps = emptyList()
         bannerAuto.visibility = View.VISIBLE
         bannerShownAtMs = System.currentTimeMillis()
@@ -2231,24 +2260,33 @@ class MainActivity : Activity() {
     }
 
     private fun showConfirm(s: AudioEngine.Session) {
-        confirmShown = true
+        confirmCode = s.pendingVerifyCode ?: return
         confirmId = s.deviceId
         awaitingId = null
         pairSubmittedAtMs = 0L
-        // Fresh confirm: reset the B-05 verify state and the button, and
-        // clear any error a previous failed attempt left behind.
         confirmVerifying = false
         confirmVerifyFailed = false
-        val btnPair = findViewById<Button>(R.id.btnConfirmPair)
-        btnPair.isEnabled = true
-        btnPair.text = getString(R.string.action_confirm_pair)
-        showOverlay(InteractionPolicy.Overlay.CONFIRM)
         findViewById<TextView>(R.id.tvConfirmName).text = "🖥  ${s.name}"
         findViewById<TextView>(R.id.tvConfirmSub).text = "${s.os.ifEmpty { getString(R.string.pc_default_name) }} · ${s.ip}"
-        val code = s.pendingVerifyCode ?: "------"
-        findViewById<TextView>(R.id.tvConfirmVerify).text = code.toCharArray().joinToString(" ")
-        findViewById<TextView>(R.id.tvConfirmError).visibility = View.GONE
+        findViewById<TextView>(R.id.tvConfirmVerify).text = confirmCode.chunked(3).joinToString(" ") // as on the PC
+        paintConfirm(s.agreedHere)
+        if (confirmShown) return // only the digits are new
+        confirmShown = true
         findViewById<Switch>(R.id.swAutoConfirm).isChecked = true
+        showOverlay(InteractionPolicy.Overlay.CONFIRM)
+    }
+
+    /** [agreed]: confirmed here, and now it is the PC's turn. */
+    private fun paintConfirm(agreed: Boolean) {
+        findViewById<TextView>(R.id.tvConfirmTitle).setText(if (agreed) R.string.confirm_title_pc else R.string.confirm_title)
+        findViewById<TextView>(R.id.tvConfirmHint).setText(if (agreed) R.string.confirm_hint_pc else R.string.confirm_hint)
+        findViewById<TextView>(R.id.tvConfirmError).visibility = View.GONE
+        findViewById<TextView>(R.id.btnConfirmCancel).setText(if (agreed) R.string.action_cancel else R.string.action_different)
+        findViewById<Switch>(R.id.swAutoConfirm).isEnabled = !agreed
+        val btn = findViewById<Button>(R.id.btnConfirmPair)
+        btn.setText(if (agreed) R.string.confirm_waiting else R.string.action_same)
+        btn.isEnabled = !agreed
+        btn.alpha = if (agreed) 0.5f else 1f
     }
 
     private fun wirePairingOverlays() {
@@ -2291,21 +2329,16 @@ class MainActivity : Activity() {
                 return@setOnClickListener
             }
             val auto = findViewById<Switch>(R.id.swAutoConfirm).isChecked
-            confirmVerifyName = sess?.name ?: getString(R.string.pc_default_name)
-            confirmVerifyAuto = auto
-            if (sess == null || !AudioEngine.confirmPairing(sess.ip, auto)) {
-                // B-05: nothing was registered (session/token gone) —
-                // surface it on the error bar instead of the old fake
-                // success close.
+            val olderPc = sess?.pendingPairToken != null
+            if (sess == null || !AudioEngine.confirmPairing(sess, confirmCode, auto)) {
+                // The digits are gone (the PC hung up): say so instead of closing as if it had worked.
                 errorBar.visibility = View.VISIBLE
                 if (Build.VERSION.SDK_INT >= 30) {
                     overlayConfirm.performHapticFeedback(HapticFeedbackConstants.REJECT)
                 }
                 return@setOnClickListener
             }
-            // Enter the verifying state — pollPairingProgress's watch
-            // closes via finishConfirmSuccess once the session has
-            // stayed up for VERIFY_OK_MS, or flips to the failed state.
+            if (!olderPc) { paintConfirm(true); return@setOnClickListener }
             confirmVerifying = true
             confirmVerifyStartMs = System.currentTimeMillis()
             confirmVerifyFailed = false

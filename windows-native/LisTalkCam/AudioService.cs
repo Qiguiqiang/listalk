@@ -86,6 +86,7 @@ public sealed class JitterWaveProvider : IWaveProvider
                     ? _engine.Jb.Pop() : null;
                 _curOff = 0;
                 if (_cur is not null) UpdateLevel(_cur);
+                else _engine.Stats.LevelOut *= 0.72; // nothing arrives: the meter must not stand still where it was
             }
             if (_cur is null)
             {
@@ -130,6 +131,7 @@ public sealed class AudioService : IDisposable
     private StreamResampler? _resampler;
     private readonly object _lifecycle = new();
     private volatile bool _running;
+    private bool _leaves; // whether the last frame went to the phone
     private int _builtRate = -1;
 
     public AudioDeviceInfo? CurrentInput { get; private set; }
@@ -257,11 +259,13 @@ public sealed class AudioService : IDisposable
         _capture.DataAvailable += OnCaptureData;
         _capture.RecordingStopped += (_, e) => { if (e.Exception is not null) Log?.Invoke(Loc.T($"[采集] 停止：{e.Exception.Message}", $"[Capture] Stopped: {e.Exception.Message}")); };
         _capture.StartRecording();
+        _engine.NoCapture = CaptureBlocked;
         // --- playout (phone mic -> PC output) ---
         var outDevice = FindDevice(output.Id);
         _playout = new WasapiOut(outDevice, AudioClientShareMode.Shared, true, 60);
         _playout.Init(new JitterWaveProvider(_engine, rateCode));
         _playout.Play();
+        _engine.NoPlayback = false;
         _builtRate = rateCode;
         _running = true;
         Log?.Invoke(Loc.T($"[设备] 送到手机的声音来自：{input.Name}", $"[Devices] Sound for the phone comes from: {input.Name}"));
@@ -276,18 +280,17 @@ public sealed class AudioService : IDisposable
         if (CaptureBlocked)
         { resampler.Clear(); return; } // contaminated source: never sent (5b)
         if (!_engine.Connected || _engine.Paused || !_engine.Settings.PcToPhone)
-        { resampler.Clear(); return; }
+        { resampler.Clear(); _engine.Stats.LevelIn = 0; return; }
         var fmt = capture.WaveFormat;
         var mono = DecodeMono(e.Buffer, e.BytesRecorded, fmt);
         if (mono.Length == 0) return;
-        // level (pre-resample, like Python's per-block RMS)
-        double sum = 0; foreach (var f in mono) sum += (double)f * f;
+        resampler.Push(mono);
+        while (resampler.ReadFrame() is { } frame) _leaves = _engine.SendAudioFrame(frame);
+        // The level of what leaves for the phone, not of what is merely recorded here.
+        double sum = 0; if (_leaves) foreach (var f in mono) sum += (double)f * f;
         double rms = Math.Sqrt(sum / mono.Length);
         var st = _engine.Stats;
         st.LevelIn = Math.Max(Math.Min(1.0, rms * 3.0), st.LevelIn * 0.72);
-        resampler.Push(mono);
-        while (resampler.ReadFrame() is { } frame)
-            _engine.SendAudioFrame(frame);
     }
 
     private static float[] DecodeMono(byte[] buf, int bytes, WaveFormat fmt)
@@ -366,6 +369,7 @@ public sealed class AudioService : IDisposable
         _playout = null;
         _resampler = null;
         CaptureBlocked = false;
+        _engine.NoCapture = _engine.NoPlayback = true;
     }
 
     public void Stop() { lock (_lifecycle) StopInternal(); }
