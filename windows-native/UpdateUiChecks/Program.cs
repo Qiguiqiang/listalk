@@ -66,9 +66,6 @@ cancelled.Cancel();
 try { UpdateChecker.FetchReportAsync(url, cancelled.Token).GetAwaiter().GetResult(); throw new Exception("cancel misreported"); }
 catch (OperationCanceledException) { Console.WriteLine("PASS cancellation is not reported as a network failure"); }
 
-
-Check(DeviceRowInteraction.IsCurrent(true, "id1", "id1") && !DeviceRowInteraction.IsCurrent(true, "id1", "id2") &&
-      !DeviceRowInteraction.IsCurrent(false, "id1", "id1"), "distinct devices never share the streaming badge");
 var pair = new Button();
 Loc.ApplySetting("en");
 DeviceRowInteraction.ShowPairRequested(pair, TimeSpan.FromMilliseconds(15));

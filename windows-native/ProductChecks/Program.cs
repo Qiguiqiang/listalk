@@ -26,7 +26,16 @@ Assert(AudioRoutePolicy.Pick(Array.Empty<AudioDeviceInfo>(), null) == null, "emp
 Assert(AudioRoutePolicy.Pick(new[] {speaker}, "removed") == null, "missing saved endpoint never falls back silently");
 Assert(AudioRoutePolicy.Pick(new[] {speaker}, "speakers") == speaker, "saved device restored on refresh");
 Assert(AudioRoutePolicy.Pick(new[] {loop, mix}, null, d => !d.IsLoopback) == mix, "first launch avoids conflicting route");
-Assert(!AudioRoutePolicy.CanOpen(false, mix, speaker) && !AudioRoutePolicy.CanOpen(true, null, speaker) && AudioRoutePolicy.CanOpen(true, mix, speaker), "service stop and incomplete routes never open audio");
+var cableIn = Dev("cin", "CABLE Input (VB-Audio Virtual Cable)", score: 100); var cableOut = Dev("cout", "CABLE Output (VB-Audio Virtual Cable)", score: 100);
+var secondIn = Dev("ain", "CABLE-A Input (VB-Audio Cable A)", score: 85); var secondOut = Dev("aout", "CABLE-A Output (VB-Audio Cable A)", score: 80);
+var played = Dev("loopback:speakers", speaker.Name, true, 120, true);
+Assert(AudioRoutePolicy.Loops(played, speaker) && AudioRoutePolicy.Loops(cableOut, cableIn) && AudioRoutePolicy.Loops(secondOut, secondIn) &&
+       !AudioRoutePolicy.Loops(secondOut, cableIn) && !AudioRoutePolicy.Loops(played, cableIn) && !AudioRoutePolicy.Loops(mix, speaker),
+       "listening in on the device a phone is heard on, or on the other end of that cable, is a loop");
+Assert(AudioRoutePolicy.Output(new[] {speaker, cableIn}, null) == cableIn && AudioRoutePolicy.Output(new[] {speaker}, null) == null && AudioRoutePolicy.Output(new[] {speaker, cableIn}, "speakers") == speaker,
+       "a phone's microphone goes to a virtual sound card, and out loud only when somebody has chosen that");
+Assert(AudioRoutePolicy.Input(new[] {cableOut, played, mix}, null, new[] {cableIn}) == played && AudioRoutePolicy.Input(new[] {cableOut, played, mix}, null, new[] {cableIn, speaker}) == mix &&
+       AudioRoutePolicy.Input(new[] {played, secondOut}, "aout", new[] {cableIn}) == secondOut, "a phone plays what this PC plays, unless a phone is heard there");
 
 // One version for both ends, and what it means.
 string root = AppContext.BaseDirectory;

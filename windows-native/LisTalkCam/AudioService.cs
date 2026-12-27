@@ -1,181 +1,123 @@
 using NAudio.CoreAudioApi;
+using NAudio.CoreAudioApi.Interfaces;
 using NAudio.Wave;
 
 namespace LisTalkCam;
 
-/// <summary>Continuous linear resampler: mono float in at inRate -> PCM16 frames out at outRate.</summary>
-public sealed class StreamResampler
+/// <summary>Continuous linear resampler: mono float at the rate of a device in, blocks of 10 ms at 48 kHz out.</summary>
+public sealed class StreamResampler(int inRate)
 {
     private readonly List<float> _buf = new();
     private double _readPos; // fractional index into _buf
-    private readonly object _lock = new();
-    public int InRate { get; set; }
-    public int OutRate { get; set; }
-
-    public StreamResampler(int inRate, int outRate) { InRate = inRate; OutRate = outRate; }
-    public void Clear() { lock (_lock) { _buf.Clear(); _readPos = 0; } }
 
     public void Push(ReadOnlySpan<float> mono)
     {
-        lock (_lock)
-        {
-            foreach (var f in mono) _buf.Add(f);
-            // keep buffer bounded (~500 ms)
-            int max = InRate / 2;
-            if (_buf.Count > max)
-            {
-                int drop = _buf.Count - max;
-                _buf.RemoveRange(0, drop);
-                _readPos = Math.Max(0, _readPos - drop);
-            }
-        }
+        foreach (var f in mono) _buf.Add(f);
+        int drop = _buf.Count - inRate / 2; // keeps at most half a second
+        if (drop <= 0) return;
+        _buf.RemoveRange(0, drop);
+        _readPos = Math.Max(0, _readPos - drop);
     }
 
-    /// <summary>One 10 ms PCM16 frame, or null if not enough input yet.</summary>
-    public byte[]? ReadFrame()
+    /// <summary>False when there is not enough for a whole block yet.</summary>
+    public bool Read(short[] block)
     {
-        lock (_lock)
+        double step = (double)inRate / PhoneSound.Rate;
+        if (_buf.Count < _readPos + (block.Length - 1) * step + 1) return false;
+        for (int i = 0; i < block.Length; i++)
         {
-            int outSamples = OutRate / 100;
-            double ratio = (double)InRate / OutRate;
-            double need = _readPos + (outSamples - 1) * ratio + 1;
-            if (_buf.Count < need) return null;
-            var bytes = new byte[outSamples * 2];
-            for (int i = 0; i < outSamples; i++)
-            {
-                double pos = _readPos + i * ratio;
-                int i0 = (int)pos;
-                double frac = pos - i0;
-                float a = _buf[i0];
-                float b = i0 + 1 < _buf.Count ? _buf[i0 + 1] : a;
-                float v = (float)(a + (b - a) * frac);
-                short s = (short)Math.Clamp(v * 32767f, short.MinValue, short.MaxValue);
-                bytes[i * 2] = (byte)(s & 0xFF);
-                bytes[i * 2 + 1] = (byte)((s >> 8) & 0xFF);
-            }
-            _readPos += outSamples * ratio;
-            int whole = (int)_readPos;
-            if (whole > 0) { _buf.RemoveRange(0, Math.Min(whole, _buf.Count)); _readPos -= whole; }
-            return bytes;
+            double pos = _readPos + i * step;
+            int at = (int)pos;
+            float a = _buf[at], b = at + 1 < _buf.Count ? _buf[at + 1] : a;
+            block[i] = (short)Math.Clamp((a + (b - a) * (float)(pos - at)) * 32767f, short.MinValue, short.MaxValue);
         }
+        _readPos += block.Length * step;
+        int whole = Math.Min((int)_readPos, _buf.Count);
+        _buf.RemoveRange(0, whole);
+        _readPos -= whole;
+        return true;
     }
 }
 
-/// <summary>IWaveProvider that pulls phone-mic frames from the jitter buffer (silence on underrun).</summary>
-public sealed class JitterWaveProvider : IWaveProvider
-{
-    private readonly BridgeEngine _engine;
-    public WaveFormat WaveFormat { get; }
-    private byte[]? _cur;
-    private int _curOff;
-
-    public JitterWaveProvider(BridgeEngine engine, int rateCode)
-    {
-        _engine = engine;
-        WaveFormat = new WaveFormat(Protocol.RateHz(rateCode), 16, 1);
-    }
-
-    public int Read(byte[] buffer, int offset, int count)
-    {
-        int written = 0;
-        while (written < count)
-        {
-            if (_cur is null || _curOff >= _cur.Length)
-            {
-                _cur = (_engine.Connected && !_engine.Paused && _engine.Settings.MicToPc)
-                    ? _engine.Jb.Pop() : null;
-                _curOff = 0;
-                if (_cur is not null) UpdateLevel(_cur);
-                else _engine.Stats.LevelOut *= 0.72; // nothing arrives: the meter must not stand still where it was
-            }
-            if (_cur is null)
-            {
-                // conceal with silence
-                int n = count - written;
-                Array.Clear(buffer, offset + written, n);
-                written += n;
-                break;
-            }
-            int take = Math.Min(_cur.Length - _curOff, count - written);
-            Array.Copy(_cur, _curOff, buffer, offset + written, take);
-            _curOff += take; written += take;
-        }
-        return count;
-    }
-
-    private void UpdateLevel(byte[] frame)
-    {
-        double sum = 0; int n = frame.Length / 2;
-        for (int i = 0; i < n; i++)
-        {
-            short s = (short)(frame[i * 2] | (frame[i * 2 + 1] << 8));
-            sum += (double)s * s;
-        }
-        double rms = n > 0 ? Math.Sqrt(sum / n) / 32768.0 : 0;
-        var st = _engine.Stats;
-        st.LevelOut = Math.Max(Math.Min(1.0, rms * 3.0), st.LevelOut * 0.72);
-    }
-}
+/// <summary>What one phone needs: the device its microphone is heard on, and the one whose sound it plays. Null:
+/// it is switched off, or there is no such device.</summary>
+internal sealed record AudioRoute(PhoneSession Phone, AudioDeviceInfo? Output, AudioDeviceInfo? Input);
 
 /// <summary>
-/// WASAPI audio via NAudio — the native replacement for the Python sounddevice layer.
-///  - Render: phone mic -> selected render endpoint (VB-CABLE Input preferred).
-///  - Capture: selected capture endpoint, or WASAPI loopback of a render endpoint
-///    (VB-CABLE Output / system output) -> phone.
+/// The sound cards of this PC, by way of WASAPI. Every device in use is opened once, however many phones share it:
+/// the microphones that go to the same device are mixed, and what one device plays or records goes to every phone
+/// that asks for it. A device nobody needs is closed again, so Windows shows no microphone in use for nothing.
 /// </summary>
 public sealed class AudioService : IDisposable
 {
     private readonly BridgeEngine _engine;
-    private IWaveIn? _capture;
-    private WasapiOut? _playout;
-    private StreamResampler? _resampler;
     private readonly object _lifecycle = new();
-    private volatile bool _running;
-    private bool _leaves; // whether the last frame went to the phone
-    private int _builtRate = -1;
-
-    public AudioDeviceInfo? CurrentInput { get; private set; }
-    public AudioDeviceInfo? CurrentOutput { get; private set; }
+    private readonly Dictionary<string, Sink> _sinks = new();
+    private readonly Dictionary<string, Source> _sources = new();
+    private volatile AudioRoute[] _routes = [];
+    private volatile PhoneSession[] _heard = []; // all whose microphone is on
+    private readonly Timer _again, _look;
+    private MMDeviceEnumerator? _windows;
+    private Watcher? _watcher;
+    private readonly HashSet<string> _told = new();
     public event Action<string>? Log;
-
-    /// <summary>True when the selected capture source structurally contains
-    /// the phone-mic render: capture runs but NOTHING is sent to the phone
-    /// until the user picks a clean source (defect 5b).</summary>
-    public bool CaptureBlocked { get; private set; }
-    public string? RoutingWarning => CaptureBlocked ? RoutingConflict(CurrentInput!, CurrentOutput!) : null;
-
-    /// <summary>
-    /// Structural loop check (defect 5b): does capturing from [input]
-    /// necessarily include what we render (the phone mic) into [output]?
-    /// Two hard cases: (1) loopback OF the very render endpoint the mic
-    /// plays into; (2) the two ends of the SAME single cable — with one
-    /// VB-CABLE, the mic renders into "CABLE Input" and everything on it
-    /// reappears at "CABLE Output", which the default scoring prefers as
-    /// the system-sound capture. That default pairing WAS the v2 loop.
-    /// </summary>
-    public static string? RoutingConflict(AudioDeviceInfo input, AudioDeviceInfo output)
-    {
-        if (input.IsLoopback && input.Id == "loopback:" + output.Id)
-            return Loc.Tr("采集源是手机麦克风输出设备的环回——手机的声音会被原样发回手机");
-        string inp = input.Name.ToLowerInvariant();
-        string outp = output.Name.ToLowerInvariant();
-        bool inCable = inp.Contains("cable output");
-        bool outCable = outp.Contains("cable input");
-        if (inCable && outCable)
-            return Loc.Tr("采集源与手机麦克风共用同一条虚拟线缆（CABLE Output ← CABLE Input）——手机麦克风会混入电脑声音被发回");
-        return null;
-    }
 
     public AudioService(BridgeEngine engine)
     {
         _engine = engine;
-        _engine.RateChanged += _ => { if (_running) Task.Run(Restart); };
+        _again = new Timer(_ => { if (_routes.Length != 0) Arrange(); });
+        _look = new Timer(_ => { Look(); Rearrange(); DevicesChanged?.Invoke(); });
+        engine.PhonesChanged += Rearrange;
+        Look();
+        if (AppConfig.LeavesDevicesAlone) return;
+        // A headset is plugged in, a virtual sound card installed, or Windows plays to another device from now on.
+        try
+        {
+            _windows = new MMDeviceEnumerator();
+            _windows.RegisterEndpointNotificationCallback(_watcher = new Watcher(() => _look.Change(700, Timeout.Infinite)));
+        }
+        catch (Exception ex) { StartupLog.Error("AudioService.Watch", ex); }
     }
+
+    private sealed class Watcher(Action changed) : IMMNotificationClient
+    {
+        public void OnDeviceStateChanged(string deviceId, DeviceState newState) => changed();
+        public void OnDeviceAdded(string deviceId) => changed();
+        public void OnDeviceRemoved(string deviceId) => changed();
+        public void OnDefaultDeviceChanged(DataFlow flow, Role role, string defaultDeviceId) => changed();
+        public void OnPropertyValueChanged(string deviceId, PropertyKey key) { }
+    }
+
+    // ---------------- the devices there are, and which one is whose ----------------
+
+    /// <summary>As of the last look: to record from, and to play to.</summary>
+    public IReadOnlyList<AudioDeviceInfo> Inputs { get; private set; } = [];
+    public IReadOnlyList<AudioDeviceInfo> Outputs { get; private set; } = [];
+    /// <summary>These have changed. Raised on a thread of its own.</summary>
+    public event Action? DevicesChanged;
+
+    /// <summary>Takes a moment: Windows asks every driver.</summary>
+    public void Look() => (Inputs, Outputs) = Enumerate();
+
+    /// <summary>Where this phone's microphone is heard. Null: the chosen device is gone, or nobody has chosen one and
+    /// there is no virtual sound card.</summary>
+    public AudioDeviceInfo? OutputFor(PhoneSession phone) => AudioRoutePolicy.Output(Outputs, phone.OutputId);
+
+    /// <summary>Whose sound this phone plays. Null: the chosen device is gone, or there is none at all.</summary>
+    public AudioDeviceInfo? InputFor(PhoneSession phone) => AudioRoutePolicy.Input(Inputs, phone.InputId,
+        _engine.Phones.Append(phone).Select(OutputFor).OfType<AudioDeviceInfo>().ToList());
+
+    /// <summary>What a phone says goes to [input] as well, so it is never sent to a phone (defect 5b).</summary>
+    public bool Conflict(AudioDeviceInfo input) =>
+        _engine.Phones.Any(p => p is { Connected: true, MicOn: true } && OutputFor(p) is { } output && AudioRoutePolicy.Loops(input, output));
+
+    /// <summary>What other apps have to pick as microphone: the recording end of a virtual cable.</summary>
+    public AudioDeviceInfo? MicEndOf(AudioDeviceInfo output) => Inputs.FirstOrDefault(d => AudioRoutePolicy.IsOtherEnd(d, output));
 
     /// <summary>The name to show. A speaker is in both lists: to play to, and to record what it plays.</summary>
     public static string Label(AudioDeviceInfo d) => d.IsLoopback ? d.Name + Loc.T("（环回）", " (Loopback)") : d.Name;
 
-    public (List<AudioDeviceInfo> inputs, List<AudioDeviceInfo> outputs) Enumerate()
+    private (List<AudioDeviceInfo> inputs, List<AudioDeviceInfo> outputs) Enumerate()
     {
         var inputs = new List<AudioDeviceInfo>();
         var outputs = new List<AudioDeviceInfo>();
@@ -202,7 +144,8 @@ public sealed class AudioService : IDisposable
                 string id = d.ID, name = d.FriendlyName;
                 if (AudioRoutePolicy.IsTestDriver(name)) continue;
                 outputs.Add(new AudioDeviceInfo { Id = id, Name = name, IsLoopback = false, Score = DeviceScoring.OutputScore(name), IsDefault = id == defOut });
-                inputs.Add(new AudioDeviceInfo { Id = "loopback:" + id, Name = name, IsLoopback = true, Score = DeviceScoring.InputScore(name + " loopback"), IsDefault = false });
+                // The sound of the PC is what comes out of the device that Windows plays to.
+                inputs.Add(new AudioDeviceInfo { Id = "loopback:" + id, Name = name, IsLoopback = true, Score = id == defOut ? 120 : DeviceScoring.InputScore("loopback"), IsDefault = id == defOut });
             }
         }
         catch (Exception ex)
@@ -213,165 +156,221 @@ public sealed class AudioService : IDisposable
         return (inputs, outputs);
     }
 
-    public AudioDeviceInfo? PickInput(List<AudioDeviceInfo> inputs, string? savedId, AudioDeviceInfo? avoidTwinOf = null) =>
-        AudioRoutePolicy.Pick(inputs, savedId, d => avoidTwinOf is null || RoutingConflict(d, avoidTwinOf) is null);
-    public AudioDeviceInfo? PickOutput(List<AudioDeviceInfo> outputs, string? savedId) =>
-        AudioRoutePolicy.Pick(outputs, savedId);
+    // ---------------- which devices are open ----------------
 
-    private static MMDevice FindDevice(string id)
+    private readonly object _deciding = new();
+    /// <summary>Every connected phone is heard, and hears, as its card says. Call it as often as you like: nothing
+    /// happens while nothing has changed. Opening a device takes a moment, so that is done on another thread.</summary>
+    public void Rearrange()
     {
-        using var en = new MMDeviceEnumerator();
-        return en.GetDevice(id);
+        lock (_deciding)
+        {
+            var routes = !_engine.Running || AppConfig.LeavesDevicesAlone ? [] : _engine.Phones
+                .Where(p => p is { Connected: true, AwaitingVerify: false })
+                .Select(p => new AudioRoute(p, p.MicOn ? OutputFor(p) : null, p.SpeakerOn ? InputFor(p) : null)).ToArray();
+            if (routes.SequenceEqual(_routes)) return;
+            _routes = routes;
+        }
+        Task.Run(Arrange);
     }
 
-    public void Start(AudioDeviceInfo input, AudioDeviceInfo output)
+    private void Arrange()
     {
         lock (_lifecycle)
         {
-            StopInternal();
-            if (!_engine.Running) return;
-            try { Open(input, output); }
-            catch
+            var routes = _routes;
+            var loops = routes.Where(r => r.Input is { } i && routes.Any(o => o.Output is { } to && AudioRoutePolicy.Loops(i, to))).ToList();
+            foreach (var r in loops)
+                Say(Loc.T($"[设备] {Label(r.Input!)} 里也有手机的声音，不会再发给手机", $"[Devices] {Label(r.Input!)} also carries what the phone says, so it is not sent to the phone"));
+            routes = routes.Select(r => loops.Contains(r) ? r with { Input = null } : r).ToArray();
+            _heard = routes.Where(r => r.Output is not null).Select(r => r.Phone).ToArray();
+            bool missing = false;
+            Set(_sinks, routes.Where(r => r.Output is not null).GroupBy(r => r.Output!.Id).ToDictionary(g => g.Key, g => (g.First().Output!, g.Select(r => r.Phone).ToArray())), d => new Sink(d.Id));
+            Set(_sources, routes.Where(r => r.Input is not null).GroupBy(r => r.Input!.Id).ToDictionary(g => g.Key, g => (g.First().Input!, g.Select(r => r.Phone).ToArray())), d => new Source(this, d));
+            foreach (var r in _routes)
             {
-                // A capture may have already started before playout failed.
-                StopInternal();
-                throw;
+                r.Phone.NoPlayback = r.Phone.MicOn && (r.Output is null || !_sinks.ContainsKey(r.Output.Id));
+                r.Phone.NoCapture = r.Phone.SpeakerOn && !routes.Any(o => o.Phone == r.Phone && o.Input is { } i && _sources.ContainsKey(i.Id));
             }
-        }
-    }
+            // Unplugged, taken by another program, or the audio service was restarted: it may come back.
+            if (missing) _again.Change(3000, Timeout.Infinite);
 
-    private void Open(AudioDeviceInfo input, AudioDeviceInfo output)
-    {
-        CurrentInput = input; CurrentOutput = output;
-        // Defect 5b enforcement: a capture source that contains the mic
-        // render is blocked from sending (with a loud warning), never
-        // silently looped back to the phone.
-        CaptureBlocked = RoutingConflict(input, output) is not null;
-        if (CaptureBlocked)
-            Log?.Invoke(Loc.T($"[路由警告] {RoutingWarning}。已阻止把该采集源发给手机，请改选采集设备（例如扬声器环回）。", $"[Routing] {RoutingWarning}. This source is not sent to the phone; choose another one, such as the speakers."));
-        int rateCode = _engine.RateCode;
-        // --- capture (PC sound -> phone) ---
-        string capId = input.IsLoopback ? input.Id["loopback:".Length..] : input.Id;
-        var capDevice = FindDevice(capId);
-        _capture = input.IsLoopback ? new WasapiLoopbackCapture(capDevice) : new WasapiCapture(capDevice, true, 20);
-        var fmt = _capture.WaveFormat;
-        _resampler = new StreamResampler(fmt.SampleRate, Protocol.RateHz(rateCode));
-        _capture.DataAvailable += OnCaptureData;
-        _capture.RecordingStopped += (_, e) => { if (e.Exception is not null) Log?.Invoke(Loc.T($"[采集] 停止：{e.Exception.Message}", $"[Capture] Stopped: {e.Exception.Message}")); };
-        _capture.StartRecording();
-        _engine.NoCapture = CaptureBlocked;
-        // --- playout (phone mic -> PC output) ---
-        var outDevice = FindDevice(output.Id);
-        _playout = new WasapiOut(outDevice, AudioClientShareMode.Shared, true, 60);
-        _playout.Init(new JitterWaveProvider(_engine, rateCode));
-        _playout.Play();
-        _engine.NoPlayback = false;
-        _builtRate = rateCode;
-        _running = true;
-        Log?.Invoke(Loc.T($"[设备] 送到手机的声音来自：{input.Name}", $"[Devices] Sound for the phone comes from: {input.Name}"));
-        Log?.Invoke(Loc.T($"[设备] 手机的声音播放到：{output.Name}", $"[Devices] Sound from the phone goes to: {output.Name}"));
-    }
-
-    private void OnCaptureData(object? sender, WaveInEventArgs e)
-    {
-        var resampler = _resampler;
-        if (!_running || resampler is null || sender is not IWaveIn capture ||
-            !ReferenceEquals(capture, _capture) || e.BytesRecorded == 0) return;
-        if (CaptureBlocked)
-        { resampler.Clear(); return; } // contaminated source: never sent (5b)
-        if (!_engine.Connected || _engine.Paused || !_engine.Settings.PcToPhone)
-        { resampler.Clear(); _engine.Stats.LevelIn = 0; return; }
-        var fmt = capture.WaveFormat;
-        var mono = DecodeMono(e.Buffer, e.BytesRecorded, fmt);
-        if (mono.Length == 0) return;
-        resampler.Push(mono);
-        while (resampler.ReadFrame() is { } frame) _leaves = _engine.SendAudioFrame(frame);
-        // The level of what leaves for the phone, not of what is merely recorded here.
-        double sum = 0; if (_leaves) foreach (var f in mono) sum += (double)f * f;
-        double rms = Math.Sqrt(sum / mono.Length);
-        var st = _engine.Stats;
-        st.LevelIn = Math.Max(Math.Min(1.0, rms * 3.0), st.LevelIn * 0.72);
-    }
-
-    private static float[] DecodeMono(byte[] buf, int bytes, WaveFormat fmt)
-    {
-        int ch = Math.Max(1, fmt.Channels);
-        var outList = new List<float>();
-        if (fmt.Encoding == WaveFormatEncoding.IeeeFloat && fmt.BitsPerSample == 32)
-        {
-            int frames = bytes / 4 / ch;
-            for (int i = 0; i < frames; i++)
+            void Set<T>(Dictionary<string, T> open, Dictionary<string, (AudioDeviceInfo Device, PhoneSession[] Phones)> wanted, Func<AudioDeviceInfo, T> make) where T : Endpoint
             {
-                float acc = 0;
-                for (int c = 0; c < ch; c++) acc += BitConverter.ToSingle(buf, (i * ch + c) * 4);
-                outList.Add(acc / ch);
-            }
-        }
-        else if (fmt.BitsPerSample == 16)
-        {
-            int frames = bytes / 2 / ch;
-            for (int i = 0; i < frames; i++)
-            {
-                float acc = 0;
-                for (int c = 0; c < ch; c++) acc += (short)(buf[(i * ch + c) * 2] | (buf[(i * ch + c) * 2 + 1] << 8)) / 32768f;
-                outList.Add(acc / ch);
-            }
-        }
-        else if (fmt.BitsPerSample == 24)
-        {
-            int frames = bytes / 3 / ch;
-            for (int i = 0; i < frames; i++)
-            {
-                float acc = 0;
-                for (int c = 0; c < ch; c++)
+                foreach (var (id, e) in open.ToList())
+                    if (!wanted.ContainsKey(id) || e.Dead) { open.Remove(id); e.Dispose(); }
+                foreach (var (id, (device, phones)) in wanted)
                 {
-                    int o = (i * ch + c) * 3;
-                    int v = buf[o] | (buf[o + 1] << 8) | (buf[o + 2] << 16);
-                    if ((v & 0x800000) != 0) v |= unchecked((int)0xFF000000);
-                    acc += v / 8388608f;
+                    if (open.TryGetValue(id, out var e)) { e.Phones = phones; continue; }
+                    try
+                    {
+                        e = make(device);
+                        e.Phones = phones;
+                        e.Stopped = why => { Say(Loc.T($"[设备] {device.Name} 停止了：{why}", $"[Devices] {device.Name} stopped: {why}")); _again.Change(500, Timeout.Infinite); };
+                        e.Start();
+                        open[id] = e;
+                        lock (_told) _told.Clear();
+                        Log?.Invoke(e is Sink ? Loc.T($"[设备] 手机的声音播放到：{device.Name}", $"[Devices] Sound from the phone goes to: {device.Name}")
+                            : Loc.T($"[设备] 送到手机的声音来自：{device.Name}", $"[Devices] Sound for the phone comes from: {device.Name}"));
+                    }
+                    catch (Exception ex)
+                    {
+                        e?.Dispose();
+                        missing = true;
+                        Say(Loc.T($"[设备] {device.Name} 打不开：{ex.Message}", $"[Devices] {device.Name} could not be opened: {ex.Message}"));
+                    }
                 }
-                outList.Add(acc / ch);
             }
         }
-        else if (fmt.BitsPerSample == 32) // PCM int32
+    }
+
+    /// <summary>Trying again every few seconds must not fill the log.</summary>
+    private void Say(string line)
+    {
+        lock (_told) if (!_told.Add(line)) return;
+        Log?.Invoke(line);
+    }
+
+    public void Dispose()
+    {
+        try { if (_watcher is not null) _windows!.UnregisterEndpointNotificationCallback(_watcher); } catch { }
+        _look.Dispose();
+        _routes = [];
+        Arrange();
+        _again.Dispose();
+    }
+
+    // ---------------- the devices ----------------
+
+    private abstract class Endpoint : IDisposable
+    {
+        public volatile PhoneSession[] Phones = [];
+        public volatile bool Dead;
+        public Action<string>? Stopped;
+        protected bool Closing;
+        protected void OnStopped(object? sender, StoppedEventArgs e)
         {
-            int frames = bytes / 4 / ch;
-            for (int i = 0; i < frames; i++)
+            if (Closing) return;
+            Dead = true;
+            Stopped?.Invoke(e.Exception?.Message ?? "");
+        }
+        protected static MMDevice Find(string id) { using var en = new MMDeviceEnumerator(); return en.GetDevice(id); }
+        public abstract void Start();
+        public abstract void Dispose();
+    }
+
+    /// <summary>A device to play to, and the phones that are heard on it.</summary>
+    private sealed class Sink : Endpoint, IWaveProvider
+    {
+        private readonly WasapiOut _out;
+        private readonly short[] _mix = new short[PhoneSound.Block];
+        private int _left; // samples of the block that are still to be fetched
+        public WaveFormat WaveFormat { get; } = new(PhoneSound.Rate, 16, 1);
+
+        public Sink(string id)
+        {
+            _out = new WasapiOut(Find(id), AudioClientShareMode.Shared, true, 60);
+            _out.PlaybackStopped += OnStopped;
+        }
+        public override void Start() { _out.Init(this); _out.Play(); }
+
+        public int Read(byte[] buffer, int offset, int count)
+        {
+            for (int done = 0; done < count;)
             {
-                float acc = 0;
-                for (int c = 0; c < ch; c++) acc += BitConverter.ToInt32(buf, (i * ch + c) * 4) / 2147483648f;
-                outList.Add(acc / ch);
+                if (_left == 0) { Next(); _left = _mix.Length; }
+                int take = Math.Min(_left, (count - done) / 2);
+                if (take == 0) break;
+                Buffer.BlockCopy(_mix, (_mix.Length - _left) * 2, buffer, offset + done, take * 2);
+                _left -= take; done += take * 2;
+            }
+            return count;
+        }
+
+        private void Next()
+        {
+            var phones = Phones;
+            var sounds = new PhoneSound[phones.Length];
+            for (int i = 0; i < phones.Length; i++) { phones[i].Listen(Environment.TickCount64); sounds[i] = phones[i].Sound; }
+            MicMix.Mix(sounds, _mix);
+        }
+
+        public override void Dispose()
+        {
+            Closing = true;
+            try { _out.Stop(); } catch { }
+            try { _out.Dispose(); } catch { }
+        }
+    }
+
+    /// <summary>A device to record from, or to listen in on, and the phones that play it.</summary>
+    private sealed class Source : Endpoint
+    {
+        private readonly AudioService _all;
+        private readonly WasapiCapture _in;
+        private readonly StreamResampler _resampler;
+        private readonly short[] _block = new short[PhoneSound.Block];
+
+        public Source(AudioService all, AudioDeviceInfo device)
+        {
+            _all = all;
+            _in = device.IsLoopback ? new WasapiLoopbackCapture(Find(device.Id["loopback:".Length..])) : new WasapiCapture(Find(device.Id), true, 20);
+            _resampler = new StreamResampler(_in.WaveFormat.SampleRate);
+            _in.DataAvailable += OnData;
+            _in.RecordingStopped += OnStopped;
+        }
+        public override void Start() => _in.StartRecording();
+
+        private void OnData(object? sender, WaveInEventArgs e)
+        {
+            if (e.BytesRecorded == 0 || Closing) return;
+            _resampler.Push(DecodeMono(e.Buffer, e.BytesRecorded, _in.WaveFormat));
+            while (_resampler.Read(_block))
+            {
+                long now = Environment.TickCount64;
+                double sum = 0;
+                foreach (short s in _block) sum += (double)s * s;
+                double rms = Math.Sqrt(sum / _block.Length) / 32768;
+                int players = 0; PhoneSession? player = null;
+                foreach (var p in Phones)
+                    if (p.Play(_block, rms, now) && p.SilentSpeaker.Length == 0) { players++; player = p; }
+                // The others in the room hear these phones as well. Each removes only its own loudspeaker by itself.
+                if (players > 0)
+                    foreach (var p in _all._heard)
+                        if (players > 1 || p != player) p.Sound.OthersPlay(_block, this, now);
             }
         }
-        return outList.ToArray();
-    }
 
-    private void Restart()
-    {
-        lock (_lifecycle)
+        public override void Dispose()
         {
-            if (!_running || !_engine.Running || CurrentInput is null || CurrentOutput is null ||
-                _builtRate == _engine.RateCode) return;
-            try { Start(CurrentInput, CurrentOutput); }
-            catch (Exception ex) { Log?.Invoke(Loc.T($"[音频] 采样率切换重启失败：{ex.Message}", $"[Audio] Could not restart at the new sample rate: {ex.Message}")); }
+            Closing = true;
+            _in.DataAvailable -= OnData;
+            try { _in.StopRecording(); } catch { }
+            try { _in.Dispose(); } catch { }
         }
     }
 
-    private void StopInternal()
+    internal static float[] DecodeMono(byte[] buf, int bytes, WaveFormat fmt)
     {
-        _running = false;
-        if (_capture != null) _capture.DataAvailable -= OnCaptureData;
-        try { _capture?.StopRecording(); } catch { }
-        try { _capture?.Dispose(); } catch { }
-        _capture = null;
-        try { _playout?.Stop(); } catch { }
-        try { _playout?.Dispose(); } catch { }
-        _playout = null;
-        _resampler = null;
-        CaptureBlocked = false;
-        _engine.NoCapture = _engine.NoPlayback = true;
+        int ch = Math.Max(1, fmt.Channels), size = fmt.BitsPerSample / 8;
+        if (size is < 2 or > 4) return [];
+        bool isFloat = size == 4 && fmt.Encoding == WaveFormatEncoding.IeeeFloat;
+        var mono = new float[bytes / size / ch];
+        for (int i = 0; i < mono.Length; i++)
+        {
+            float sum = 0;
+            for (int c = 0; c < ch; c++)
+            {
+                int at = (i * ch + c) * size;
+                sum += isFloat ? BitConverter.ToSingle(buf, at) : size switch
+                {
+                    2 => BitConverter.ToInt16(buf, at) / 32768f,
+                    3 => ((buf[at] | buf[at + 1] << 8 | (sbyte)buf[at + 2] << 16)) / 8388608f,
+                    _ => BitConverter.ToInt32(buf, at) / 2147483648f,
+                };
+            }
+            mono[i] = sum / ch;
+        }
+        return mono;
     }
-
-    public void Stop() { lock (_lifecycle) StopInternal(); }
-    public void Dispose() => Stop();
 }

@@ -16,6 +16,10 @@ import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
 import android.os.Build
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
+import android.system.StructPollfd
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
@@ -176,6 +180,8 @@ object AudioEngine {
         @Volatile var videoWanted = false
         @Volatile var cameraRequestId = ""
         @Volatile var cameraRequestMs = 0L
+        /** What other apps on that PC list this phone's picture as. */
+        @Volatile var cameraNameThere = CAMERA_ON_PC
         @Volatile var cameraEndedId = ""
         @Volatile var cameraEndedReason: String? = null
         @Volatile var lastKeyframeReqMs = 0L
@@ -485,6 +491,8 @@ object AudioEngine {
     /** Cross-subnet sweep pacing (v2.2.3 FB-6): probes per 1 s adapt
      *  tick, and the idle pause between two full sweep cycles. */
     private const val SWEEP_BATCH_PER_TICK = 30
+    /** The first pass is the one somebody is waiting for. */
+    private const val SWEEP_BATCH_FIRST = 80
     private const val SWEEP_CYCLE_PAUSE_MS = 5_000L
     /** Absences at least this long count as "离开后回归" for the ASK prompt. */
     private const val LONG_ABSENCE_MS = 600_000L // 10 min
@@ -915,15 +923,17 @@ object AudioEngine {
     // Broadcast/mDNS cannot cross the routers between Gray's routed
     // subnets (192.168.23/88/99.0/24). The sweep unicasts the SAME
     // DISCOVER packet to every host of the candidate /24s computed by
-    // SubnetSweep.kt (local interfaces + paired last IPs + user extras);
+    // SubnetSweep.kt (local interfaces + paired last IPs + user extras +
+    // the networks behind a VPN);
     // a PC answers exactly as it does to broadcast. Pure logic + bounds
     // live in SubnetSweep.kt / SweepPlan (JVM-tested, tools/TestSweep.kt).
     @Volatile var extraSubnetsRaw: String = ""
     private val sweepPlan = SweepPlan()
     @Volatile private var sweepSig = ""
+    private var sweepFirst = 0
     private var sweepCycleDoneAtMs = 0L
 
-    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var networkCallbacks = emptyList<ConnectivityManager.NetworkCallback>()
     @Volatile private var boundRoute: RecoveryPolicy.LanRoute? = null
     private var nextBindCheckMs = 0L
     private var sawLanLoss = false
@@ -952,7 +962,7 @@ object AudioEngine {
     // "sweep works, automatic discovery doesn't" pattern. Both locks are
     // held for exactly the engine's lifetime (start -> stop).
     private var multicastLock: android.net.wifi.WifiManager.MulticastLock? = null
-    private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
+    private var wifiLocks = emptyList<android.net.wifi.WifiManager.WifiLock>()
     /** Per-channel discovery counters + verdict inputs (§5.4). */
     val diag = DiscoveryDiag.Counters()
     @Volatile private var engineStartedMs = 0L
@@ -1110,33 +1120,30 @@ object AudioEngine {
     private fun registerNetworkCallback() {
         val ctx = appContext ?: return
         val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
-        val cb = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) = maybeNetworkChanged()
-            override fun onLost(network: Network) = maybeNetworkChanged()
-            override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) = maybeNetworkChanged()
-            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = maybeNetworkChanged()
-        }
-        networkCallback = cb
-        try {
-            cm.registerNetworkCallback(
-                NetworkRequest.Builder()
-                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                    .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
-                    .build(),
-                cb
-            )
-        } catch (e: Exception) {
-            Log.w(TAG, "network callback register failed: ${e.message}")
+        val lan = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+        val vpn = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_VPN)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) // asked for unless taken out
+        networkCallbacks = listOf(lan, vpn).mapNotNull { wanted ->
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) = maybeNetworkChanged()
+                override fun onLost(network: Network) = maybeNetworkChanged()
+                override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) = maybeNetworkChanged()
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = maybeNetworkChanged()
+            }
+            try { cm.registerNetworkCallback(wanted.build(), cb); cb } catch (e: Exception) {
+                Log.w(TAG, "network callback register failed: ${e.message}")
+                null
+            }
         }
     }
 
     private fun unregisterNetworkCallback() {
-        val cb = networkCallback ?: return
-        networkCallback = null
-        try {
-            val cm = appContext?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            cm?.unregisterNetworkCallback(cb)
-        } catch (_: Exception) {}
+        val cm = appContext?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        for (cb in networkCallbacks) try { cm?.unregisterNetworkCallback(cb) } catch (_: Exception) {}
+        networkCallbacks = emptyList()
     }
 
     @Synchronized private fun maybeNetworkChanged() {
@@ -1223,10 +1230,19 @@ object AudioEngine {
     // to this phone's address in there: that is what sorts the answers.
 
     private class Tunnel(val network: Network, val ip: String, val socket: DatagramSocket,
-                         val lan: List<RoutePick.Prefix>, val routes: List<RoutePick.Prefix>)
+                         val lan: List<RoutePick.Prefix>, val routes: List<RoutePick.Prefix>, dns: List<Int>) {
+        val hosts = TunnelNets.hosts(routes)
+        val routers = TunnelNets.routers(routes)
+        /** What there is behind it, as far as its routes tell and the routers have answered. */
+        @Volatile var nets = TunnelNets.subnets(routes, dns)
+        @Volatile var found = emptyList<Int>()
+        var rounds = 0
+        var askedMs = 0L
+    }
     @Volatile private var tunnel: Tunnel? = null
-    /** Address -> it answered through the tunnel (true) or over the Wi-Fi (false). */
-    private val answeredVia = ConcurrentHashMap<String, Boolean>()
+    private class Heard(val tunnelled: Boolean, val ms: Long)
+    /** Address -> which way it last answered. */
+    private val answeredVia = ConcurrentHashMap<String, Heard>()
     private var tunnelTrouble = ""
 
     private fun prefixesOf(lp: LinkProperties?): List<RoutePick.Prefix> {
@@ -1245,13 +1261,16 @@ object AudioEngine {
         if (!running) return
         val cm = appContext?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
         var network: Network? = null; var ip = ""; var routes = emptyList<RoutePick.Prefix>(); var lan = emptyList<RoutePick.Prefix>()
+        var dns = emptyList<Int>()
         try {
             for (n in cm.allNetworks) {
                 if (cm.getNetworkCapabilities(n)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true) continue
                 val lp = cm.getLinkProperties(n) ?: continue
                 ip = lp.linkAddresses.map { it.address }.filterIsInstance<java.net.Inet4Address>()
                     .firstOrNull { !it.isLoopbackAddress }?.hostAddress ?: continue
-                network = n; routes = prefixesOf(lp); break
+                network = n; routes = prefixesOf(lp)
+                dns = lp.dnsServers.mapNotNull { d -> d.hostAddress?.let(SubnetSweep::parseIpv4) }
+                break
             }
             lan = lanNetwork()?.let { prefixesOf(cm.getLinkProperties(it)) } ?: emptyList()
         } catch (_: Exception) {}
@@ -1277,11 +1296,51 @@ object AudioEngine {
             return
         }
         tunnelTrouble = ""
-        val opened = Tunnel(way, ip, sock, lan, routes)
+        val opened = Tunnel(way, ip, sock, lan, routes, dns)
         tunnel = opened
-        trace("TUNNEL_UP local=$ip routes=${routes.size}")
+        trace("TUNNEL_UP local=$ip routes=${routes.size} behind=${opened.nets.joinToString { SubnetSweep.formatIpv4(it) }}")
         thread(name = "ab-recv-vpn") { receiveFrom(true) { opened.socket.takeIf { tunnel === opened } } }
         lastAddressProbeMs = 0L
+    }
+
+    /** Its routes do not say which networks are behind the tunnel: see whose routers answer. */
+    private fun searchBehind(t: Tunnel, nowMs: Long) {
+        // A VPN that has only just come up may not pass anything yet, so one round is not enough.
+        val pause = if (t.rounds < 3) 5_000L else if (t.found.isEmpty()) 60_000L else return
+        if (t.routers.isEmpty() || nowMs - t.askedMs < pause) return
+        t.askedMs = nowMs; t.rounds++
+        thread(name = "ab-routers") {
+            ping(t.network, t.routers) { answered ->
+                val found = TunnelNets.found(answered) - t.nets.toSet()
+                if (found.isEmpty()) return@ping
+                t.found += found; t.nets += found
+                trace("TUNNEL_NETS ${found.joinToString { SubnetSweep.formatIpv4(it) }}")
+            }
+        }
+    }
+
+    /** Pings all of these within a few seconds, and tells every now and then who has answered so far. */
+    private fun ping(network: Network, targets: List<Int>, tell: (Set<Int>) -> Unit) {
+        val answered = HashSet<Int>()
+        val fd = try { Os.socket(OsConstants.AF_INET, OsConstants.SOCK_DGRAM, OsConstants.IPPROTO_ICMP) } catch (_: ErrnoException) { return }
+        try {
+            network.bindSocket(fd)
+            val echo = ByteArray(16).also { it[0] = 8 } // the system fills in the rest
+            val answer = ByteArray(64); val from = java.net.InetSocketAddress(0)
+            val ready = arrayOf(StructPollfd().also { it.fd = fd; it.events = OsConstants.POLLIN.toShort() })
+            fun collect(ms: Int) {
+                while (running && Os.poll(ready, ms) > 0) {
+                    Os.recvfrom(fd, answer, 0, answer.size, 0, from)
+                    if (answer[0].toInt() == 0) from.address?.hostAddress?.let(SubnetSweep::parseIpv4)?.let { answered.add(it) }
+                }
+            }
+            for ((i, ip) in targets.withIndex()) {
+                try { Os.sendto(fd, echo, 0, echo.size, 0, InetAddress.getByName(SubnetSweep.formatIpv4(ip)), 0) } catch (_: ErrnoException) {}
+                if (i % 256 == 255 || i == targets.lastIndex) { collect(400); tell(answered) } else if (i % 8 == 7) collect(20)
+            }
+        } catch (e: Exception) {
+            trace("PING_FAILED error=${e.javaClass.simpleName}")
+        } finally { try { Os.close(fd) } catch (_: ErrnoException) {} }
     }
 
     /** One datagram on its way, over the Wi-Fi or through the tunnel, whichever leads there. */
@@ -1290,7 +1349,7 @@ object AudioEngine {
         val main = socket; val t = tunnel
         if (t == null) { sends.send(main ?: throw java.net.SocketException("closed"), packet); return }
         val host = addr.hostAddress ?: ""
-        val way = when (answeredVia[host]) {
+        val way = when (answeredVia[host]?.tunnelled) {
             true -> RoutePick.Way.TUNNEL
             false -> RoutePick.Way.LAN
             null -> SubnetSweep.parseIpv4(host)?.let { RoutePick.pick(it, t.lan, t.routes) } ?: RoutePick.Way.LAN
@@ -1311,14 +1370,19 @@ object AudioEngine {
     private class Scanned(val ips: List<String>, val untilMs: Long)
     private val scannedCodes = ConcurrentHashMap<String, Scanned>()
 
-    /** A PC that is not heard is asked at every address it is known to have; the one that answers is used. */
+    /** A PC that is not heard is asked at every address it is known to have; the one that answers is used.
+     * One that has only just gone quiet is asked where it was, see [RecoveryPolicy.askAgain]. */
     private fun probeKnownAddresses(nowMs: Long) {
-        if (nowMs - lastAddressProbeMs < 3000) return
-        lastAddressProbeMs = nowMs
         val targets = LinkedHashSet<String>()
-        fun quiet(id: String) = !peerDirectory.isFresh(id, nowMs) && sessions.values.none { it.deviceId == id && it.connected }
-        for (d in registry.values) if (quiet(d.deviceId)) targets.addAll(d.ips)
-        for ((id, code) in scannedCodes) if (nowMs > code.untilMs) scannedCodes.remove(id) else if (quiet(id)) targets.addAll(code.ips)
+        fun connected(id: String) = sessions.values.any { it.deviceId == id && it.connected }
+        if (sweepActive(nowMs)) for ((id, heardMs) in presence)
+            if (RecoveryPolicy.askAgain(nowMs, heardMs) && !connected(id)) presenceIp[id]?.let { targets.add(it) }
+        if (nowMs - lastAddressProbeMs >= 3000) {
+            lastAddressProbeMs = nowMs
+            fun quiet(id: String) = !peerDirectory.isFresh(id, nowMs) && !connected(id)
+            for (d in registry.values) if (quiet(d.deviceId)) targets.addAll(d.ips)
+            for ((id, code) in scannedCodes) if (nowMs > code.untilMs) scannedCodes.remove(id) else if (quiet(id)) targets.addAll(code.ips)
+        }
         if (targets.isEmpty()) return
         val bytes = discoverPacket()
         for (ip in targets) try {
@@ -1338,15 +1402,12 @@ object AudioEngine {
                 lock.acquire()
                 multicastLock = lock
             }
-            if (wifiLock == null) {
-                @Suppress("DEPRECATION")
-                val mode = if (Build.VERSION.SDK_INT >= 29)
-                    android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY
-                else android.net.wifi.WifiManager.WIFI_MODE_FULL
-                val lock = wm.createWifiLock(mode, "listalkcam-engine")
-                lock.setReferenceCounted(false)
-                lock.acquire()
-                wifiLock = lock
+            // The low-latency one only counts while the app is in front with the screen on.
+            @Suppress("DEPRECATION")
+            val modes = listOf(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF) +
+                if (Build.VERSION.SDK_INT >= 29) listOf(android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY) else emptyList()
+            if (wifiLocks.isEmpty()) wifiLocks = modes.map { mode ->
+                wm.createWifiLock(mode, "listalkcam-engine").apply { setReferenceCounted(false); acquire() }
             }
         } catch (e: Exception) {
             Log.w(TAG, "wifi locks failed: ${e.message}")
@@ -1356,8 +1417,8 @@ object AudioEngine {
     private fun releaseWifiLocks() {
         try { if (multicastLock?.isHeld == true) multicastLock?.release() } catch (_: Exception) {}
         multicastLock = null
-        try { if (wifiLock?.isHeld == true) wifiLock?.release() } catch (_: Exception) {}
-        wifiLock = null
+        for (lock in wifiLocks) try { if (lock.isHeld) lock.release() } catch (_: Exception) {}
+        wifiLocks = emptyList()
         pinnedNetworkLabel = ""
     }
 
@@ -1518,6 +1579,7 @@ object AudioEngine {
     fun refreshDiscovery() {
         restartDiscovery()
         sweepPlan.beginCycle()
+        sweepFirst = sweepPlan.cycleNumber
         sweepCycleDoneAtMs = 0L
         lastPairedProbeMs = 0L
     }
@@ -2161,9 +2223,10 @@ object AudioEngine {
      * and gateways are probed in the first tick.
      */
     /** Local IPv4 addresses split by interface kind (hardening F9):
-     *  WiFi/Ethernet = physical; VPN and cellular = virtual. The sweep
-     *  candidate ordering ranks physical above virtual so a pile of
-     *  tunnel adapters can never crowd out real LAN subnets. */
+     *  WiFi/Ethernet = physical; VPN = virtual. The sweep candidate
+     *  ordering ranks physical above virtual so a pile of tunnel
+     *  adapters can never crowd out real LAN subnets. Strangers live
+     *  around the address in the mobile network: that one is left out. */
     private fun localIpClasses(): Pair<List<Int>, List<Int>> {
         val physical = ArrayList<Int>()
         val virtual = ArrayList<Int>()
@@ -2172,17 +2235,16 @@ object AudioEngine {
             ?: return physical to virtual
         try {
             for (n in cm.allNetworks) {
-                val caps = cm.getNetworkCapabilities(n)
-                val isPhysical = caps != null &&
-                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
-                    (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-                        caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+                val caps = cm.getNetworkCapabilities(n) ?: continue
+                val isVirtual = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                if (!isVirtual && !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) continue
                 val lp = cm.getLinkProperties(n) ?: continue
                 for (la in lp.linkAddresses) {
                     val a = la.address
                     if (a.isLoopbackAddress || a !is java.net.Inet4Address) continue
                     val v = SubnetSweep.parseIpv4(a.hostAddress ?: continue) ?: continue
-                    if (isPhysical) physical.add(v) else virtual.add(v)
+                    if (isVirtual) virtual.add(v) else physical.add(v)
                 }
             }
         } catch (_: Exception) {}
@@ -2194,7 +2256,9 @@ object AudioEngine {
         val localIps = localPhysical + localVirtual
         val pairedIps = registry.values.mapNotNull { SubnetSweep.parseIpv4(it.lastIp) }
         val extras = SubnetSweep.splitSpecs(extraSubnetsRaw)
-        val sig = localIps.joinToString(",") + "|" + pairedIps.joinToString(",") + "|" + extras.joinToString(",")
+        val behind = tunnel
+        val tunnelNets = behind?.nets ?: emptyList()
+        val sig = listOf(localIps, pairedIps, extras, tunnelNets, behind?.hosts).joinToString("|")
         if (sig != sweepSig) {
             sweepSig = sig
             // priority: paired last IPs first, then PCs sighted this run —
@@ -2203,15 +2267,18 @@ object AudioEngine {
             val prio = LinkedHashSet<Int>()
             prio.addAll(pairedIps)
             prio.addAll(SubnetSweep.hostSpecs(extras))
+            behind?.let { prio.addAll(it.hosts) }
             for (v in presenceIp.values) SubnetSweep.parseIpv4(v)?.let { prio.add(it) }
             sweepPlan.reset(
-                SubnetSweep.candidateSubnets(localPhysical, localVirtual, pairedIps, extras),
+                SubnetSweep.candidateSubnets(localPhysical, localVirtual, pairedIps, extras, tunnelNets),
                 prio.toList(),
                 localIps.toSet()
             )
+            sweepFirst = sweepPlan.cycleNumber
             sweepCycleDoneAtMs = 0L
         }
         if (!sweepActive(nowMs)) return
+        behind?.let { searchBehind(it, nowMs) }
         if (sweepPlan.isCycleComplete()) {
             if (sweepCycleDoneAtMs == 0L) sweepCycleDoneAtMs = nowMs
             if (nowMs - sweepCycleDoneAtMs >= SWEEP_CYCLE_PAUSE_MS) {
@@ -2219,7 +2286,7 @@ object AudioEngine {
                 sweepCycleDoneAtMs = 0L
             } else return
         }
-        val batch = sweepPlan.nextBatch(SWEEP_BATCH_PER_TICK)
+        val batch = sweepPlan.nextBatch(if (sweepPlan.cycleNumber == sweepFirst) SWEEP_BATCH_FIRST else SWEEP_BATCH_PER_TICK)
         if (batch.isEmpty() || socket == null) return
         val bytes = discoverPacket()
         for (target in batch) {
@@ -2338,7 +2405,7 @@ object AudioEngine {
         val nowMs = System.currentTimeMillis()
         when (h.type) {
             Protocol.TYPE_BEACON, Protocol.TYPE_DISCOVER_RESP -> {
-                noteWay(from, tunnelled)
+                noteWay(from, tunnelled, nowMs)
                 val json = String(buf, Protocol.HEADER_SIZE, pkt.length - Protocol.HEADER_SIZE, Charsets.UTF_8)
                 onPresence(json, from, nowMs)
             }
@@ -2346,22 +2413,26 @@ object AudioEngine {
                 val s = sessions[from] ?: return
                 val channel = s.channel?.takeIf { it.sid == h.seq } ?: return
                 if (!channel.onSecond(buf.copyOfRange(Protocol.HEADER_SIZE, pkt.length))) return
-                noteWay(from, tunnelled)
+                noteWay(from, tunnelled, nowMs)
                 if (s.wantConnect || codeSearch != null) sendGreeting(s, channel, pkt.address)
             }
             Protocol.TYPE_SEALED -> {
                 val s = sessions[from] ?: return
                 val channel = s.channel?.takeIf { it.sid == h.seq } ?: return
                 val inside = channel.open(buf, pkt.length) ?: return
-                noteWay(from, tunnelled)
+                noteWay(from, tunnelled, nowMs)
                 onSealed(s, channel, inside, pkt.address, nowMs)
             }
             // Anything else in the clear could come from anybody.
         }
     }
 
-    private fun noteWay(ip: String, tunnelled: Boolean) {
-        if (tunnel != null && answeredVia[ip] != tunnelled) answeredVia[ip] = tunnelled
+    private fun noteWay(ip: String, tunnelled: Boolean, nowMs: Long) {
+        if (tunnel == null) return
+        // At home with the VPN on, both ways lead to the PC. The Wi-Fi is the better one while it lasts.
+        val last = answeredVia[ip]
+        if (tunnelled && last != null && !last.tunnelled && nowMs - last.ms < 4000) return
+        answeredVia[ip] = Heard(tunnelled, nowMs)
     }
 
     /** Is this the PC it says it is? A new pairing is settled by the codes on both screens instead. */
@@ -2742,6 +2813,9 @@ object AudioEngine {
         private set
     @Volatile var cameraPcName = ""
         private set
+    /** The camera to pick in other apps on that PC. With several phones each has its own. */
+    val cameraNameOnPc: String get() = cameraOwner?.cameraNameThere ?: CAMERA_ON_PC
+    private const val CAMERA_ON_PC = "LisTalkCam"
     /** Why sharing last ended or did not start: a string resource, so it follows the language. */
     @Volatile var cameraNote: Int? = null
         private set
@@ -2863,7 +2937,7 @@ object AudioEngine {
         if (cameraOwner !== s && s.cameraRequestId == target.request) endCameraRequest(s, reason)
     }
 
-    /** The user switched it off, or left the app: also gives up an unanswered offer. */
+    /** The user switched it off, or left the app where it cannot go on: also gives up an unanswered offer. */
     @Synchronized
     fun endCameraShare(reason: String? = null) {
         if (cameraRelayActive || cameraOffer != null) cameraNote = if (reason == "left_app") R.string.camera_note_left else null
@@ -3034,6 +3108,7 @@ object AudioEngine {
                 if(cameraOwner===s && approvedRequest!=req) stopCameraRelay()
                 val first=s.cameraRequestId!=req
                 s.cameraRequestId=req; s.cameraRequestMs=android.os.SystemClock.elapsedRealtime()
+                s.cameraNameThere = o.optString("camera").takeIf { it.matches(Regex("LisTalkCam \\d")) } ?: CAMERA_ON_PC
                 if (cameraOwner === s) { if (videoConfigJson != null) sendVideoConfigTo(s); return }
                 // A request alone is only an invitation: it takes a tap to open the camera.
                 // The one exception is the answer to a tap made here a moment ago.

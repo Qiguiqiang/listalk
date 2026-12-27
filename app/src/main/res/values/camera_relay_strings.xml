@@ -7,8 +7,11 @@
     <string name="camera_state_opening">Opening the camera…</string>
     <string name="camera_state_sharing">● Sharing with %1$s</string>
     <string name="camera_state_stuck">The camera is on, but its picture does not reach the PC. Move closer to the router, or try another Wi-Fi</string>
-    <string name="camera_use_on_pc">In a meeting or streaming app on the PC, pick “LisTalkCam” as the camera to use this picture.</string>
-    <string name="camera_keep_open">Keep LisTalkCam on screen: switching to another app stops sharing. Turn the phone sideways to fill the PC’s picture.</string>
+    <string name="camera_use_on_pc">In a meeting or streaming app on the PC, pick “%1$s” as the camera to use this picture.</string>
+    <string name="camera_leave_small">Leave LisTalkCam and the picture goes on in a small window. Close that window to switch the camera off. Turn the phone sideways to fill the PC’s picture.</string>
+    <string name="camera_leave_notif">Sharing goes on when you leave LisTalkCam, and its notification can switch the camera off. Turn the phone sideways to fill the PC’s picture.</string>
+    <string name="notif_text_camera">Camera on, shared with %1$s</string>
+    <string name="notif_action_camera_off">Camera off</string>
     <string name="camera_preview_desc">Picture being shared</string>
     <string name="camera_use_front">Use front camera</string>
     <string name="camera_use_back">Use back camera</string>

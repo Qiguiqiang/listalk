@@ -13,15 +13,16 @@ namespace LisTalkCam;
 /// (PC → BEACON, phone → DISCOVER) to every host of a bounded candidate set,
 /// ordered by value (hardening F9): paired devices' last-known-IP /24s
 /// first (learned, persisted — never evictable), then local physical
-/// interface /24s, then local virtual interface /24s, then user-configured
-/// extra subnets. Bounds: at most MaxSubnets
+/// interface /24s, then user-configured extra subnets, then local virtual
+/// interface /24s. (The phone adds what is behind its VPN; a phone in a VPN
+/// finds this PC, not the other way round.) Bounds: at most MaxSubnets
 /// subnets, hosts .1–.254 only, own IPs skipped, priority hosts and the
 /// gateway-ish .1/.254 first, per-tick batch budget at the call site, and a
 /// host that answers is not re-probed until the next cycle.
 /// </summary>
 public static class SubnetSweep
 {
-    public const int MaxSubnets = 6;
+    public const int MaxSubnets = 8;
     public const int FirstHost = 1;
     public const int LastHost = 254;
 
@@ -128,7 +129,8 @@ public static class SubnetSweep
 }
 
 /// <summary>Stateful sweep driver: one cycle = a full pass over every
-/// candidate subnet's probe queue, interleaved round-robin. A host that
+/// candidate subnet's probe queue, interleaved round-robin. Priority hosts
+/// outside of all of them have a queue of their own. A host that
 /// answers is removed from the current cycle (see NoteResponse); the next
 /// cycle re-probes it. Callers own pacing and the discovery-active gate.</summary>
 public sealed class SweepPlan
@@ -156,6 +158,7 @@ public sealed class SweepPlan
     private void BeginCycleLocked()
     {
         _queues.Clear();
+        _queues.Add(new Queue<int>(_priorityHosts.Distinct().Where(h => !_ownIps.Contains(h) && !_subnets.Contains(SubnetSweep.Subnet24(h)))));
         foreach (var net in _subnets)
             _queues.Add(new Queue<int>(SubnetSweep.ProbeOrder(net, _priorityHosts, _ownIps)));
         CycleNumber++;

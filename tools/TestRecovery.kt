@@ -60,5 +60,15 @@ fun main() {
         RecoveryPolicy.linkState(silenceMs = 99999, presenceFresh = true, helloAttempts = 8, resolvingForMs = 9999) ==
             RecoveryPolicy.LinkState.RESOLVING, "visible + attempts but <10s = still RESOLVING")
 
+    // ---- behind a VPN: no beacons, only answers ----
+    var heard = 0L; var longest = 0L; var asked = 0
+    for (now in 1_000L..300_000L step 1_000L) { // the tick of the engine
+        longest = maxOf(longest, now - heard)
+        if (RecoveryPolicy.askAgain(now, heard) && ++asked % 4 == 0) heard = now
+    }
+    expect(longest < PeerDirectory.FRESH_MS, "a PC behind a VPN stays on the list, even if three of four answers get lost ($longest ms)")
+    expect((0L..1_000L).none { RecoveryPolicy.askAgain(10_000L + it, 10_000L) }, "a PC whose beacons arrive is not asked")
+    expect(!RecoveryPolicy.askAgain(40_000L, 10_000L) && !RecoveryPolicy.askAgain(40_000L, 0L), "one that has been gone for a while is left to the sweep")
+
     println("RECOVERY TESTS ALL PASSED ($checks checks)")
 }

@@ -154,23 +154,16 @@ try
         if (!foundApp) throw new InvalidOperationException($"token {key} not resolvable via Application.TryFindResource — Tokens.B would fall back");
     }
 
-    var swMic = window.FindControl<SwitchControl>("swMic")
-        ?? throw new InvalidOperationException("swMic not found");
-    var swSpk = window.FindControl<SwitchControl>("swSpk")
-        ?? throw new InvalidOperationException("swSpk not found");
-    // The channel card that hosts the mic switch (walk up to the card Border).
-    Control card = swMic;
-    while (card.Parent is Control p && card is not Border) card = p;
-
-    swMic.IsChecked = true; swSpk.IsChecked = true;
+    var first = Come(window, "smoke-1", "Smoke Phone");
+    Control part = Sw(first, "swMic");
+    while (part.Parent is Control p && part is not Border) part = p;
     Dispatcher.UIThread.RunJobs();
-    SaveRender(card, Path.Combine(outDir, "toggles-on.png"), 192);
-    SaveRender(window, Path.Combine(outDir, "session-on.png"), 192);
-    swMic.IsChecked = false; swSpk.IsChecked = false;
+    SaveRender(part, Path.Combine(outDir, "toggles-on.png"), 192);
+    Sw(first, "swMic").Toggle(); Sw(first, "swSpk").Toggle();
     Dispatcher.UIThread.RunJobs();
-    SaveRender(card, Path.Combine(outDir, "toggles-off.png"), 192);
-    SaveRender(window, Path.Combine(outDir, "session-off.png"), 192);
-    swMic.IsChecked = true; swSpk.IsChecked = true;
+    SaveRender(part, Path.Combine(outDir, "toggles-off.png"), 192);
+    if (first.Phone.MicOn || first.Phone.SpeakerOn) throw new InvalidOperationException("the switches of the card do nothing");
+    Sw(first, "swMic").Toggle(); Sw(first, "swSpk").Toggle();
     Console.WriteLine("SMOKE: FB-9 RENDERS OK");
 }
 catch (Exception ex)
@@ -182,14 +175,9 @@ catch (Exception ex)
 
 try
 {
-    // ---- Stage 5 (wave 2): state-fed renders + assertions. The window's
-    // engine is a REAL BridgeEngine; we drive it into the connected /
-    // paused / reconnecting states by writing its session properties
-    // through reflection (private setters) and invoking the window's
-    // private Poll() — the same code path the 500 ms timer drives in
-    // production. Assertions read the actual control texts, so a
-    // state-display regression of the B-03/B-06/B-07 class fails here
-    // instead of reaching a real machine.
+    // ---- Stage 5: what the window says in every state. The engine is the real one, and its phones have come in
+    // through its front door (Come, below); only what would take a real phone or device is set by hand. Poll is
+    // what the timer calls twice a second.
     Console.WriteLine("SMOKE: --- state-fed stage ---");
     int stateFails = 0;
     void Assert(bool cond, string what)
@@ -197,223 +185,205 @@ try
         Console.WriteLine($"SMOKE: state-assert {(cond ? "ok" : "FAILED")}: {what}");
         if (!cond) stateFails++;
     }
-    static void SetBacking(object obj, string prop, object? value)
-    {
-        var t = obj.GetType();
-        var p = t.GetProperty(prop) ?? throw new InvalidOperationException($"property {prop} not found on {t.Name}");
-        var setter = p.GetSetMethod(true);
-        if (setter is not null) { setter.Invoke(obj, new[] { value }); return; }
-        var f = t.GetField($"<{prop}>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)
-            ?? throw new InvalidOperationException($"backing field for {prop} not found on {t.Name}");
-        f.SetValue(obj, value);
-    }
-    static void SetField(object obj, string name, object? value)
-    {
-        var f = obj.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)
-            ?? throw new InvalidOperationException($"field {name} not found on {obj.GetType().Name}");
-        f.SetValue(obj, value);
-    }
-    static object? GetField(object obj, string name) =>
-        obj.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(obj);
-    static void Invoke(object obj, string method) =>
-        (obj.GetType().GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)
-            ?? throw new InvalidOperationException($"method {method} not found on {obj.GetType().Name}")).Invoke(obj, null);
+    var engine = (BridgeEngine)GetField(window, "_engine")!;
+    var audio = (AudioService)GetField(window, "_audio")!;
+    var settingsNow = (AppSettings)GetField(window, "_settings")!;
+    var configNow = (AppConfig)GetField(window, "_config")!;
     string Text(string name) => window.FindControl<TextBlock>(name)?.Text ?? "<missing>";
-
-    var engine = (BridgeEngine)(GetField(window, "_engine")
-        ?? throw new InvalidOperationException("_engine not found"));
-
-    // The toggle path below persists settings; keep the developer's
-    // settings file byte-identical afterwards.
-    string settingsPath = AppSettings.FilePath;
-    byte[]? backup = File.Exists(settingsPath) ? File.ReadAllBytes(settingsPath) : null;
-    void RestoreSettings()
+    string On(PhoneCard c, string name) => c.FindControl<TextBlock>(name)?.Text ?? "<missing>";
+    bool Shown(string name) => window.FindControl<Control>(name)!.IsVisible;
+    void Show() { foreach (var p in engine.Phones) Alive(p); Invoke(window, "Poll"); Dispatcher.UIThread.RunJobs(); }
+    void Picture(string name) => SaveRender(window, Path.Combine(outDir, name + ".png"), 96);
+    PhoneCard Card(string id) => CardsOf(window).Single(c => c.Phone.Id == id);
+    AudioDeviceInfo Dev(string id, string name, bool loop = false, int score = 0, bool def = false) => new() { Id = id, Name = name, IsLoopback = loop, Score = score, IsDefault = def };
+    void Devices(params AudioDeviceInfo[] all) // the same on every machine
     {
-        if (backup is not null) File.WriteAllBytes(settingsPath, backup);
-        else if (File.Exists(settingsPath)) File.Delete(settingsPath);
+        SetBacking(audio, "Outputs", all.Where(d => !d.IsLoopback && !d.Name.Contains("Output")).ToList());
+        SetBacking(audio, "Inputs", all.Where(d => d.IsLoopback || d.Name.Contains("Output")).ToList());
     }
+    var speaker = Dev("spk", "Speakers (Smoke Audio)", def: true); var speakerLoop = Dev("loopback:spk", "Speakers (Smoke Audio)", loop: true, score: 120, def: true);
+    var cableIn = Dev("cin", "CABLE Input (VB-Audio Virtual Cable)", score: 100); var cableOut = Dev("cout", "CABLE Output (VB-Audio Virtual Cable)", score: 100);
 
-    // -- fed state: connected & streaming --
-    SetBacking(engine, "Connected", true);
-    SetBacking(engine, "Peer", new IPEndPoint(IPAddress.Loopback, Protocol.Port));
-    SetBacking(engine, "PeerName", "Smoke Phone");
-    SetBacking(engine, "PhoneAppVersion", Protocol.AppVersion);
-    SetBacking(engine, "PhoneProtoVersion", Protocol.ProtoVersion);
-    SetField(engine, "_lastRxUtc", DateTime.UtcNow); // keep the 5 s link-death check quiet
-    engine.Stats.RttMs = 12;
-    engine.Stats.Rx = 2000; engine.Stats.Tx = 1800;
-    SetField(window, "_selOutput", null); // the same on machines with and without a virtual device
-    Invoke(window, "Poll");
-    Dispatcher.UIThread.RunJobs();
-    Assert(window.FindControl<Control>("hero")?.IsVisible == true, "connected: the phone is named");
-    // One phone, one card: what it does for this PC is not spread over the page.
-    var cardPhone = window.FindControl<Border>("cardPhone") ?? throw new InvalidOperationException("cardPhone not found");
-    var apart = new[] { "heroName", "btnDisconnect", "swCam", "camView", "swMic", "meterMic", "pickOutBtn", "swSpk", "meterSpk", "pickInBtn", "volSlider", "connectionDetails" }
-        .Where(n => window.FindControl<Control>(n) is not { } c || !cardPhone.IsLogicalAncestorOf(c)).ToList();
-    Assert(apart.Count == 0, "connected: camera, microphone and speaker are in the phone's card " + string.Join(" ", apart));
+    // -- one phone, streaming; this PC has no virtual sound card --
+    Devices(speaker, speakerLoop);
+    var one = Card("smoke-1");
+    one.Phone.Stats.RttMs = 12;
+    Show();
     var switches = window.GetLogicalDescendants().OfType<SwitchControl>().Select(s => (s.Name, s.IsChecked, Peer: ControlAutomationPeer.CreatePeerForElement(s))).ToList();
     var mute = switches.Where(s => string.IsNullOrWhiteSpace(s.Peer.GetName())
         || (s.Peer as IToggleProvider)?.ToggleState != (s.IsChecked ? ToggleState.On : ToggleState.Off)).Select(s => s.Name).ToList();
     Assert(switches.Count >= 9 && mute.Count == 0, $"{switches.Count} switches tell a screen reader what they are for and whether they are on " + string.Join(" ", mute));
-    Assert(Text("devStatusWord") == Loc.Tr("传输中"), "connected: status word 传输中");
-    Assert(Text("heroEyebrow") == Loc.Tr("● 已连接手机"), "connected: hero eyebrow");
-    Assert(Text("statLoss") != "--", "connected: stats strip live");
-    Assert(Text("sideConnTitle").Contains("Smoke Phone"), "connected: sidebar names the peer");
-    // board item #1: without a virtual device the mic channel is of no use
-    // to other apps -> the hint must show, with its sound-settings action.
-    Assert(window.FindControl<Border>("bannerVdev")?.IsVisible == true, "connected: vdev hint banner visible (no virtual device)");
-    Assert(Text("tvVdevWarn").Length > 0, "connected: vdev hint says what is missing");
-    Assert(window.FindControl<Button>("btnOpenDriverDir")?.IsVisible == true, "connected: vdev hint offers the sound settings");
-    SaveRender(window, Path.Combine(outDir, "state-connected.png"), 96);
+    Assert(Text("devStatusWord") == Loc.Tr("传输中") && Text("sideConnTitle").Contains("Smoke Phone") && !Shown("cardNobody"), "connected: the page and the sidebar say so");
+    Assert(On(one, "tvName") == "Smoke Phone" && On(one, "tvState").StartsWith("●") && On(one, "statLoss") != "--", "connected: its card has its name and live numbers");
+    Assert(one.FindControl<Control>("btnGetCable")!.IsVisible && On(one, "outNote").Length > 0 && audio.OutputFor(one.Phone) is null, "no virtual sound card: the card says what is missing, and nothing plays out loud unasked");
+    Assert(audio.InputFor(one.Phone) == speakerLoop && On(one, "pickInName").StartsWith("Speakers"), "but the phone plays what this PC plays");
+    Assert(Shown("rowMore") && Text("tvMore").Length > 0, "and one more phone is welcome");
+    Picture("state-connected");
 
-    // -- fed state: the camera is on --
-    SetField(engine, "_lastRxUtc", DateTime.UtcNow);
-    SetField(engine, "_cameraRequest", "smoke");
-    Invoke(window, "UpdateCamera");
-    Dispatcher.UIThread.RunJobs();
-    Assert(window.FindControl<SwitchControl>("swCam")?.IsChecked == true && Text("camHint") == engine.CameraStatus && Text("camHint").Length > 0,
-        "camera asked for: the switch is on and the card says what to do on the phone");
-    SaveRender(window, Path.Combine(outDir, "state-camera-asking.png"), 96);
-    SetField(engine, "_latestFrame", TestPicture(640, 360));
-    SetField(engine, "_latestFrameW", 640);
-    SetField(engine, "_latestFrameH", 360);
-    SetField(engine, "_latestFrameIndex", 1L);
-    SetBacking(engine, "CurrentVideoConfig", new VideoStreamConfig(640, 360, 15, 0, false, "back", null));
-    SetBacking(engine, "VideoStreaming", true);
-    SetField(engine, "_lastRxUtc", DateTime.UtcNow);
-    // Other apps get it through the system camera, which an administrator has to allow once. Nothing of this PC is touched.
+    // -- its camera. Other apps get it through the system camera, which an administrator has to allow once.
+    // Nothing of this PC is touched. --
     var otherApps = engine.DesktopCamera!;
     void CameraIs(bool canSetUp = false, bool settingUp = false, bool isSetUp = false)
     {
         SetBacking(otherApps, "CanSetUp", canSetUp); SetBacking(otherApps, "SettingUp", settingUp); SetBacking(otherApps, "IsSetUp", isSetUp);
-        SetField(GetField(otherApps, "_system")!, "_listed", isSetUp);
-        Invoke(window, "UpdateCamera");
-        Dispatcher.UIThread.RunJobs();
+        foreach (var camera in (Array)GetField(otherApps, "_system")!) SetField(camera!, "_listed", isSetUp);
+        Show();
     }
-    Button Press(string name) => window.FindControl<Button>(name)!;
+    void Asking(PhoneCard c) { SetField(c.Phone, "_cameraRequest", "smoke"); SetField(c.Phone, "_cameraNumber", engine.Phones.ToList().IndexOf(c.Phone) + 1); }
+    void Filming(PhoneCard c, int turned = 0)
+    {
+        Asking(c);
+        SetField(c.Phone, "_latestFrame", TestPicture(640, 360)); SetField(c.Phone, "_latestFrameW", 640); SetField(c.Phone, "_latestFrameH", 360); SetField(c.Phone, "_latestFrameIndex", 1L);
+        SetBacking(c.Phone, "CameraConfig", new VideoStreamConfig(640, 360, 15, turned, false, "back")); SetBacking(c.Phone, "CameraStreaming", true);
+    }
+    Button Press(PhoneCard c, string name) => c.FindControl<Button>(name)!;
+    var remove = window.FindControl<Button>("btnSystemCam")!;
+    Asking(one);
+    CameraIs();
+    Assert(Sw(one, "swCam").IsChecked && On(one, "camHint") == one.Phone.CameraStatus && On(one, "camHint").Length > 0, "camera asked for: the switch is on and the card says what to do on the phone");
+    Picture("state-camera-asking");
+    Filming(one);
     CameraIs(canSetUp: true);
-    Assert(window.FindControl<CameraView>("camView")?.HasPicture == true && window.FindControl<Control>("camEmpty")?.IsVisible == false,
-        "camera on: the picture is in the card");
-    Assert(Press("btnCamSetUp") is { IsVisible: true, IsEnabled: true } && Press("btnSystemCam") is { IsVisible: true, IsEnabled: true } && Equals(Press("btnCamSetUp").Content, Press("btnSystemCam").Content),
+    Assert(one.FindControl<CameraView>("camView")!.HasPicture && !one.FindControl<Control>("camEmpty")!.IsVisible, "camera on: the picture is in the card");
+    Assert(Press(one, "btnCamSetUp") is { IsVisible: true, IsEnabled: true } && remove is { IsVisible: true, IsEnabled: true } && Equals(Press(one, "btnCamSetUp").Content, remove.Content),
         "virtual camera not installed: offered beside the picture and in the settings");
-    SaveRender(window, Path.Combine(outDir, "state-camera-offer.png"), 96);
-    string offered = Text("camHowTo");
+    Picture("state-camera-offer");
+    string offered = On(one, "camHowTo");
     CameraIs(canSetUp: true, settingUp: true);
-    Assert(!Press("btnCamSetUp").IsEnabled && !Press("btnSystemCam").IsEnabled && Text("camHowTo") == Text("tvSystemCam") && Text("camHowTo") != offered,
+    Assert(!Press(one, "btnCamSetUp").IsEnabled && !remove.IsEnabled && On(one, "camHowTo") == Text("tvSystemCam") && On(one, "camHowTo") != offered,
         "while Windows asks for an administrator: both places say so, and there is nothing to press twice");
     CameraIs(isSetUp: true);
-    Assert(!Press("btnCamSetUp").IsVisible && Text("camHowTo").Contains("LisTalkCam") && Press("btnSystemCam").IsVisible && !Equals(Press("btnCamSetUp").Content, Press("btnSystemCam").Content),
+    Assert(!Press(one, "btnCamSetUp").IsVisible && On(one, "camHowTo").Contains("LisTalkCam") && remove.IsVisible && !Equals(Press(one, "btnCamSetUp").Content, remove.Content),
         "installed: the card names the camera to choose, and the settings can remove it");
-    SaveRender(window, Path.Combine(outDir, "state-camera.png"), 96);
+    Picture("state-camera");
     window.Width = window.MinWidth;
     Dispatcher.UIThread.RunJobs();
-    SaveRender(window, Path.Combine(outDir, "state-camera-narrow.png"), 96);
-    var frame = window.FindControl<Border>("camFrame")!;
+    Picture("state-camera-narrow");
+    var frame = one.FindControl<Border>("camFrame")!;
     Assert(Math.Abs(frame.Bounds.Width * 9 / 16 - frame.Bounds.Height) < 2, $"camera on: a 16:9 picture in a narrow window too ({frame.Bounds.Width:F0}x{frame.Bounds.Height:F0})");
     window.Width = 1160;
-    engine.StopVideo();
-    Invoke(window, "UpdateCamera");
+    var preview = new VideoPreviewWindow(one.Phone);
+    preview.Show();
     Dispatcher.UIThread.RunJobs();
-    Assert(window.FindControl<CameraView>("camView")?.HasPicture == false && window.FindControl<SwitchControl>("swCam")?.IsChecked == false,
-        "camera off: no picture is left standing");
+    SaveRender(preview, Path.Combine(outDir, "camera-window.png"), 96);
+    Assert(preview.FindControl<CameraView>("view")!.HasPicture && preview.Title!.Contains("Smoke Phone"), "the separate window has the picture and the name");
+    preview.Close();
 
-    // -- fed state: paused (through the real TogglePause path) --
-    SetField(engine, "_lastRxUtc", DateTime.UtcNow);
+    // -- a second phone beside the first; a virtual sound card is there now --
+    Devices(speaker, speakerLoop, cableIn, cableOut);
+    Come(window, "smoke-2", "Kitchen Tablet");
+    var two = Card("smoke-2");
+    two.Phone.Stats.RttMs = 46;
+    Filming(two, turned: 90);
+    Show();
+    Assert(CardsOf(window).Select(c => c.Phone.Name).SequenceEqual(["Smoke Phone", "Kitchen Tablet"]) && Math.Abs(one.Bounds.Width - two.Bounds.Width) < 1 && one.Bounds.Y == two.Bounds.Y && two.Bounds.X > one.Bounds.Right,
+        "two phones: a card each, side by side");
+    Assert(On(one, "camHowTo").Contains("LisTalkCam") && !On(one, "camHowTo").Contains("LisTalkCam 2") && On(two, "camHowTo").Contains("LisTalkCam 2"), "each names its own virtual camera");
+    Assert(On(one, "pickOutName") == cableIn.Name && On(one, "outNote").Contains(cableOut.Name) && On(two, "outNote") == On(one, "outNote"), "both microphones go to the virtual sound card, and the cards say what to pick and that they are mixed");
+    Assert(Text("devStatusWord") == Loc.Tr("传输中") && Text("sideConnSub").Contains("Kitchen Tablet") && Text("sideConnTitle").Contains('2'), "the page and the sidebar count them");
+    Picture("state-two-phones");
+    var tray = ((TrayIcon)GetField(window, "_tray")!).Menu!.Items.OfType<NativeMenuItem>().ToList();
+    Assert(tray.Count(m => m.Menu is not null) == 2 && tray.Single(m => m.Header == "Kitchen Tablet").Menu!.Items.Count == 5, "in the tray each has a menu of its own");
+    Sw(two, "swSpk").Toggle();
+    two.Phone.Choose(speaker, input: false);
+    Show();
+    Assert(one.Phone.SpeakerOn && !two.Phone.SpeakerOn && On(one, "pickOutName") == cableIn.Name && On(two, "pickOutName") == speaker.Name && AppConfig.Load().PairedPhones["smoke-2"].OutputDeviceId == "spk",
+        "a switch and a device belong to one phone, and are remembered with it");
+    Assert(audio.Conflict(speakerLoop) && On(one, "inNote").StartsWith("⚠"), "what one phone says out loud is not sent to the other one, and its card says so");
+    two.Phone.Choose(cableIn, input: false);
+    Sw(two, "swSpk").Toggle();
+
+    // -- as many as there may be, on a big screen, and one too many --
+    window.Width = 1920; window.Height = 1040;
+    Come(window, "smoke-3", "Third"); Come(window, "smoke-4", "Fourth");
+    Show();
+    Assert(CardsOf(window).Count == 4 && CardsOf(window).Select(c => c.Bounds.Y).Distinct().Count() == 1 && !Shown("rowMore"), "four phones: all in one row on a big screen, and nobody else is invited");
+    Picture("state-four-phones");
+    Knock(window, "smoke-5", "Fifth");
+    Show();
+    Assert(Shown("bannerAsk") && Text("tvAsk").Contains("Fifth") && !Shown("btnAskYes") && Shown("btnAskNo"), "the fifth: the window says that one has to go first");
+    engine.DeclineKnock();
+    engine.Disconnect(Card("smoke-3").Phone); engine.Disconnect(Card("smoke-4").Phone);
+    window.Width = 1160; window.Height = 680;
+    Show();
+
+    // -- the camera goes off --
+    one.Phone.StopVideo(); two.Phone.StopVideo();
+    Show();
+    Assert(!one.FindControl<CameraView>("camView")!.HasPicture && !Sw(one, "swCam").IsChecked, "camera off: no picture is left standing");
+
+    // -- one of them loses its link, the other one goes on --
+    Lose(engine, two.Phone);
+    Show();
+    Assert(Text("devStatusWord") == Loc.Tr("传输中") && On(two, "tvState") == Loc.Tr("重连中") && On(one, "tvState").StartsWith("●"), "one is reconnecting: only its own card says so");
+    engine.Disconnect(two.Phone);
+    Show();
+    Assert(CardsOf(window) is [var left] && left == one, "disconnected: its card is gone, the other one stays");
+
+    // -- paused (through the real TogglePause path) --
     Invoke(window, "TogglePause");
     Dispatcher.UIThread.RunJobs();
-    Assert(Text("devStatusWord") == Loc.Tr("已暂停"), "paused: status word 已暂停");
-    Assert(Text("heroEyebrow").StartsWith(Loc.Tr("已暂停")), "paused: hero eyebrow not LIVE (B-06)");
-    var btnPause = window.FindControl<Button>("btnPause")
-        ?? throw new InvalidOperationException("btnPause not found");
+    Assert(Text("devStatusWord") == Loc.Tr("已暂停") && On(one, "tvState").StartsWith(Loc.Tr("已暂停")) && Text("sideConnTitle").Contains(Loc.Tr("已暂停")), "paused: said everywhere (B-03, B-06)");
+    var btnPause = window.FindControl<Button>("btnPause")!;
     Assert((btnPause.Content as string) == Loc.Tr("恢复传输"), "paused: pause button offers resume (B-03)");
-    Assert(Text("sideConnTitle").Contains(Loc.Tr("已暂停")), "paused: sidebar says 已暂停 (B-03)");
-    SaveRender(window, Path.Combine(outDir, "state-paused.png"), 96);
-    SetField(engine, "_lastRxUtc", DateTime.UtcNow);
+    Picture("state-paused");
     Invoke(window, "TogglePause"); // resume for the next state
-    Dispatcher.UIThread.RunJobs();
 
-    // -- fed state: reconnecting (link death: Connected drops, Peer stays) --
-    SetBacking(engine, "Connected", false);
-    Invoke(window, "Poll");
-    Dispatcher.UIThread.RunJobs();
-    Assert(Text("devStatusWord") == Loc.Tr("重连中"), "reconnecting: status word 重连中");
-    Assert(Text("heroEyebrow") == Loc.Tr("重连中 · 连接中断"), "reconnecting: hero eyebrow not LIVE (B-06)");
-    Assert(Text("heroSub") == Loc.Tr("连接中断 · 正在重连，手机回来会自动续连"), "reconnecting: hero sub not stale (B-06)");
-    Assert(Text("heroName") == "Smoke Phone", "reconnecting: hero keeps the last peer name");
-    Assert(Text("statLoss") == "--" && Text("statJitter") == "--" && Text("statBuffer") == "--"
-        && Text("statUp") == "--" && Text("statDown") == "--", "reconnecting: stats strip cleared (B-07)");
-    Assert(window.FindControl<Border>("bannerVdev")?.IsVisible == false, "reconnecting: vdev hint hidden while not connected");
-    SaveRender(window, Path.Combine(outDir, "state-reconnecting.png"), 96);
+    // -- the only one is reconnecting --
+    Lose(engine, one.Phone);
+    Show();
+    Assert(Text("devStatusWord") == Loc.Tr("重连中") && On(one, "tvName") == "Smoke Phone" && !one.FindControl<Control>("latBadge")!.IsVisible
+        && new[] { "statLoss", "statJitter", "statBuffer", "statUp", "statDown" }.All(n => On(one, n) == "--"), "reconnecting: its card stays, without numbers from before (B-06, B-07)");
+    Picture("state-reconnecting");
+    Come(window, "smoke-1", "Smoke Phone");
+    Show();
+    Assert(Card("smoke-1") == one && On(one, "tvState").StartsWith("●"), "back again: in the same card");
 
-    // -- a new phone, over a real key exchange: nobody is in before both ends have confirmed the code --
-    var phoneEnd = SecureChannel.Call();
-    var pcEnd = SecureChannel.Answer(phoneEnd.Sid, phoneEnd.First().AsSpan(Protocol.HeaderSize))!;
-    phoneEnd.OnSecond(pcEnd.Second().AsSpan(Protocol.HeaderSize));
-    pcEnd.OnThird(phoneEnd.Third([]).AsSpan(Protocol.HeaderSize), out _);
-    var link = Activator.CreateInstance(typeof(BridgeEngine).GetNestedType("Link", BindingFlags.NonPublic)!, pcEnd);
-    if (GetField(engine, "_udp") is null) SetField(engine, "_udp", new UdpClient(0)); // the usual port may be taken here
+    // -- sound that nobody hears moves no meter, and the card says why --
+    void Loud() { one.Phone.Stats.LevelIn = one.Phone.Stats.LevelOut = 0.6; SetField(one.Phone, "_listenedMs", Environment.TickCount64); SetField(one.Phone, "_playedMs", Environment.TickCount64); one.ShowMeters(); }
+    double Level(string name) => one.FindControl<SegmentMeter>(name)!.Level;
+    Loud();
+    Assert(Level("meterMic") > 0.5 && Level("meterSpk") > 0.5, "both ends take part: the meters move");
+    string usual = On(one, "spkNote");
+    SetBacking(one.Phone, "SilentMic", "taken"); SetBacking(one.Phone, "SilentSpeaker", "off");
+    Show(); Loud();
+    Assert(Level("meterMic") == 0 && Level("meterSpk") == 0 && On(one, "spkNote") != usual, "silent at the phone: the meters rest and the card says why");
+    Picture("state-phone-silent");
+    one.Phone.SpeakerOn = false; Show();
+    Assert(On(one, "spkNote") == usual, "switched off here: no remark about the phone");
+    one.Phone.SpeakerOn = true;
+    engine.RemovePhone("smoke-1"); engine.RemovePhone("smoke-2");
+
+    // -- a new phone: nobody is in before both ends have confirmed the code --
+    var (phoneEnd, link) = Exchange();
     void Greet(bool confirmed)
     {
-        typeof(BridgeEngine).GetMethod("HandleHello", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(engine,
-            [JsonSerializer.SerializeToUtf8Bytes(new { deviceId = "smoke-new", name = "New Phone", appVersion = Protocol.AppVersion, protoVersion = Protocol.ProtoVersion, compare = confirmed }),
-             new IPEndPoint(IPAddress.Loopback, 9), link]);
-        Invoke(window, "Poll");
-        Dispatcher.UIThread.RunJobs();
+        Hello(engine, link, new { deviceId = "smoke-new", name = "New Phone", appVersion = Protocol.AppVersion, protoVersion = Protocol.ProtoVersion, compare = confirmed });
+        Show();
     }
-    bool Shown(string name) => window.FindControl<Control>(name)!.IsVisible;
-    var settingsNow = (AppSettings)GetField(window, "_settings")!;
-    var configNow = (AppConfig)GetField(window, "_config")!;
     Greet(false);
     Assert(Shown("verifyBar") && Text("tvVerifyCode").Replace(" ", "") == phoneEnd.VerifyCode && Text("tvVerify").Contains("New Phone"),
         "new phone: its code is on this screen");
-    Assert(Shown("btnVerifyOk") && Shown("btnVerifyNo") && !Shown("bannerAsk") && !engine.Connected, "new phone: one question, and it is not in yet");
-    SaveRender(window, Path.Combine(outDir, "state-codes.png"), 96);
+    Assert(Shown("btnVerifyOk") && Shown("btnVerifyNo") && !Shown("bannerAsk") && !engine.Connected && Shown("cardNobody"), "new phone: one question, and it is not in yet");
+    Picture("state-codes");
     window.FindControl<Button>("btnVerifyOk")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     Dispatcher.UIThread.RunJobs();
     Assert(Shown("verifyBar") && !Shown("btnVerifyOk") && !engine.Connected, "confirmed here only: the phone's turn, still not in");
-    SaveRender(window, Path.Combine(outDir, "state-codes-phone.png"), 96);
+    Picture("state-codes-phone");
     Greet(true);
-    Assert(engine.Connected && configNow.PairedPhones.ContainsKey("smoke-new") && !Shown("verifyBar") && Text("devStatusWord") == Loc.Tr("传输中"),
+    Assert(engine.Connected && configNow.PairedPhones.ContainsKey("smoke-new") && !Shown("verifyBar") && CardsOf(window) is [{ Phone.Id: "smoke-new" }],
         "confirmed at both ends: in, paired and nothing left to answer");
-
-    // -- sound that nobody hears moves no meter, and the card says why --
-    engine.Stats.LevelIn = engine.Stats.LevelOut = 0.6;
-    Invoke(window, "PollMeters");
-    double Level(string name) => window.FindControl<SegmentMeter>(name)!.Level;
-    Assert(Level("meterMic") > 0.5 && Level("meterSpk") > 0.5, "both ends take part: the meters move");
-    string usual = Text("spkNote");
-    SetBacking(engine, "PhoneMic", "taken"); SetBacking(engine, "PhoneSpeaker", "off");
-    Invoke(window, "PollMeters"); Invoke(window, "Poll");
-    Dispatcher.UIThread.RunJobs();
-    Assert(Level("meterMic") == 0 && Level("meterSpk") == 0 && Text("spkNote") != usual, "silent at the phone: the meters rest and the card says why");
-    SaveRender(window, Path.Combine(outDir, "state-phone-silent.png"), 96);
-    settingsNow.PcToPhone = false; Invoke(window, "Poll");
-    Assert(Text("spkNote") == usual, "switched off here: no remark about the phone");
-    settingsNow.PcToPhone = true;
-    SetBacking(engine, "PhoneMic", ""); SetBacking(engine, "PhoneSpeaker", "");
     engine.RemovePhone("smoke-new");
 
-    RestoreSettings();
-
-    // -- B-03 restart case: persisted Paused=true must label the buttons
-    // correctly in a FRESH window, before any toggle happens. Seed the
-    // real settings file, construct, assert, restore the file verbatim.
-    try
-    {
-        var seeded = AppSettings.Load();
-        seeded.Paused = true;
-        seeded.Save();
-        var w2 = new MainWindow();
-        w2.Show();
-        Dispatcher.UIThread.RunJobs();
-        var btn2 = w2.FindControl<Button>("btnPause")
-            ?? throw new InvalidOperationException("btnPause not found in second window");
-        Assert((btn2.Content as string) == Loc.Tr("恢复传输"), "restart(Paused=true): pause button offers resume (B-03)");
-        var trayPause = GetField(w2, "_trayPause") as NativeMenuItem;
-        Assert(trayPause?.Header == Loc.Tr("恢复传输"), "restart(Paused=true): tray item offers resume (B-03)");
-        w2.Hide();
-    }
-    finally { RestoreSettings(); }
+    // -- B-03 restart case: persisted Paused=true must label the buttons correctly in a FRESH window. --
+    settingsNow.Paused = true; settingsNow.Save();
+    var w2 = new MainWindow();
+    w2.Show();
+    Dispatcher.UIThread.RunJobs();
+    Assert((w2.FindControl<Button>("btnPause")!.Content as string) == Loc.Tr("恢复传输") && (GetField(w2, "_trayPause") as NativeMenuItem)?.Header == Loc.Tr("恢复传输"),
+        "restart(Paused=true): the button and the tray offer to resume (B-03)");
+    w2.Hide();
+    settingsNow.Paused = false; settingsNow.Save();
 
     if (stateFails > 0) throw new InvalidOperationException($"{stateFails} state assertion(s) failed");
     Console.WriteLine("SMOKE: STATE STAGE OK");
@@ -423,34 +393,6 @@ catch (Exception ex)
     Console.WriteLine("SMOKE: STATE STAGE FAILED");
     Console.WriteLine(ex.ToString());
     return 5;
-}
-
-try
-{
-    // ---- Stage 6: the separate camera window shows a picture that has arrived.
-    Console.WriteLine("SMOKE: --- camera window stage ---");
-    var vengine = new BridgeEngine(AppConfig.Load(), AppSettings.Load());
-    void VSetField(string name, object? value) =>
-        (typeof(BridgeEngine).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)
-            ?? throw new InvalidOperationException($"field {name} not found")).SetValue(vengine, value);
-    VSetField("_latestFrame", TestPicture(320, 240));
-    VSetField("_latestFrameW", 320);
-    VSetField("_latestFrameH", 240);
-    VSetField("_latestFrameIndex", 1L);
-    typeof(BridgeEngine).GetProperty("CurrentVideoConfig")!.SetValue(vengine, new VideoStreamConfig(320, 240, 15, 0, false, "back", null));
-    var preview = new VideoPreviewWindow(vengine);
-    preview.Show();
-    Dispatcher.UIThread.RunJobs();
-    SaveRender(preview, Path.Combine(outDir, "camera-window.png"), 96);
-    if (preview.FindControl<CameraView>("view")?.HasPicture != true) throw new InvalidOperationException("the camera window stays empty");
-    preview.Close();
-    Console.WriteLine("SMOKE: CAMERA WINDOW OK");
-}
-catch (Exception ex)
-{
-    Console.WriteLine("SMOKE: CAMERA WINDOW FAILED");
-    Console.WriteLine(ex.ToString());
-    return 6;
 }
 
 try
@@ -473,12 +415,6 @@ try
         Console.WriteLine($"SMOKE: lang-assert {(cond ? "ok" : "FAILED")}: {what}");
         if (!cond) langFails++;
     }
-    static object? LGetField(object obj, string name) =>
-        obj.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(obj);
-    static void LInvoke(object obj, string method, params object?[] args) =>
-        (obj.GetType().GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)
-            ?? throw new InvalidOperationException($"method {method} not found on {obj.GetType().Name}")).Invoke(obj, args);
-
     string[] cjkWhitelist = { "中文" }; // the language names stay in their own script
     static bool HasCjk(string s) => s.Any(c => c is >= '一' and <= '鿿');
     var enValues = new HashSet<string>(Loc.Map.Values
@@ -497,8 +433,15 @@ try
             if (v is Button b && b.Content is string bs && bs.Length > 0) texts.Add(bs);
             if (v is Control c && ToolTip.GetTip(c) is string ts && ts.Length > 0) texts.Add(ts);
         }
-        foreach (var f in new[] { "_trayStatus", "_trayPause", "_trayMic", "_traySpk", "_trayCam", "_trayDisc", "_trayOpen", "_traySettings", "_trayExit" })
-            if (LGetField(w, f) is NativeMenuItem item && !string.IsNullOrEmpty(item.Header)) texts.Add(item.Header!);
+        void Menu(NativeMenu menu)
+        {
+            foreach (var item in menu.Items.OfType<NativeMenuItem>())
+            {
+                if (!string.IsNullOrEmpty(item.Header)) texts.Add(item.Header!);
+                if (item.Menu is { } under) Menu(under);
+            }
+        }
+        Menu(((TrayIcon)GetField(w, "_tray")!).Menu!);
         return texts;
     }
     void AssertNoCjk(MainWindow w, string label)
@@ -508,18 +451,22 @@ try
         foreach (var b in bad) Console.WriteLine($"SMOKE: lang-offender [{label}]: {b}");
         LAssert(bad.Count == 0, $"{label}: no CJK in {texts.Count} walked texts");
         LAssert(w.Title == "LisTalkCam", $"{label}: one name, LisTalkCam");
+        AssertSettled(texts, label);
     }
+    void AssertSettled(List<string> texts, string label) =>
+        LAssert(!texts.Contains(Loc.Tr("正在检测…")) && !texts.Contains(Loc.Tr("检测中")), $"{label}: nothing is left at \"Detecting\"");
     void AssertNoEnglish(MainWindow w, string label)
     {
         var texts = CollectTexts(w, w);
         var bad = texts.Where(t => enValues.Contains(t)).Distinct().ToList();
         foreach (var b in bad) Console.WriteLine($"SMOKE: lang-offender [{label}]: {b}");
         LAssert(bad.Count == 0, $"{label}: no English Map values in {texts.Count} walked texts");
-        // 听说看 is the app, 「LisTalkCam」 in quotes the camera other apps list. Nothing else may mix them.
-        var mixed = texts.Where(t => t.Replace("「LisTalkCam」", "").Contains("LisTalkCam", StringComparison.OrdinalIgnoreCase)
+        // 听说看 is the app, 「LisTalkCam」 in quotes the camera other apps list (「LisTalkCam 2」 the next one). Nothing else may mix them.
+        var mixed = texts.Where(t => System.Text.RegularExpressions.Regex.Replace(t, "「LisTalkCam( [2-4])?」", "").Contains("LisTalkCam", StringComparison.OrdinalIgnoreCase)
             && !t.StartsWith("github.com/")).Distinct().ToList();
         foreach (var m in mixed) Console.WriteLine($"SMOKE: name-offender [{label}]: {m}");
         LAssert(mixed.Count == 0 && w.Title == "听说看", $"{label}: one name, 听说看");
+        AssertSettled(texts, label);
     }
     void ShowSettingsPage(MainWindow w)
     {
@@ -551,7 +498,7 @@ try
     }
     try
     {
-        File.WriteAllText(configPath, "{}"); // clean identity: no paired phones with user-data names in the tree
+        File.WriteAllText(configPath, "{}"); // clean identity
         void SeedLang(string lang)
         {
             var s = AppSettings.Load();
@@ -567,6 +514,7 @@ try
         LAssert(!Loc.IsZh, "seeded Language=en: Loc.IsZh == false after ctor");
         LAssert(AppSettings.Load().Language == "en", "seeded Language=en survives the ctor (new field not dropped)");
         LAssert(wEn.FindControl<SegmentedControl>("segLanguage") is not null, "settings page has the segLanguage control");
+        Come(wEn, "smoke-a", "Phone A"); Come(wEn, "smoke-b", "Phone B"); // their cards speak the language too
         AssertNoCjk(wEn, "en-fresh");
         // Lines already logged keep their language when it is switched; a fresh window has none of those.
         string log = wEn.FindControl<TextBox>("txtLog")?.Text ?? "";
@@ -578,7 +526,7 @@ try
         SaveRender(wEn, Path.Combine(outDir, "settings-en-bottom-1x.png"), 96);
 
         // -- live switch EN -> ZH on the same window --
-        LInvoke(wEn, "SetLanguage", "zh");
+        Invoke(wEn, "SetLanguage", "zh");
         Dispatcher.UIThread.RunJobs();
         LAssert(Loc.IsZh, "live switch to zh: Loc.IsZh == true");
         LAssert(AppSettings.Load().Language == "zh", "live switch to zh persisted");
@@ -590,6 +538,7 @@ try
         wZh.Show();
         Dispatcher.UIThread.RunJobs();
         LAssert(Loc.IsZh, "seeded Language=zh: Loc.IsZh == true after ctor");
+        Come(wZh, "smoke-a", "Phone A"); Come(wZh, "smoke-b", "Phone B");
         AssertNoEnglish(wZh, "zh-fresh");
         SaveRender(wZh, Path.Combine(outDir, "window-zh-1x.png"), 96);
         ShowSettingsPage(wZh);
@@ -598,14 +547,13 @@ try
         SaveRender(wZh, Path.Combine(outDir, "settings-zh-bottom-1x.png"), 96);
 
         // -- live switch ZH -> EN, then the preview window in EN --
-        LInvoke(wZh, "SetLanguage", "en");
+        Invoke(wZh, "SetLanguage", "en");
         Dispatcher.UIThread.RunJobs();
         AssertNoCjk(wZh, "zh-window-live-en");
-        var vengine2 = new BridgeEngine(AppConfig.Load(), AppSettings.Load());
-        var preview2 = new VideoPreviewWindow(vengine2);
+        var preview2 = new VideoPreviewWindow(CardsOf(wZh)[0].Phone);
         preview2.Show();
         Dispatcher.UIThread.RunJobs();
-        LAssert(preview2.Title == "Phone camera - LisTalkCam", "preview window title is in English");
+        LAssert(preview2.Title == "Camera of Phone A - LisTalkCam", "preview window title is in English");
         preview2.Close();
         wEn.Hide();
         wZh.Hide();
@@ -693,3 +641,61 @@ static int CountNonBackground(byte[] px, int stride, PixelRect rect)
         }
     return n;
 }
+
+// ---- the inside of the app, for what only a real phone or device could bring about ----
+static object? GetField(object obj, string name) => obj.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(obj);
+static void SetField(object obj, string name, object? value) =>
+    (obj.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance) ?? throw new InvalidOperationException($"field {name} not found on {obj.GetType().Name}")).SetValue(obj, value);
+static void SetBacking(object obj, string prop, object? value) =>
+    ((obj.GetType().GetProperty(prop) ?? throw new InvalidOperationException($"property {prop} not found on {obj.GetType().Name}")).GetSetMethod(true)
+        ?? throw new InvalidOperationException($"{prop} cannot be set")).Invoke(obj, [value]);
+static object? Invoke(object obj, string method, params object?[] args) =>
+    (obj.GetType().GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance) ?? throw new InvalidOperationException($"method {method} not found on {obj.GetType().Name}")).Invoke(obj, args);
+
+static List<PhoneCard> CardsOf(MainWindow w) => w.GetLogicalDescendants().OfType<PhoneCard>().ToList();
+static SwitchControl Sw(PhoneCard c, string name) => c.FindControl<SwitchControl>(name) ?? throw new InvalidOperationException(name + " not found");
+
+/// <summary>A key exchange as between a phone and this PC.</summary>
+static (SecureChannel Phone, object Link) Exchange()
+{
+    var phone = SecureChannel.Call();
+    var pc = SecureChannel.Answer(phone.Sid, phone.First().AsSpan(Protocol.HeaderSize))!;
+    phone.OnSecond(pc.Second().AsSpan(Protocol.HeaderSize));
+    pc.OnThird(phone.Third([]).AsSpan(Protocol.HeaderSize), out _);
+    return (phone, Activator.CreateInstance(typeof(BridgeEngine).GetNestedType("Link", BindingFlags.NonPublic)!, pc)!);
+}
+
+/// <summary>Its HELLO arrives.</summary>
+static void Hello(BridgeEngine engine, object link, object hello)
+{
+    if (GetField(engine, "_udp") is null) SetField(engine, "_udp", new UdpClient(0)); // the usual port may be taken here
+    SetBacking(engine, "Running", true);
+    Invoke(engine, "HandleHello", JsonSerializer.SerializeToUtf8Bytes(hello), new IPEndPoint(IPAddress.Loopback, 9), link);
+}
+
+/// <summary>A paired phone asks to connect.</summary>
+static void Knock(MainWindow w, string id, string name)
+{
+    var config = (AppConfig)GetField(w, "_config")!;
+    if (!config.PairedPhones.ContainsKey(id)) config.SetPaired(id, new AppConfig.PairedPhone { Name = name, Key = Guid.NewGuid().ToString("N"), Camera = config.PairedPhones.Count + 1 });
+    var (phone, link) = Exchange();
+    Hello((BridgeEngine)GetField(w, "_engine")!, link, new
+    {
+        deviceId = id, name, appVersion = Protocol.AppVersion, protoVersion = Protocol.ProtoVersion, speakerVolume = 0.55,
+        caps = new[] { Protocol.CapCamera }, proof = phone.Prove(config.PairedPhones[id].Key, "phone"),
+    });
+}
+
+/// <summary>And gets in: this is its card.</summary>
+static PhoneCard Come(MainWindow w, string id, string name)
+{
+    Knock(w, id, name);
+    Invoke(w, "Poll");
+    for (int i = 0; i < 12; i++) { AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Dispatcher.UIThread.RunJobs(); Thread.Sleep(25); } // it fades in
+    return CardsOf(w).Single(c => c.Phone.Id == id);
+}
+
+static void Alive(PhoneSession phone) => SetField(phone, "_lastRxUtc", DateTime.UtcNow); // it is not given up while this runs
+
+/// <summary>Nothing has come from it for a while.</summary>
+static void Lose(BridgeEngine engine, PhoneSession phone) { Invoke(phone, "Gone"); Invoke(engine, "Lost", phone); }

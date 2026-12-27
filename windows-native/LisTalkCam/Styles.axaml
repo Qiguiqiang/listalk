@@ -68,6 +68,18 @@
     <Setter Property="FontWeight" Value="Bold"/>
     <Setter Property="Foreground" Value="{StaticResource Text3}"/>
   </Style>
+  <!-- a number, and what it counts -->
+  <Style Selector="TextBlock.stat">
+    <Setter Property="FontSize" Value="14.5"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Foreground" Value="{StaticResource Text1}"/>
+  </Style>
+  <Style Selector="TextBlock.unit">
+    <Setter Property="FontSize" Value="11"/>
+    <Setter Property="Foreground" Value="{StaticResource Text2}"/>
+    <Setter Property="VerticalAlignment" Value="Bottom"/>
+    <Setter Property="Margin" Value="0,0,0,1"/>
+  </Style>
   <Style Selector="Path.icon">
     <Setter Property="StrokeThickness" Value="1.8"/>
     <Setter Property="Stretch" Value="Uniform"/>
@@ -162,7 +174,16 @@
     <Setter Property="Background" Value="{StaticResource CloseHover}"/>
     <Setter Property="TextElement.Foreground" Value="White"/>
   </Style>
-  <!-- device picker flyout items -->
+  <!-- device picker, and what is in its flyout -->
+  <Style Selector="Button.picker">
+    <Setter Property="Background" Value="{StaticResource SurfaceIn}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource Stroke}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="9"/>
+    <Setter Property="Padding" Value="11,7"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+  </Style>
   <Style Selector="Button.pickitem">
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="BorderThickness" Value="0"/>

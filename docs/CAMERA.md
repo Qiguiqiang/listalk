@@ -15,12 +15,19 @@ Lens and quality are switched on the phone. Held sideways, the phone fills the p
 
 ## Good to know
 
-- The app has to stay on the phone's screen. Sharing stops when you switch to another app, lock the phone or lose the connection.
+- **Leave the app and the picture goes on in a small window** above your other apps. Close that window to switch the camera off. With the screen locked, or on a phone without such windows, the camera goes on as well, and the notification of LisTalkCam says so and can switch it off. Some phones take the camera away from every app once the screen is off.
+- Sharing stops when the connection is lost.
 - The camera on the phone only ever opens after a tap on the phone.
 - On a slow network the picture gets coarser and less fluent by itself, so that the sound keeps going.
 - LisTalkCam is on the list while the app is running on the PC. While the phone's camera is off, it shows a notice instead of a picture.
 - One app at a time can use it, as with any webcam.
 - It belongs to your Windows user. Other accounts on the PC do not get the picture.
+
+## Several phones
+
+Each phone has a camera of its own: **LisTalkCam**, **LisTalkCam 2** and so on, up to four. The card of the phone says which one, on both ends, and a phone keeps its place. Only while the phone of the first camera is not connected does another one take over LisTalkCam, so a meeting that has chosen it keeps its picture.
+
+This needs the virtual camera from step 2, and with it Windows 11. Otherwise the picture of one phone reaches other apps, and the others are only shown in LisTalkCam.
 
 ## What Install does
 
@@ -30,7 +37,7 @@ Without it, LisTalkCam still appears in many meeting and streaming apps. The Cam
 
 ## No picture?
 
-Check that both ends show the connection. Then look below **Camera → PC** on the phone: a missing permission, another app using the camera, or having left the app are named there. If the PC says that desktop apps may not use the camera, allow it in Windows under **Settings → Privacy & security → Camera**.
+Check that both ends show the connection. Then look below **Camera → PC** on the phone, where a missing permission or another app using the camera is named. If the PC says that desktop apps may not use the camera, allow it in Windows under **Settings → Privacy & security → Camera**.
 
 Windows can let several apps use a camera at the same time (Advanced camera options). With that switched on, other apps may stop getting a picture. Restart LisTalkCam on the PC to get it back.
 

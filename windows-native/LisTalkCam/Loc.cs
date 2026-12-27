@@ -83,15 +83,11 @@ public static class Loc
         // ---- device page: status bar / hero ----
         ["断线会自动重连"] = "Reconnects automatically",
         ["打开更新检查"] = "Open update check",
-        ["● 已连接手机"] = "● Phone connected",
-        ["重连中 · 连接中断"] = "Reconnecting · Connection lost",
-        ["连接中断 · 正在重连，手机回来会自动续连"] = "Connection lost · Reconnecting — resumes automatically when the phone returns",
         ["已运行"] = "running",
         ["未运行"] = "not running",
         ["一键修复防火墙"] = "Repair firewall rule",
         [" 帧"] = " frame",
         ["端口 "] = "Port ",
-        ["两端版本不一致"] = "Versions differ",
         ["断开连接"] = "Disconnect",
         ["在手机上打开听说看即可自动找到这台电脑"] = "Open LisTalkCam on your phone and it will find this PC automatically",
         ["启动服务"] = "Start service",
@@ -99,9 +95,10 @@ public static class Loc
         // ---- camera ----
         ["摄像头"] = "Camera",
         ["摄像头 → 电脑"] = "Camera → PC",
+        ["手机的画面送到电脑，当摄像头用"] = "The phone's picture goes to the PC as a camera",
         ["单独窗口"] = "Separate window",
         ["给其他软件当摄像头用"] = "Use as a camera in other apps",
-        ["其他软件的摄像头列表里会有「LisTalkCam」，选它就能用手机的画面。关掉这一项会把它从列表里移除，画面只在听说看里显示"] = "Other apps list “LisTalkCam” as a camera and get the phone's picture from it. Turning this off removes it there, and the picture is only shown in LisTalkCam",
+        ["其他软件的摄像头列表里会有「LisTalkCam」，选它就能用手机的画面。同时用几台手机时，每台都有自己的一个，例如「LisTalkCam 2」。关掉这一项，画面就只在听说看里显示"] = "Other apps list “LisTalkCam” as a camera and get the phone's picture from it. With several phones at once, each has one of its own, such as “LisTalkCam 2”. With this off, the picture is only shown in LisTalkCam",
         ["虚拟摄像头"] = "Virtual camera",
         // ---- stats strip / sparkline ----
         ["连接详情"] = "Connection details",
@@ -110,10 +107,7 @@ public static class Loc
         ["抖动缓冲"] = "Jitter buffer",
         ["上行（麦克风）"] = "Uplink (mic)",
         ["下行（扬声器）"] = "Downlink (speaker)",
-        [" ms · 自适应"] = " ms · Adaptive",
-        [" ms · 固定"] = " ms · Fixed",
         ["延迟 · 近 60 秒"] = "Latency · Last 60 s",
-        ["当前 -- ms"] = "Now -- ms",
         // ---- the phone card: microphone and speaker ----
         ["送到"] = "To",
         ["来自"] = "From",
@@ -123,14 +117,11 @@ public static class Loc
         ["电脑 → 扬声器"] = "PC → Speaker",
         ["电脑的声音送到手机播放"] = "PC audio plays on the phone",
         ["关闭窗口将最小化到系统托盘，传输不会中断 · 在手机上也能断开这台电脑"] = "Closing the window minimizes to the tray — streaming continues · You can also disconnect this PC from the phone",
-        ["会与麦克风通道形成回路"] = "Would form a loop with the microphone channel",
         // ---- virtual device status ----
-        // ---- connect-page virtual-device hint (board item #1) ----
-        ["打开声音设置"] = "Open Sound settings",
         ["正在检测…"] = "Detecting…",
         ["检测中"] = "Detecting",
         // ---- discover page ----
-        ["手机和电脑连同一个 Wi-Fi，自动找到，不用输 IP"] = "Phones on the same Wi-Fi are found automatically, no IP address needed",
+        ["连同一个 Wi-Fi，或者用 VPN 连回家，都能自动找到"] = "Found automatically on the same Wi-Fi, or when the phone is connected home through a VPN",
         ["重新扫描"] = "Rescan",
         ["正在扫描附近的手机…"] = "Scanning for nearby phones…",
         ["在手机上打开听说看，它就会出现在下面"] = "Open LisTalkCam on the phone and it appears below",
@@ -178,6 +169,7 @@ public static class Loc
         ["锁定 16 kHz"] = "Lock 16 kHz",
         ["网络变差时自动降低采样率保流畅，恢复后自动升回"] = "Lowers the sample rate automatically when the network degrades, and raises it again when it recovers",
         ["虚拟声卡"] = "Virtual audio device",
+        ["获取 VB-CABLE"] = "Get VB-CABLE",
         ["自动检查更新"] = "Check for updates automatically",
         ["检查更新"] = "Check for updates",
         ["更新状态"] = "Update status",
@@ -217,6 +209,7 @@ public static class Loc
         // ---- connection states (dynamic) ----
         ["已暂停"] = "Paused",
         ["重连中"] = "Reconnecting",
+        ["连接中断，手机回来会自动续连"] = "Connection lost. It resumes by itself when the phone returns",
         ["服务未启动"] = "Service not running",
         ["在托盘或设置 → 诊断里恢复"] = "Resume from the tray or Settings → Diagnostics",
         ["连接中断，正在重连…"] = "Connection lost — reconnecting…",
@@ -242,8 +235,6 @@ public static class Loc
         ["打开下载页"] = "Open download page",
         ["更新信息无法识别"] = "The update information could not be read",
         // ---- audio routing warnings (AudioService, surfaced in UI) ----
-        ["采集源是手机麦克风输出设备的环回——手机的声音会被原样发回手机"] = "The capture source is a loopback of the phone-mic output device — the phone's own audio would be sent straight back to it",
-        ["采集源与手机麦克风共用同一条虚拟线缆（CABLE Output ← CABLE Input）——手机麦克风会混入电脑声音被发回"] = "The capture source shares one virtual cable with the phone microphone (CABLE Output ← CABLE Input) — the phone mic would be mixed into PC audio and sent back",
         ["未启动"] = "Not started",
         ["非 Windows，跳过"] = "Not Windows — skipped",
     };

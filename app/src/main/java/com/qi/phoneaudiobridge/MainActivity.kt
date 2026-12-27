@@ -6,14 +6,18 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.graphics.Rect
+import android.graphics.RectF
 import android.provider.Settings
 import android.graphics.Color
 import android.media.AudioManager
@@ -23,6 +27,7 @@ import android.os.Handler
 import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.Rational
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -116,11 +121,13 @@ class MainActivity : Activity() {
     private var showStats = false
     private lateinit var swCamera: Switch
     private lateinit var tvCameraState: TextView
+    private lateinit var tvCameraUse: TextView
     private lateinit var cameraLive: View
     private lateinit var ivCamera: ImageView
     private lateinit var btnCameraLens: Button
     private lateinit var btnCameraQuality: Button
     private lateinit var tvCameraIdle: View
+    private lateinit var ivSmallWindow: ImageView
 
     // settings + discovery overlays (v2.1)
     private lateinit var overlaySettings: LinearLayout
@@ -410,7 +417,7 @@ class MainActivity : Activity() {
             // Level 2: background the task — never finish(). The engine
             // stops only via 全部停止 / notification disconnect (see
             // the onDestroy note).
-            moveTaskToBack(true)
+            if (!shrink()) moveTaskToBack(true)
         }
     }
 
@@ -725,6 +732,9 @@ class MainActivity : Activity() {
         btnCameraLens = findViewById(R.id.btnCameraLens)
         btnCameraQuality = findViewById(R.id.btnCameraQuality)
         tvCameraIdle = findViewById(R.id.tvCameraIdle)
+        tvCameraUse = findViewById(R.id.tvCameraUse)
+        ivSmallWindow = findViewById(R.id.ivSmallWindow)
+        if (!smallWindows) findViewById<TextView>(R.id.tvCameraLeave).setText(R.string.camera_leave_notif)
         overlaySettings = findViewById(R.id.overlaySettings)
         overlayDiscover = findViewById(R.id.overlayDiscover)
         discoverContainer = findViewById(R.id.discoverContainer)
@@ -979,9 +989,10 @@ class MainActivity : Activity() {
     private fun refreshCamera(connected: Boolean) {
         val e = AudioEngine
         val on = e.cameraRelayActive
-        // Sharing ends when the app leaves the screen, so the screen must not time out.
+        // Some phones take the camera away once the screen is off, so it must not time out.
         if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        prepareSmallWindow()
         tvCameraIdle.visibility = if (connected) View.GONE else View.VISIBLE
         cameraLive.visibility = if (on) View.VISIBLE else View.GONE
         refreshCameraAsk()
@@ -1004,9 +1015,10 @@ class MainActivity : Activity() {
             on || e.cameraOffering || (note != null && supported) -> warn
             else -> text2
         })
-        if (!on) { shownPreview = null; ivCamera.setImageDrawable(null); return }
+        if (!on) { shownPreview = null; ivCamera.setImageDrawable(null); ivSmallWindow.setImageDrawable(null); return }
         val p = AppSettings.prefs(this)
         btnCameraLens.setText(if (p.getBoolean(AppSettings.KEY_CAMERA_FRONT, false)) R.string.camera_use_back else R.string.camera_use_front)
+        tvCameraUse.text = getString(R.string.camera_use_on_pc, e.cameraNameOnPc)
         btnCameraQuality.setText(if (p.getBoolean(AppSettings.KEY_CAMERA_HD, true)) R.string.camera_quality_hd else R.string.camera_quality_smooth)
         showCameraPreview()
     }
@@ -1024,7 +1036,11 @@ class MainActivity : Activity() {
                 if (p.front) postScale(-1f, 1f) // people expect their own picture mirrored
             }
             val upright = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
-            handler.post { if (AudioEngine.cameraRelayActive) ivCamera.setImageBitmap(upright) }
+            handler.post {
+                if (!AudioEngine.cameraRelayActive) return@post
+                ivCamera.setImageBitmap(upright)
+                ivSmallWindow.setImageBitmap(upright)
+            }
         }
     }
 
@@ -1049,9 +1065,91 @@ class MainActivity : Activity() {
             .open()
     }
 
+    // ---------------- the small window ----------------
+    // Whoever leaves the app with the camera on still sees its picture, in a small window above other
+    // apps (picture-in-picture). Closing that window switches the camera off. With the screen off, and on
+    // phones without such windows, the camera goes on as long as the ongoing notification says so.
+
+    private val smallWindows by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
+    private var started = false
+    private var leftSmallWindow = false // it was opened up or closed, and which of the two is not known yet
+    private var toldSystem = "" // what it was told last about the small window
+
+    private fun smallWindow(): PictureInPictureParams {
+        val picture = ivCamera.drawable
+        val b = PictureInPictureParams.Builder()
+        if (picture != null) {
+            b.setAspectRatio(Rational(picture.intrinsicWidth, picture.intrinsicHeight))
+            // The picture on the card is where the small window grows out of.
+            val at = Rect()
+            if (overlayStack.current == null && ivCamera.getGlobalVisibleRect(at) && at.height() == ivCamera.height) {
+                val shown = RectF(0f, 0f, picture.intrinsicWidth.toFloat(), picture.intrinsicHeight.toFloat())
+                ivCamera.imageMatrix.mapRect(shown)
+                shown.offset(at.left.toFloat(), at.top.toFloat())
+                b.setSourceRectHint(Rect().also { shown.round(it) })
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(AudioEngine.cameraRelayActive)
+        return b.build()
+    }
+
+    /** Told in advance, the system shrinks the app in one movement as soon as it is left. */
+    private fun prepareSmallWindow() {
+        if (!smallWindows) return
+        val params = smallWindow()
+        val now = "${AudioEngine.cameraRelayActive} $params"
+        if (now == toldSystem) return
+        toldSystem = now
+        try { setPictureInPictureParams(params) } catch (_: RuntimeException) {}
+    }
+
+    /** False when there is nothing to show, or small windows are switched off for this app. */
+    private fun shrink(): Boolean = smallWindows && AudioEngine.cameraRelayActive &&
+        try { enterPictureInPictureMode(smallWindow()) } catch (_: RuntimeException) { false }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < 31) shrink() // later versions do it by themselves, see prepareSmallWindow
+    }
+
+    private fun showSmall(small: Boolean) {
+        ivSmallWindow.visibility = if (small) View.VISIBLE else View.GONE
+        handler.removeCallbacks(smallWindowRunnable)
+        if (small) handler.post(smallWindowRunnable)
+    }
+
+    private val smallWindowRunnable = object : Runnable {
+        override fun run() {
+            if (!isInPictureInPictureMode) return
+            // Switched off at the PC, or the PC is gone: nothing is left to show.
+            if (!AudioEngine.cameraRelayActive) { moveTaskToBack(true); return }
+            showCameraPreview()
+            prepareSmallWindow() // the phone may have been turned
+            handler.postDelayed(this, 66)
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(small: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(small, newConfig)
+        showSmall(small)
+        if (small) return
+        // Closed: the screen has stopped, or is about to. Opened up: it resumes.
+        if (started) leftSmallWindow = true else AudioEngine.endCameraShare()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        started = true
+        showSmall(isInPictureInPictureMode)
+    }
+
     override fun onStop() {
         super.onStop()
-        if (!isChangingConfigurations) AudioEngine.endCameraShare("left_app")
+        started = false
+        if (isChangingConfigurations) return
+        if (leftSmallWindow) AudioEngine.endCameraShare()
+        // Without the service there is no notification, and no camera for an app that is out of sight.
+        else if (!AudioEngine.cameraRelayActive || !BridgeService.isRunning) AudioEngine.endCameraShare("left_app")
     }
 
     // ---------------- permissions ----------------
@@ -1124,6 +1222,7 @@ class MainActivity : Activity() {
         startGate.clear()
         cameraAsk?.dismiss()
         pairAskDialog?.dismiss()
+        if (isFinishing) AudioEngine.endCameraShare() // swiped away
         previewWorker.shutdownNow()
         contentResolver.unregisterContentObserver(volumeObserver)
         stopScanner()
@@ -1143,6 +1242,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         AudioEngine.uiInForeground = true
+        leftSmallWindow = false
         AudioEngine.clearCameraAskNotification() // the question is on screen now
         runAfterCameraPermission()
         refreshPlaybackVolumeSeek() // keys may have moved it while we were away

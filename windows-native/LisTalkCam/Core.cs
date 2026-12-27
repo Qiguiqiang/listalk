@@ -18,7 +18,7 @@ public sealed class AppConfig
     [JsonPropertyName("input_loopback")] public bool InputIsLoopback { get; set; }
     [JsonPropertyName("port")] public int Port { get; set; } = Protocol.Port;
 
-    public sealed class PairedPhone
+    public sealed record PairedPhone
     {
         [JsonPropertyName("name")] public string Name { get; set; } = "";
         [JsonPropertyName("lastSeen")] public double LastSeen { get; set; }
@@ -31,6 +31,14 @@ public sealed class AppConfig
         /// can probe its /24 and reconnect attempts can unicast it directly
         /// even when broadcast cannot reach it.</summary>
         [JsonPropertyName("lastIp")] public string LastIp { get; set; } = "";
+        // What it does for this PC, as set on its card. Null: not touched there yet.
+        [JsonPropertyName("mic")] public bool? Mic { get; set; }
+        [JsonPropertyName("speaker")] public bool? Speaker { get; set; }
+        /// <summary>The device its sound goes to and the one it plays from, where these are not the usual ones (output_device, input_device).</summary>
+        [JsonPropertyName("output")] public string? OutputDeviceId { get; set; }
+        [JsonPropertyName("input")] public string? InputDeviceId { get; set; }
+        /// <summary>Its place among the virtual cameras: 1 is "LisTalkCam", 2 is "LisTalkCam 2". 0: none yet.</summary>
+        [JsonPropertyName("camera")] public int Camera { get; set; }
     }
 
     /// <summary>UI checks set LISTALK_PROFILE_DIR to a scratch folder so they never touch the
@@ -66,7 +74,7 @@ public sealed class AppConfig
         }
     }
 
-    private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
     private readonly object _lock = new();
 
     public static AppConfig Load()
@@ -151,6 +159,7 @@ public sealed class AppSettings
     /// subnets for the unicast sweep, free-form text ("192.168.88.0/24,
     /// 192.168.99.0/24"), parsed by SubnetSweep.SplitSpecs/TryParseSubnetSpec.</summary>
     public string ExtraSubnets { get; set; } = "";
+    /// <summary>For phones whose own switches nobody has touched. Up to 3.3 there were only these two.</summary>
     public bool MicToPc { get; set; } = true;
     public bool PcToPhone { get; set; } = true;
     /// <summary>List the phone picture as "LisTalkCam" in other apps.</summary>
@@ -177,12 +186,6 @@ public sealed class AppSettings
     /// i.e. follow-system, exactly the pre-i18n behaviour; unknown values
     /// are also treated as follow-system by Loc.ApplySetting.</summary>
     public string Language { get; set; } = "";
-    /// <summary>Desktop UI: phone playback volume shown on the speaker channel card (0–100).
-    /// This is only the slider's persisted last-known position: the VALUE itself lives
-    /// on the phone (per-device gain). On connect the engine overwrites the slider from
-    /// the phone's HELLO report (BridgeEngine.PhoneSpeakerVolume); dragging sends
-    /// TYPE_SET_VOLUME (BridgeEngine.SendPhoneVolume). Wiring lives in MainWindow.</summary>
-    public int PhoneVolumePercent { get; set; } = 70;
 
     public static string FilePath => Path.Combine(AppConfig.DirPath, "settings.json");
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };

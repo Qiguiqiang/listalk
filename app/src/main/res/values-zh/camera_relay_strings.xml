@@ -7,8 +7,11 @@
     <string name="camera_state_opening">正在打开摄像头…</string>
     <string name="camera_state_sharing">● 正在共享给 %1$s</string>
     <string name="camera_state_stuck">摄像头已打开，但画面传不到电脑。离路由器近一点，或者换个 Wi-Fi 试试</string>
-    <string name="camera_use_on_pc">在电脑的会议、直播软件里，把摄像头选成「LisTalkCam」就能用这个画面。</string>
-    <string name="camera_keep_open">请让听说看留在屏幕上，切到别的应用会自动停止共享。手机横着放，画面能占满电脑屏幕。</string>
+    <string name="camera_use_on_pc">在电脑的会议、直播软件里，把摄像头选成「%1$s」就能用这个画面。</string>
+    <string name="camera_leave_small">离开听说看以后，画面会缩成小窗继续共享。关掉小窗，摄像头就关了。手机横着放，画面能占满电脑屏幕。</string>
+    <string name="camera_leave_notif">离开听说看以后会继续共享，在通知里可以关掉摄像头。手机横着放，画面能占满电脑屏幕。</string>
+    <string name="notif_text_camera">摄像头开着，正在共享给 %1$s</string>
+    <string name="notif_action_camera_off">关闭摄像头</string>
     <string name="camera_preview_desc">正在共享的画面</string>
     <string name="camera_use_front">换成前置</string>
     <string name="camera_use_back">换成后置</string>

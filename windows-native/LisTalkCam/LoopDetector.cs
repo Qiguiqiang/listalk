@@ -8,7 +8,7 @@ namespace LisTalkCam;
 /// voice comes back with a network delay and the correlation at that lag
 /// spikes. While detected, BridgeEngine drops outgoing speaker frames
 /// and the UI warns — the structural fix is the routing exclusion in
-/// AudioService.RoutingConflict; this detector catches the rest.
+/// AudioRoutePolicy.Loops; this detector catches the rest.
 ///
 /// FB-8 graded handling (v2.2.3): the v2.2.2 detector used a single
 /// 80-sample window, a 0.6 entry bar and a 0.35 release bar. On real

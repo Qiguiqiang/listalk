@@ -83,6 +83,44 @@ public sealed class SegmentMeter : Control
     }
 }
 
+/// <summary>Cards side by side as long as each has the room it needs. A row is filled from edge to edge, and all in it
+/// are equally high.</summary>
+public sealed class CardPanel : Panel
+{
+    private const double Least = 400, Gap = 14;
+
+    private List<List<Control>> Rows(double width)
+    {
+        int columns = double.IsInfinity(width) ? 1 : Math.Max(1, (int)((width + Gap) / (Least + Gap)));
+        return Children.Where(c => c.IsVisible).Chunk(columns).Select(row => row.ToList()).ToList();
+    }
+    private static double Each(double width, List<Control> row) => (width - Gap * (row.Count - 1)) / row.Count;
+
+    protected override Size MeasureOverride(Size available)
+    {
+        double height = 0;
+        var rows = Rows(available.Width);
+        foreach (var row in rows)
+        {
+            foreach (var c in row) c.Measure(new Size(Each(available.Width, row), double.PositiveInfinity));
+            height += row.Max(c => c.DesiredSize.Height);
+        }
+        return new Size(double.IsInfinity(available.Width) ? 0 : available.Width, height + Gap * Math.Max(0, rows.Count - 1));
+    }
+
+    protected override Size ArrangeOverride(Size size)
+    {
+        double y = 0;
+        foreach (var row in Rows(size.Width))
+        {
+            double width = Each(size.Width, row), height = row.Max(c => c.DesiredSize.Height), x = 0;
+            foreach (var c in row) { c.Arrange(new Rect(x, y, width, height)); x += width + Gap; }
+            y += height + Gap;
+        }
+        return size;
+    }
+}
+
 /// <summary>Latency sparkline (spec §3.5): last-60 s polyline, accent stroke
 /// 1.6 px with a 9% alpha fill underneath. Points are pushed by the owner.</summary>
 public sealed class Sparkline : Control

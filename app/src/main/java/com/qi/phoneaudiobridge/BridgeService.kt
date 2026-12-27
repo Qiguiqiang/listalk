@@ -65,6 +65,10 @@ class BridgeService : Service() {
                 cancelAskNotification()
                 return START_STICKY
             }
+            ACTION_CAMERA_OFF -> {
+                AudioEngine.endCameraShare() // which asks for ACTION_REFRESH_FG
+                return START_STICKY
+            }
             ACTION_REFRESH_FG -> {
                 // camera relay started/stopped (wave 4): re-post the
                 // foreground notification with the FGS type set that
@@ -101,11 +105,13 @@ class BridgeService : Service() {
         // instead of the notification silently claiming all is well.
         // The engine asks for a re-post (ACTION_REFRESH_FG) whenever
         // either state flips.
+        val camera = AudioEngine.cameraRelayActive
         val b = Notification.Builder(this, CHANNEL_ID)
             .setContentTitle(if (paused) text(R.string.notif_title_paused) else text(R.string.notif_title_running))
             .setContentText(
                 when {
                     paused -> text(R.string.notif_text_paused)
+                    camera -> AppLocale.text(this, R.string.notif_text_camera, AudioEngine.cameraPcName)
                     AudioEngine.uplinkCallPaused -> text(R.string.notif_text_call_paused)
                     AudioEngine.downlinkFocusPaused -> text(R.string.notif_text_focus_paused)
                     else -> text(R.string.notif_text_running)
@@ -114,6 +120,7 @@ class BridgeService : Service() {
             .setSmallIcon(android.R.drawable.stat_sys_speakerphone)
             .setContentIntent(openIntent)
             .setOngoing(true)
+        if (camera) b.addAction(Notification.Action.Builder(null, text(R.string.notif_action_camera_off), actionIntent(ACTION_CAMERA_OFF, 14)).build())
         if (paused) {
             b.addAction(Notification.Action.Builder(null, text(R.string.notif_action_resume), actionIntent(ACTION_RESUME, 12)).build())
         } else {
@@ -131,12 +138,11 @@ class BridgeService : Service() {
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= 29) {
             var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            // Android 14 (API 34): while the camera relay is live, the
-            // service must also carry the camera type or the system
-            // blocks camera access from the background. Only added when
-            // the CAMERA permission is actually granted — declaring a
-            // type without its permission throws.
-            if (Build.VERSION.SDK_INT >= 34 && AudioEngine.cameraRelayActive &&
+            // From Android 11 (API 30) on, the camera goes on out of sight
+            // only while the service carries the camera type. Only added
+            // when the CAMERA permission is actually granted — declaring
+            // a type without its permission throws.
+            if (Build.VERSION.SDK_INT >= 30 && AudioEngine.cameraRelayActive &&
                 checkSelfPermission(android.Manifest.permission.CAMERA) ==
                 android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
@@ -171,5 +177,6 @@ class BridgeService : Service() {
         const val ACTION_RETURN_CONNECT = AppInfo.ID + ".action.RETURN_CONNECT"
         const val ACTION_RETURN_IGNORE = AppInfo.ID + ".action.RETURN_IGNORE"
         const val ACTION_REFRESH_FG = AppInfo.ID + ".action.REFRESH_FG"
+        const val ACTION_CAMERA_OFF = AppInfo.ID + ".action.CAMERA_OFF"
     }
 }

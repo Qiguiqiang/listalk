@@ -357,17 +357,18 @@
                         </LinearLayout>
 
                         <TextView
+                            android:id="@+id/tvCameraUse"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="10dp"
-                            android:text="@string/camera_use_on_pc"
                             android:textColor="@color/text1"
                             android:textSize="13sp" />
 
                         <TextView
+                            android:id="@+id/tvCameraLeave"
                             style="@style/PartNote"
                             android:layout_marginTop="6dp"
-                            android:text="@string/camera_keep_open" />
+                            android:text="@string/camera_leave_small" />
                     </LinearLayout>
                 </LinearLayout>
 
@@ -1815,5 +1816,15 @@
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
+
+    <!-- All there is to see in the small window that stays when the app is left with the camera on. -->
+    <ImageView
+        android:id="@+id/ivSmallWindow"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#FF000000"
+        android:contentDescription="@string/camera_preview_desc"
+        android:scaleType="fitCenter"
+        android:visibility="gone" />
 
 </FrameLayout>

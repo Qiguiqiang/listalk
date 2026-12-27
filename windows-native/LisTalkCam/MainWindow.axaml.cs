@@ -26,54 +26,24 @@ public partial class MainWindow : Window
     private readonly BleAdvertiser _ble = new();
 
     private TrayIcon? _tray;
-    private NativeMenuItem? _trayStatus;
-    private NativeMenuItem? _trayPause;
-    private NativeMenuItem? _trayMic;
-    private NativeMenuItem? _traySpk;
-    private NativeMenuItem? _trayCam;
-    private NativeMenuItem? _trayDisc;
-    private NativeMenuItem? _trayOpen;
-    private NativeMenuItem? _traySettings;
-    private NativeMenuItem? _trayExit;
+    private NativeMenuItem? _trayStatus, _trayOpen, _trayPause, _traySettings, _trayExit;
+    private readonly List<TrayPhone> _trayPhones = new();
 
-    private readonly List<double> _rttHistory = new();
     private readonly List<string> _logLines = new();
     private string _lastQrPayload = "";
-    private bool _wasConnected;
     private bool _uiReady;
 
     private enum Page { Device, Discover, Settings, About }
     private Page _page = Page.Device;
     private DateTime _discoverShownAt = DateTime.UtcNow;
-    private DateTime? _connectedSinceUtc;
-    private DateTime _lastSparkPush = DateTime.MinValue;
-    private DateTime _lastPollUtc = DateTime.UtcNow;
-    private long _lastRx, _lastTx;
     private string _lastListSig = "";
-    private System.Threading.Timer? _volSendTimer;
-    private bool _volSynced;        // phone volume pulled from HELLO for this session
-    private bool _userDisconnected; // B-08: session ended by the user — no reconnect UI
-    private bool _chanSingle;
-    private bool _everConnected;
-    private DateTime? _disconnectedAtUtc;
-    private string _lastPeerName = "";
-
-    private List<AudioDeviceInfo> _inputDevices = new();
-    private List<AudioDeviceInfo> _outputDevices = new();
-    private AudioDeviceInfo? _selInput;
-    private AudioDeviceInfo? _selOutput;
 
     // The token brushes themselves, not copies: Skin recolours them while they are in use.
-    private static readonly IBrush Accent = Tokens.B("AccentText"), AccentDim = Tokens.B("AccentDim"), AccentBorder = Tokens.B("AccentBorder"),
-        Warn = Tokens.B("Warn"), WarnDim = Tokens.B("WarnDim"), WarnBorder = Tokens.B("WarnBorder"),
-        ErrorB = Tokens.B("Error"), ErrorDim = Tokens.B("ErrorDim"), ErrorBorder = Tokens.B("ErrorBorder"),
-        Sky = Tokens.B("SkyText"), SkyDim = Tokens.B("SkyDim"), SurfaceInB = Tokens.B("SurfaceIn"),
-        Text1B = Tokens.B("Text1"), Text2 = Tokens.B("Text2"), Text3 = Tokens.B("Text3");
+    private static readonly IBrush Accent = Tokens.B("AccentText"), AccentDim = Tokens.B("AccentDim"), Warn = Tokens.B("Warn"), WarnDim = Tokens.B("WarnDim"),
+        SurfaceInB = Tokens.B("SurfaceIn"), Text1B = Tokens.B("Text1"), Text2 = Tokens.B("Text2");
 
-    private VideoPreviewWindow? _cameraWindow;
     private DateTime _pairHintUntilUtc, _verifySeenUtc;
     private string _codeShown = ""; // in the bar on top, waiting for an answer
-    private string _peerId = "";
 
     public MainWindow()
     {
@@ -105,7 +75,9 @@ public partial class MainWindow : Window
         _ble.Log += msg => Dispatcher.UIThread.Post(() => AppendLog(msg));
 
         // Switched on at the phone: show it where the user will look next.
-        _engine.CameraOffered += () => Dispatcher.UIThread.Post(() => { ShowPage(Page.Device); UpdateCamera(); });
+        _engine.CameraOffered += phone => Dispatcher.UIThread.Post(() => ShowCardOf(phone));
+        _engine.PhonesChanged += () => Dispatcher.UIThread.Post(Poll);
+        _audio.DevicesChanged += () => Dispatcher.UIThread.Post(Rearrange);
 
         SetupTray();
         StartupLog.Stage("MainWindow: tray ready");
@@ -149,14 +121,13 @@ public partial class MainWindow : Window
             StartupLog.Error("BleAdvertiser.Start", ex);
             AppendLog(Loc.T($"[发现] 蓝牙近感启动失败（不影响局域网发现）：{ex.Message}", $"[Discovery] Bluetooth did not start (the network search still works): {ex.Message}"));
         }
-        StartAudioFromSelection();
         AutoStart.Apply(_settings.StartOnLogin);
 
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         timer.Tick += (_, _) => Poll();
         timer.Start();
         var meterTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
-        meterTimer.Tick += (_, _) => PollMeters();
+        meterTimer.Tick += (_, _) => { foreach (var card in Cards) card.ShowMeters(); };
         meterTimer.Start();
         try { Poll(); StartupLog.Stage("MainWindow: first poll done"); }
         catch (Exception ex) { StartupLog.Error("first Poll", ex); }
@@ -250,78 +221,23 @@ public partial class MainWindow : Window
         SetLocalIdentityTexts();
         tbPortRun.Text = _config.Port.ToString();
 
-        // channels
-        swMic.IsChecked = _settings.MicToPc;
-        swSpk.IsChecked = _settings.PcToPhone;
-        swMic.CheckedChanged += (_, v) => { _settings.MicToPc = v; _settings.Save(); SyncTrayChannels(); UpdateChannelCards(); };
-        swSpk.CheckedChanged += (_, v) => { _settings.PcToPhone = v; _settings.Save(); SyncTrayChannels(); UpdateChannelCards(); };
-        volSlider.Value = _settings.PhoneVolumePercent;
-        volVal.Text = $"{_settings.PhoneVolumePercent}%";
-        volSlider.ValueChanged += (_, e) =>
-        {
-            int v = (int)Math.Round(e.NewValue);
-            volVal.Text = $"{v}%";
-            if (_uiReady)
-            {
-                _settings.PhoneVolumePercent = v; _settings.Save();
-                _volSynced = true; // an explicit user value supersedes the HELLO sync
-                // remote volume: trailing-edge throttle ~100 ms -> TYPE_SET_VOLUME
-                _volSendTimer?.Dispose();
-                _volSendTimer = new System.Threading.Timer(
-                    _ => Dispatcher.UIThread.Post(() => _engine.SendPhoneVolume(v)),
-                    null, 100, System.Threading.Timeout.Infinite);
-            }
-        };
-        UpdateChannelCards();
-
-        RefreshDeviceCombos();
-        btnRefreshDevices.Click += (_, _) => { RefreshDeviceCombos(); StartAudioFromSelection(); };
-
-        chanGrid.SizeChanged += (_, e) =>
-        {
-            bool single = e.NewSize.Width < 720;
-            if (single == _chanSingle) return;
-            _chanSingle = single;
-            chanGrid.ColumnDefinitions = new ColumnDefinitions(single ? "*" : "*,*");
-            chanGrid.RowDefinitions = new RowDefinitions(single ? "Auto,Auto" : "Auto");
-            Grid.SetColumn(partSound, single ? 0 : 1); Grid.SetRow(partSound, single ? 1 : 0);
-            partCam.BorderThickness = new Thickness(0, 1, single ? 0 : 1, 0);
-        };
-        // At least the shape of the picture other apps get; taller if the sound beside it needs the room.
-        camFrame.SizeChanged += (_, e) => { if (e.WidthChanged) camFrame.MinHeight = Math.Clamp(e.NewSize.Width * 9 / 16, 160, 380); };
-
-        // hero / service actions
-        camView.Attach(_engine);
-        swCam.CheckedChanged += (_, _) => ToggleCamera();
-        btnCamWindow.Click += (_, _) =>
-        {
-            if (_cameraWindow is not null) { _cameraWindow.Activate(); return; }
-            _cameraWindow = new VideoPreviewWindow(_engine);
-            _cameraWindow.Closed += (_, _) => _cameraWindow = null;
-            _cameraWindow.Show();
-        };
+        btnRefreshDevices.Click += (_, _) => { _audio.Look(); Rearrange(); };
         groupCam.IsVisible = DesktopCamera.Available;
         swDesktopCam.IsChecked = _settings.DesktopCamera;
         swDesktopCam.CheckedChanged += (_, v) =>
         {
             _settings.DesktopCamera = v; _settings.Save();
             _engine.DesktopCamera!.SetEnabled(v);
-            UpdateCamera();
+            ShowCameras();
         };
-        btnCamSetUp.Click += async (_, _) => await SetUpCamera(install: true);
         btnSystemCam.Click += async (_, _) => await SetUpCamera(install: !_engine.DesktopCamera!.IsSetUp);
         bannerInfo.PointerPressed += (_, _) => { bannerInfo.IsVisible = false; OpenUpdateEntry(); };
         btnAskYes.Click += (_, _) => { _engine.AcceptKnock(); Poll(); };
         btnAskNo.Click += (_, _) => { _engine.DeclineKnock(); Poll(); };
         btnVerifyOk.Click += (_, _) => AnswerCodes(same: true);
         btnVerifyNo.Click += (_, _) => AnswerCodes(same: false);
-        btnReconnect.Click += (_, _) =>
-        {
-            if (btnReconnect.Tag is not NearbyDevice d) return;
-            _engine.TapConnect(d);
-            DeviceRowInteraction.ShowRequested(btnReconnect, TimeSpan.FromSeconds(3), () => Loc.F("连接 {0}", "Connect {0}", d.Name));
-        };
-        btnDisconnect.Click += (_, _) => DisconnectSession();
+        btnReconnect.Click += (_, _) => ConnectNearby(btnReconnect);
+        btnMore.Click += (_, _) => ConnectNearby(btnMore);
         btnStartService.Click += (_, _) => SetServiceRunning(true);
         btnGotoDiscover.Click += (_, _) => ShowPage(Page.Discover);
         btnOpenLogs.Click += (_, _) =>
@@ -333,7 +249,6 @@ public partial class MainWindow : Window
             }
             catch (Exception ex) { AppendLog(Loc.T($"[日志] {ex.Message}", $"[Log] {ex.Message}")); }
         };
-        btnOpenDriverDir.Click += (_, _) => OpenSoundSettings();
         btnToggleService.Click += (_, _) => SetServiceRunning(!_engine.Running);
         btnPause.Click += (_, _) => TogglePause();
         SyncPauseLabels(); // B-03: labels mirror the persisted Paused from the start
@@ -409,7 +324,6 @@ public partial class MainWindow : Window
             _settings.Save();
         };
         btnCheckUpdate.Click += async (_, _) => await CheckForUpdatesAsync(manual: true);
-        btnVersionUpdate.Click += async (_, _) => await CheckForUpdatesAsync(manual: true);
 
         // update modal buttons
         modalLater.Click += (_, _) => HideUpdateModal();
@@ -487,11 +401,6 @@ public partial class MainWindow : Window
         if (_trayOpen is not null) _trayOpen.Header = Loc.Tr("打开主窗口");
         if (_traySettings is not null) _traySettings.Header = Loc.Tr("设置…");
         if (_trayExit is not null) _trayExit.Header = Loc.Tr("退出听说看");
-        if (_trayMic is not null) _trayMic.Header = Loc.Tr("麦克风 → 电脑");
-        if (_traySpk is not null) _traySpk.Header = Loc.Tr("电脑 → 扬声器");
-        if (_trayCam is not null) _trayCam.Header = Loc.Tr("摄像头 → 电脑");
-        _cameraWindow?.ShowTitle();
-        ShowDevices();
         SyncPauseLabels(); // pause labels are event-driven, not Poll-driven
         SetLocalIdentityTexts(); // one-shot formatted labels cannot be re-translated by the walk
         _lastListSig = ""; // discover rows / device lists rebuild in the new language on the next Poll
@@ -505,153 +414,102 @@ public partial class MainWindow : Window
     private void Live(Button target, Func<string> text) => SetLive(target, () => target.Content = text());
     private void SetLive(Control target, Action render) { _liveTexts[target] = render; render(); }
 
-    private void UpdateChannelCards()
+    // ---------------- the phones, one card each ----------------
+    private IEnumerable<PhoneCard> Cards => phoneCards.Children.OfType<PhoneCard>();
+
+    /// <summary>A switch or a device was changed on a card, or a device came or went.</summary>
+    internal void Rearrange()
     {
-        bodyMic.Opacity = _settings.MicToPc ? 1.0 : 0.5;
-        bodySpk.Opacity = _settings.PcToPhone ? 1.0 : 0.5;
+        _audio.Rearrange();
+        foreach (var card in Cards) card.Show(); // what one phone uses matters to the others
     }
 
-    // ---------------- audio device pickers ----------------
-    private void RefreshDeviceCombos()
+    private void ShowCards(IReadOnlyList<PhoneSession> phones)
     {
-        // FB-2 hardening: this runs synchronously in the constructor path
-        // (InitControls) on top of COM audio enumeration — if that throws
-        // (audio service down, stack disturbed by a driver install), the
-        // window must still appear with an empty device list, not die.
-        try
+        foreach (var gone in Cards.Where(c => !phones.Contains(c.Phone)).ToList()) { phoneCards.Children.Remove(gone); gone.Close(); }
+        foreach (var phone in phones)
         {
-            var (inputs, outputs) = _audio.Enumerate();
-            _inputDevices = inputs;
-            _outputDevices = outputs;
-            _selOutput = _audio.PickOutput(outputs, _config.OutputDeviceId);
-            // auto-pick never lands on the capture twin of the mic device (5b)
-            _selInput = _audio.PickInput(inputs, _config.InputDeviceId, _selOutput);
-            ShowDevices();
-        }
-        catch (Exception ex)
-        {
-            StartupLog.Error("RefreshDeviceCombos", ex);
-            AppendLog(Loc.T($"[设备] 设备列表刷新失败：{ex.Message}", $"[Devices] Could not refresh the list: {ex.Message}"));
+            if (Cards.FirstOrDefault(c => c.Phone == phone) is { } card) { card.Show(); continue; }
+            phoneCards.Children.Add(card = new PhoneCard(this, _engine, _audio, phone));
+            Motion.Enter(card);
         }
     }
 
-    private void ShowDevices()
+    private void ShowCardOf(PhoneSession phone)
     {
-        UpdatePickerButtons();
-        BuildPickerLists();
-        UpdateDeviceBadges();
-        UpdateVdevStatus();
+        ShowPage(Page.Device);
+        Poll();
+        Cards.FirstOrDefault(c => c.Phone == phone)?.BringIntoView();
     }
 
-    private void UpdatePickerButtons()
+    /// <summary>All phones in a few words: on top of the page, in the sidebar and in the tray.</summary>
+    private void ShowStatus(IReadOnlyList<PhoneSession> phones, DateTime now)
     {
-        pickOutBtn.IsEnabled = _outputDevices.Count != 0;
-        pickInBtn.IsEnabled = _inputDevices.Count != 0;
-        if (_selOutput is null)
+        var here = phones.Where(p => p.Connected).ToList();
+        bool any = phones.Count != 0, running = _engine.Running;
+        string Names(IEnumerable<PhoneSession> of) => string.Join(Loc.T("、", ", "), of.Select(p => p.Name));
+        // With several, the one that does best speaks for all.
+        var first = here.FirstOrDefault(p => PhoneCard.StateOf(p, _engine.Paused).Flows) ?? here.FirstOrDefault() ?? phones.FirstOrDefault();
+        string word = first is not null ? PhoneCard.StateOf(first, _engine.Paused).Word : running ? Loc.Tr("未连接") : Loc.Tr("服务未启动");
+        string who = phones.Count == 1 ? phones[0].Name : Loc.F("{0} 台手机", here.Count == 1 ? "{0} phone" : "{0} phones", here.Count == 0 ? phones.Count : here.Count);
+
+        devStatusWord.Text = word;
+        devStatusWord.Foreground = any && here.Count == 0 ? Warn : Text1B;
+        devPulse.IsActive = sidePulse.IsActive = any;
+        if (!any)
         {
-            pickOutName.Text = _outputDevices.Count == 0
-                ? Loc.T("未检测到播放设备", "No playback devices detected")
-                : Loc.T("上次的播放设备不可用，请选择设备", "Previous playback device unavailable — choose a device");
-            pickOutTag.IsVisible = false;
+            devStatusInfo1.Text = running ? Loc.Tr("等待手机打开听说看") : Loc.Tr("服务已停止");
+            devStatusInfo2.Text = Loc.F("本机 IP {0}", "This PC IP {0}", BridgeEngine.LocalIp());
+            sideConnTitle.Text = Loc.Tr("未连接");
+            sideConnSub.Text = running ? Loc.Tr("等待手机连接") : Loc.Tr("服务未启动");
         }
-        if (_selInput is null)
+        else
         {
-            pickInName.Text = _inputDevices.Count == 0
-                ? Loc.T("未检测到采集设备", "No capture sources detected")
-                : Loc.T("上次的采集设备不可用，请选择设备", "Previous capture source unavailable — choose a device");
-            pickInTag.IsVisible = false;
+            var since = now - first!.SinceUtc;
+            devStatusInfo1.Text = here.Count == 0 ? Loc.Tr("连接中断，正在重连…")
+                : phones.Count == 1 ? Loc.F("已连接 {0}:{1:D2}", "Connected {0}:{1:D2}", (int)since.TotalMinutes, since.Seconds)
+                : here.Count == phones.Count ? Loc.F("已连接 {0}", "{0} connected", who) : Loc.F("已连接 {0}，还有 {1} 台正在重连", "{0} connected, {1} reconnecting", who, phones.Count - here.Count);
+            devStatusInfo2.Text = _settings.Paused ? Loc.Tr("在托盘或设置 → 诊断里恢复") : Loc.Tr("断线会自动重连");
+            sideConnTitle.Text = $"{word} · {who}";
+            sideConnSub.Text = here.Count == 0 ? Loc.Tr("连接中断，正在重连…") : phones.Count > 1 ? Names(here)
+                : (first.Stats.RttMs >= 0 ? $"UDP · {first.Stats.RttMs:F0} ms" : "UDP") + $" · {Protocol.RateHz(first.RateCode) / 1000} kHz";
         }
-        if (_selOutput is not null)
+
+        // A phone of ours is right here but not connected: offer that first.
+        var near = running ? _engine.NearbySnapshot().FirstOrDefault(d => d.Paired && d.Online && _engine.Phone(d.DeviceId) is null) : null;
+        void Offer(Button connect, bool wanted)
         {
-            pickOutName.Text = _selOutput.Name;
-            SetPickerTag(pickOutTag, pickOutTagText, _selOutput);
+            connect.Tag = near;
+            if (connect.IsEnabled) connect.Content = wanted ? Loc.F("连接 {0}", "Connect {0}", near!.Name) : Loc.Tr("添加手机");
         }
-        if (_selInput is not null)
-        {
-            pickInName.Text = AudioService.Label(_selInput);
-            SetPickerTag(pickInTag, pickInTagText, _selInput);
-        }
-        AutomationProperties.SetName(pickOutBtn, pickOutName.Text);
-        AutomationProperties.SetName(pickInBtn, pickInName.Text);
+        cardNobody.IsVisible = !any;
+        tvNobody.Text = !running ? Loc.Tr("服务已停止") : near is null ? Loc.Tr("等待手机连接") : Loc.F("{0} 在附近，还没有连接", "{0} is nearby, not connected", near.Name);
+        tvNobodyHint.Text = !running ? Loc.Tr("听说看服务已停止，手机无法发现这台电脑")
+            : near is null ? Loc.F("在手机上打开听说看即可自动找到这台电脑 · 本机 IP：{0}", "Open LisTalkCam on your phone and it will find this PC automatically · This PC IP: {0}", BridgeEngine.LocalIp())
+            : Loc.T("点「连接」，或在手机的听说看里点这台电脑。手机上可能会先问一下", "Press Connect, or tap this PC in LisTalkCam on the phone. The phone may ask first");
+        btnStartService.IsVisible = !running;
+        btnGotoDiscover.IsVisible = running;
+        btnGotoDiscover.Classes.Set("pri", near is null);
+        btnReconnect.IsVisible = near is not null;
+        if (near is not null) Offer(btnReconnect, true);
+        rowMore.IsVisible = any && running && phones.Count < BridgeEngine.MaxPhones;
+        tvMore.Text = near is not null ? Loc.F("{0} 在附近，还没有连接", "{0} is nearby, not connected", near.Name)
+            : Loc.F("可以同时用 {0} 台手机，每台都有自己的摄像头、麦克风和扬声器", "Up to {0} phones work at the same time, each with its own camera, microphone and speaker", BridgeEngine.MaxPhones);
+        Offer(btnMore, near is not null);
+
+        if (_tray is not null && _settings.Notifications)
+            _tray.ToolTipText = !any ? Loc.Tr("听说看 · 等待手机连接") : here.Count == 0 ? Loc.Tr("听说看 · 重连中") : Loc.F("听说看 · 已连接 {0}", "LisTalkCam · Connected to {0}", Names(here));
+        if (_trayStatus is not null)
+            _trayStatus.Header = !any ? Loc.Tr("听说看 · 未连接")
+                : $"{Loc.Tr("听说看")} · {word} · {who}" + (here.Count == 1 && phones.Count == 1 && first!.Stats.RttMs >= 0 ? $" · {first.Stats.RttMs:F0} ms" : "");
+        ShowTrayPhones(here);
     }
 
-    private static string DeviceTag(AudioDeviceInfo d) => AudioRoutePolicy.IsVirtual(d) ? Loc.T("虚拟声卡", "Virtual device") : "";
-
-    private static void SetPickerTag(Border tag, TextBlock text, AudioDeviceInfo d)
+    private void ConnectNearby(Button b)
     {
-        text.Text = DeviceTag(d);
-        tag.IsVisible = text.Text.Length != 0;
-        tag.Background = SurfaceInB;
-        text.Foreground = Text2;
-    }
-
-    /// <summary>What other apps have to pick as microphone: the recording end of a virtual device.</summary>
-    private AudioDeviceInfo? MicEndOf(AudioDeviceInfo output) =>
-        _inputDevices.FirstOrDefault(d => !d.IsLoopback && d.Name == output.Name.Replace("Input", "Output"));
-
-    private void BuildPickerLists()
-    {
-        pickOutList.Children.Clear();
-        foreach (var d in _outputDevices)
-            pickOutList.Children.Add(BuildPickerItem(d, isInput: false));
-        pickInList.Children.Clear();
-        foreach (var d in _inputDevices)
-            pickInList.Children.Add(BuildPickerItem(d, isInput: true));
-    }
-
-    private Button BuildPickerItem(AudioDeviceInfo d, bool isInput)
-    {
-        var stack = new StackPanel { Spacing = 2 };
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        row.Children.Add(new TextBlock { Text = AudioService.Label(d), FontSize = 12.5, TextWrapping = TextWrapping.Wrap });
-        string tagText = DeviceTag(d);
-        if (tagText.Length > 0)
-        {
-            var tag = new TextBlock { Text = tagText, FontSize = 10.5, Foreground = Text3, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
-            Grid.SetColumn(tag, 1);
-            row.Children.Add(tag);
-        }
-        stack.Children.Add(row);
-        string? conflict = isInput && _selOutput is not null ? AudioService.RoutingConflict(d, _selOutput) : null;
-        if (conflict is not null)
-            stack.Children.Add(new TextBlock { Text = Loc.Tr("会与麦克风通道形成回路"), FontSize = 11, Foreground = Warn, TextWrapping = TextWrapping.Wrap });
-        var btn = new Button { Content = stack, IsEnabled = conflict is null };
-        btn.Classes.Add("pickitem");
-        bool selected = isInput ? d.Id == _selInput?.Id : d.Id == _selOutput?.Id;
-        if (selected) btn.Classes.Add("sel");
-        btn.Click += (_, _) =>
-        {
-            if (isInput) { _selInput = d; _config.InputDeviceId = d.Id; _config.InputIsLoopback = d.IsLoopback; }
-            else { _selOutput = d; _config.OutputDeviceId = d.Id; }
-            _config.Save(); // selection is a preference, not an instruction to start a stopped service
-            if (isInput) (pickInBtn.Flyout as Flyout)?.Hide(); else (pickOutBtn.Flyout as Flyout)?.Hide();
-            UpdatePickerButtons();
-            BuildPickerLists();
-            UpdateDeviceBadges();
-            StartAudioFromSelection();
-        };
-        return btn;
-    }
-
-    private void UpdateDeviceBadges()
-    {
-        tvOutBadge.Text = ""; tvInBadge.Text = "";
-        if (_selOutput is not null)
-        {
-            bool usable = AudioRoutePolicy.IsVirtual(_selOutput);
-            tvOutBadge.Text = !usable ? Loc.T("声音会直接从这个设备放出来，其他软件不能把它当麦克风", "Plays out loud on this device. Other apps cannot use it as a microphone")
-                : MicEndOf(_selOutput) is { } mic ? Loc.F("✓ 在其他软件里，麦克风选「{0}」", "✓ In other apps, choose “{0}” as the microphone", mic.Name)
-                : Loc.T("✓ 在其他软件里，麦克风选这个虚拟声卡的录音端", "✓ In other apps, choose the recording end of this virtual device as the microphone");
-            tvOutBadge.Foreground = usable ? Accent : Warn;
-        }
-        if (_selInput is not null)
-        {
-            var conflict = _selOutput is not null ? AudioService.RoutingConflict(_selInput, _selOutput) : null;
-            tvInBadge.Text = conflict is not null ? "⚠ " + conflict
-                : _selInput.IsLoopback ? Loc.T("✓ 电脑上从这个设备播放的声音，手机也能听到", "✓ Whatever plays on this device is also heard on the phone")
-                : AudioRoutePolicy.IsVirtual(_selInput) ? Loc.T("✓ 播放到这个虚拟声卡的声音，手机能听到", "✓ Whatever is played to this virtual device is heard on the phone") : "";
-            tvInBadge.Foreground = conflict is not null ? Warn : Accent;
-        }
+        if (b.Tag is not NearbyDevice d) { ShowPage(Page.Discover); return; }
+        _engine.TapConnect(d);
+        DeviceRowInteraction.ShowRequested(b, TimeSpan.FromSeconds(3), () => Loc.F("连接 {0}", "Connect {0}", d.Name));
     }
 
     /// <summary>Settings and About: is there a virtual sound card for other apps to record from?</summary>
@@ -659,7 +517,7 @@ public partial class MainWindow : Window
     {
         string desc, pill;
         IBrush pillBg, pillFg;
-        if (_inputDevices.Concat(_outputDevices).Any(AudioRoutePolicy.IsVirtual))
+        if (_audio.Outputs.Any(AudioRoutePolicy.IsVirtual))
         {
             desc = Loc.T("已检测到虚拟声卡，其他软件可以把手机当麦克风用", "A virtual audio device is installed, so other apps can use the phone as a microphone");
             pill = Loc.T("可用", "Available"); pillBg = AccentDim; pillFg = Accent;
@@ -676,43 +534,6 @@ public partial class MainWindow : Window
         pillVdevText.Foreground = pillFg;
     }
 
-    // Do not direct ordinary users to legacy, test-signed driver scripts.
-    private void OpenSoundSettings()
-    {
-        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:sound") { UseShellExecute=true }); }
-        catch (Exception ex) { AppendLog(Loc.T($"[音频] {ex.Message}", $"[Audio] {ex.Message}")); }
-    }
-
-    private void StartAudioFromSelection()
-    {
-        if (AppConfig.LeavesDevicesAlone || !AudioRoutePolicy.CanOpen(_engine.Running, _selInput, _selOutput))
-        {
-            _audio.Stop();
-            return;
-        }
-        try
-        {
-            _audio.Start(_selInput!, _selOutput!);
-            _config.InputDeviceId = _selInput!.Id; _config.OutputDeviceId = _selOutput!.Id; _config.InputIsLoopback = _selInput.IsLoopback;
-            _config.Save();
-        }
-        catch (Exception ex) { AppendLog(Loc.T($"[音频] 启动失败：{ex.Message}", $"[Audio] Could not start: {ex.Message}")); }
-    }
-
-    /// <summary>B-08: 断开连接 ends only the current phone session; the
-    /// service (and discovery) keeps running — the Settings 停止服务
-    /// button is the one that stops everything, and it says so. The
-    /// _userDisconnected flag keeps Poll() out of the reconnect branch:
-    /// an intentional disconnect lands on the idle state, not on a
-    /// 120 s "reconnecting" fiction.</summary>
-    private void DisconnectSession()
-    {
-        _userDisconnected = true;
-        _engine.DisconnectSession();
-        AppendLog(Loc.T("[服务] 已断开当前手机会话（服务继续运行，手机可重新连接）", "[Service] Phone disconnected (the service keeps running, the phone can connect again)"));
-        Poll();
-    }
-
     private void SetServiceRunning(bool run)
     {
         if (run && !_engine.Running)
@@ -725,13 +546,11 @@ public partial class MainWindow : Window
                 Poll();
                 return;
             }
-            StartAudioFromSelection();
             AppendLog(Loc.T("[服务] 听说看服务已启动", "[Service] Started"));
         }
         else if (!run && _engine.Running)
         {
             _engine.Stop();
-            _audio.Stop();
             AppendLog(Loc.T("[服务] 听说看服务已停止（已通知手机断开）", "[Service] Stopped (the phone was told)"));
         }
         Poll();
@@ -840,11 +659,13 @@ public partial class MainWindow : Window
         ModalButtons(later: false, go: false, close: true);
     }
 
-    private void OpenPage(string url)
+    internal void OpenPage(string url)
     {
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
         catch (Exception ex) { AppendLog(Loc.T($"[更新] 打不开 {url}：{ex.Message}", $"[Update] Could not open {url}: {ex.Message}")); }
     }
+
+    internal void LookForUpdate() => _ = CheckForUpdatesAsync(manual: true);
 
     /// <summary>Look for a new version. When the user asked, exactly one outcome shows: found, only the
     /// phone has one, up to date, or failed and why. By itself (after starting) it speaks up only
@@ -876,9 +697,9 @@ public partial class MainWindow : Window
             }
             _updateCheckedAt = DateTime.Now.ToString("HH:mm");
             Live(tvUpdDesc, () => Loc.F("当前版本 {0} · 上次检查 {1}", "Current version {0} · Last checked {1}", UpdateChecker.CurrentVersion, _updateCheckedAt));
-            string phone = _engine.PhoneAppVersion.Length > 0 ? _engine.PhoneAppVersion : UpdateChecker.CurrentVersion;
             _pendingWin = UpdateChecker.IsNewer(latest.Version) ? latest : null;
-            _pendingAndroid = UpdateChecker.IsNewerThan(latest.Version, phone) ? latest : null;
+            var phones = _engine.Phones.Where(p => p.Connected && p.AppVersion.Length > 0).Select(p => p.AppVersion).DefaultIfEmpty(UpdateChecker.CurrentVersion);
+            _pendingAndroid = phones.Any(v => UpdateChecker.IsNewerThan(latest.Version, v)) ? latest : null;
             navUpdateDot.IsVisible = btnSideUpdate.IsVisible = _pendingWin is not null || _pendingAndroid is not null;
             if (_pendingWin is { } next)
             {
@@ -915,63 +736,66 @@ public partial class MainWindow : Window
     private void SetupTray()
     {
         _trayStatus = new NativeMenuItem(Loc.Tr("听说看 · 未连接")) { IsEnabled = false };
-        var open = new NativeMenuItem(Loc.Tr("打开主窗口"));
-        _trayOpen = open;
-        open.Click += (_, _) => ShowFromTray();
+        _trayOpen = new NativeMenuItem(Loc.Tr("打开主窗口"));
+        _trayOpen.Click += (_, _) => ShowFromTray();
         _trayPause = new NativeMenuItem(Loc.Tr("暂停传输"));
         _trayPause.Click += (_, _) => TogglePause();
-        _trayMic = new NativeMenuItem(Loc.Tr("麦克风 → 电脑")) { ToggleType = NativeMenuItemToggleType.CheckBox, IsChecked = _settings.MicToPc };
-        _trayMic.Click += (_, _) => SetChannelFromTray(mic: true);
-        _traySpk = new NativeMenuItem(Loc.Tr("电脑 → 扬声器")) { ToggleType = NativeMenuItemToggleType.CheckBox, IsChecked = _settings.PcToPhone };
-        _traySpk.Click += (_, _) => SetChannelFromTray(mic: false);
-        _trayCam = new NativeMenuItem(Loc.Tr("摄像头 → 电脑")) { ToggleType = NativeMenuItemToggleType.CheckBox, IsEnabled = false };
-        _trayCam.Click += (_, _) =>
-        {
-            ToggleCamera();
-            if (_engine.CameraRequested) { ShowFromTray(); ShowPage(Page.Device); } // it says what to do on the phone
-        };
-        _trayDisc = new NativeMenuItem(Loc.Tr("断开")) { IsEnabled = false };
-        _trayDisc.Click += (_, _) => DisconnectSession();
-        var settings = new NativeMenuItem(Loc.Tr("设置…"));
-        _traySettings = settings;
-        settings.Click += (_, _) => { ShowFromTray(); ShowPage(Page.Settings); };
-        var exit = new NativeMenuItem(Loc.Tr("退出听说看"));
-        _trayExit = exit;
-        exit.Click += (_, _) => RequestExit();
-        var menu = new NativeMenu();
-        menu.Items.Add(_trayStatus);
-        menu.Items.Add(new NativeMenuItemSeparator());
-        menu.Items.Add(open);
-        menu.Items.Add(_trayPause);
-        menu.Items.Add(new NativeMenuItemSeparator());
-        menu.Items.Add(_trayMic);
-        menu.Items.Add(_traySpk);
-        menu.Items.Add(_trayCam);
-        menu.Items.Add(new NativeMenuItemSeparator());
-        menu.Items.Add(_trayDisc);
-        menu.Items.Add(settings);
-        menu.Items.Add(new NativeMenuItemSeparator());
-        menu.Items.Add(exit);
+        _traySettings = new NativeMenuItem(Loc.Tr("设置…"));
+        _traySettings.Click += (_, _) => { ShowFromTray(); ShowPage(Page.Settings); };
+        _trayExit = new NativeMenuItem(Loc.Tr("退出听说看"));
+        _trayExit.Click += (_, _) => RequestExit();
+        // What concerns one phone comes in between, see ShowTrayPhones.
+        var menu = new NativeMenu { Items = { _trayStatus, new NativeMenuItemSeparator(), _trayOpen, _trayPause, new NativeMenuItemSeparator(), _traySettings, new NativeMenuItemSeparator(), _trayExit } };
         _tray = new TrayIcon { ToolTipText = Loc.T("听说看", "LisTalkCam"), Menu = menu };
         try { _tray.Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://LisTalkCam/listalkcam.ico"))); } catch { }
         _tray.Clicked += (_, _) => ShowFromTray();
         TrayIcon.SetIcons(Application.Current!, new TrayIcons { _tray });
     }
 
-    private void SetChannelFromTray(bool mic)
-    {
-        bool v = mic ? !_settings.MicToPc : !_settings.PcToPhone;
-        if (mic) { _settings.MicToPc = v; swMic.IsChecked = v; }
-        else { _settings.PcToPhone = v; swSpk.IsChecked = v; }
-        _settings.Save();
-        SyncTrayChannels();
-        UpdateChannelCards();
-    }
+    /// <summary>What the tray menu offers for one phone. With several, that is in a menu of its own under the phone's name.</summary>
+    private sealed record TrayPhone(PhoneSession Phone, NativeMenuItem Mic, NativeMenuItem Speaker, NativeMenuItem Camera, NativeMenuItem Off, List<NativeMenuItemBase> Shown);
 
-    private void SyncTrayChannels()
+    private void ShowTrayPhones(List<PhoneSession> here)
     {
-        if (_trayMic is not null) _trayMic.IsChecked = _settings.MicToPc;
-        if (_traySpk is not null) _traySpk.IsChecked = _settings.PcToPhone;
+        if (_tray?.Menu is not { } menu) return;
+        if (!_trayPhones.Select(t => t.Phone).SequenceEqual(here))
+        {
+            foreach (var old in _trayPhones.SelectMany(t => t.Shown)) menu.Items.Remove(old);
+            _trayPhones.Clear();
+            foreach (var phone in here)
+            {
+                static NativeMenuItem Switch() => new() { ToggleType = NativeMenuItemToggleType.CheckBox };
+                NativeMenuItem mic = Switch(), speaker = Switch(), camera = Switch(), off = new();
+                mic.Click += (_, _) => { phone.MicOn = !phone.MicOn; Rearrange(); };
+                speaker.Click += (_, _) => { phone.SpeakerOn = !phone.SpeakerOn; Rearrange(); };
+                camera.Click += (_, _) =>
+                {
+                    Cards.FirstOrDefault(c => c.Phone == phone)?.ToggleCamera();
+                    if (phone.CameraRequested) { ShowFromTray(); ShowCardOf(phone); } // it says what to do on the phone
+                };
+                off.Click += (_, _) => _engine.Disconnect(phone);
+                NativeMenuItemBase[] own = [mic, speaker, camera, new NativeMenuItemSeparator(), off];
+                List<NativeMenuItemBase> shown;
+                if (here.Count == 1) shown = [.. own, new NativeMenuItemSeparator()];
+                else
+                {
+                    var under = new NativeMenu();
+                    foreach (var item in own) under.Items.Add(item);
+                    shown = [new NativeMenuItem(phone.Name) { Menu = under }];
+                    if (phone == here[^1]) shown.Add(new NativeMenuItemSeparator());
+                }
+                foreach (var item in shown) menu.Items.Insert(menu.Items.IndexOf(_traySettings!), item);
+                _trayPhones.Add(new TrayPhone(phone, mic, speaker, camera, off, shown));
+            }
+        }
+        foreach (var t in _trayPhones)
+        {
+            t.Mic.Header = Loc.Tr("麦克风 → 电脑"); t.Mic.IsChecked = t.Phone.MicOn;
+            t.Speaker.Header = Loc.Tr("电脑 → 扬声器"); t.Speaker.IsChecked = t.Phone.SpeakerOn;
+            t.Camera.Header = Loc.Tr("摄像头 → 电脑"); t.Camera.IsChecked = t.Phone.CameraRequested;
+            t.Camera.IsEnabled = t.Phone.CameraRequested || t.Phone.CameraCapable;
+            t.Off.Header = here.Count == 1 ? Loc.F("断开 {0}", "Disconnect {0}", t.Phone.Name) : Loc.Tr("断开");
+        }
     }
 
     /// <summary>Also runs when the app is started a second time (see Program).</summary>
@@ -1042,70 +866,30 @@ public partial class MainWindow : Window
         if (_trayPause is not null) _trayPause.Header = _settings.Paused ? Loc.Tr("恢复传输") : Loc.Tr("暂停传输");
     }
 
-    // ---------------- phone camera ----------------
-    private void ToggleCamera()
-    {
-        if (_engine.CameraRequested) _engine.StopVideo(); else _engine.StartVideo();
-        UpdateCamera();
-    }
-
-    private async Task SetUpCamera(bool install)
+    // ---------------- virtual camera ----------------
+    internal async Task SetUpCamera(bool install)
     {
         var work = _engine.DesktopCamera!.SetUpAsync(install);
-        UpdateCamera(); // says to look out for Windows' question
+        ShowCameras(); // says to look out for the question that Windows asks
         await work;
-        UpdateCamera();
+        ShowCameras();
     }
 
-    /// <summary>Do other apps get the picture, and what does it take if not?</summary>
-    private static (string Text, IBrush Colour) CameraReach(DesktopCamera cam, bool live)
-    {
-        if (!DesktopCamera.Available) return (Loc.T("这个版本不带虚拟摄像头，画面只能在这里看。", "This build has no virtual camera, so the picture is only shown here."), live ? Warn : Text2);
-        if (!cam.Enabled) return (Loc.T("「给其他软件当摄像头用」已关闭，画面只在这里显示。可以在「设置」里打开。", "“Use as a camera in other apps” is off, so the picture is only shown here. Turn it on in Settings."), live ? Warn : Text2);
-        if (cam.SettingUp) return (SettingUpText(), Accent);
-        if ((cam.SetUpError ?? cam.Error) is { } error) return (error, Warn);
-        if (cam.CanSetUp) return (Loc.T("装上虚拟摄像头，所有软件都能选到这个画面，只需一次", "Install the virtual camera once, and every app can choose this picture"), live ? Warn : Text2);
-        if (live && cam.InUse) return (Loc.T("● 有软件正在使用「LisTalkCam」", "● An app is using “LisTalkCam”"), Accent);
-        if (live) return (Loc.T("✓ 在其他软件里，摄像头选「LisTalkCam」。列表里没有就把那个软件重开一次", "✓ In other apps, choose “LisTalkCam” as the camera. If it is not listed, reopen the app"), Accent);
-        return (cam.Everywhere ? Loc.T("其他软件的摄像头列表里已经有「LisTalkCam」，打开开关就有画面", "Other apps list “LisTalkCam” as a camera. Turn the switch on, and they get the picture")
-            : Loc.T("打开后，其他软件的摄像头列表里会有「LisTalkCam」", "Once it is on, other apps list “LisTalkCam” as a camera"), Text2);
-    }
+    internal static string SettingUpText() => Loc.T("请在 Windows 的提示里选「是」，几秒钟就好…", "Choose Yes when Windows asks. It takes a few seconds…");
 
-    private static string SettingUpText() => Loc.T("请在 Windows 的提示里选「是」，几秒钟就好…", "Choose Yes when Windows asks. It takes a few seconds…");
-
-    /// <summary>The camera's part of the card, its tray item and the separate window follow the engine here.</summary>
-    private void UpdateCamera()
+    /// <summary>The virtual cameras as such, in Settings, and what the cards say about them.</summary>
+    private void ShowCameras()
     {
-        bool on = _engine.CameraRequested, live = _engine.CameraLive, able = _engine.Connected && _engine.PhoneVideoCapable;
-        swCam.IsChecked = on;
-        swCam.IsEnabled = on || able;
-        camStatus.Text = live && _engine.CurrentVideoConfig is { } c
-            ? (c.Rotation % 180 == 0 ? $"{c.Width}×{c.Height}" : $"{c.Height}×{c.Width}") + $" · {_engine.CameraFps} fps"
-            : Loc.T("手机的画面送到电脑，当摄像头用", "The phone's picture goes to the PC as a camera");
-        string note = _engine.CameraStatus;
-        camHint.Text = note.Length != 0 ? note
-            : !_engine.Connected ? Loc.T("连上手机后，画面显示在这里", "Once a phone is connected, its picture shows here")
-            : !able ? Loc.T("手机上的听说看版本较旧，更新后才能使用摄像头", "Update LisTalkCam on the phone to use its camera")
-            : Loc.T("打开开关，再到手机上点「允许」，画面就显示在这里", "Turn the switch on and tap Allow on the phone, and the picture shows here");
-        camEmpty.IsVisible = !live;
-        camIcon.IsVisible = !on;
-        camSpinner.IsVisible = on;
-        btnCamWindow.IsVisible = live;
-        if (live) camView.Refresh(); else camView.Clear();
-        if (!on) _cameraWindow?.Close();
+        foreach (var card in Cards) card.ShowCamera();
         var cam = _engine.DesktopCamera!;
-        (camHowTo.Text, camHowTo.Foreground) = CameraReach(cam, live);
-        btnCamSetUp.IsVisible = cam.Enabled && cam.CanSetUp;
         btnSystemCam.IsVisible = cam.CanSetUp || cam.IsSetUp;
-        btnCamSetUp.IsEnabled = btnSystemCam.IsEnabled = !cam.SettingUp;
-        btnCamSetUp.Content = Loc.T("安装", "Install");
+        btnSystemCam.IsEnabled = !cam.SettingUp;
         btnSystemCam.Content = cam.IsSetUp ? Loc.T("卸载", "Remove") : Loc.T("安装", "Install");
         tvSystemCam.Text = cam.SettingUp ? SettingUpText() : cam.SetUpError
-            ?? (cam.CanSetUp ? Loc.T("安装后，相机、Teams、腾讯会议、浏览器等所有软件都能选到「LisTalkCam」。Windows 会请求一次管理员同意", "Once it is installed, every app lists “LisTalkCam”, from Windows' Camera to Teams and browsers. Windows asks for an administrator once")
-            : !cam.IsSetUp ? Loc.T("需要 Windows 11。在这台电脑上，只有一部分软件能选到「LisTalkCam」", "Needs Windows 11. On this PC, only some apps list “LisTalkCam”")
+            ?? (cam.CanSetUp ? Loc.T("安装后，相机、Teams、腾讯会议、浏览器等所有软件都能选到「LisTalkCam」。Windows 会请求一次管理员同意", "Once it is installed, every app lists “LisTalkCam”, from the Camera app of Windows to Teams and browsers. Windows asks for an administrator once")
+            : !cam.IsSetUp ? Loc.T("需要 Windows 11。在这台电脑上，只有一部分软件能选到「LisTalkCam」，而且只有一台手机的画面", "Needs Windows 11. On this PC, only some apps list “LisTalkCam”, and only for one phone")
             : !cam.Enabled ? Loc.T("已安装。上面的开关关着，其他软件现在看不到它", "Installed. The switch above is off, so other apps do not see it now")
-            : cam.Error ?? Loc.T("已安装。听说看运行时，所有软件都能选到「LisTalkCam」", "Installed. While LisTalkCam is running, every app lists “LisTalkCam”"));
-        if (_trayCam is not null) { _trayCam.IsChecked = on; _trayCam.IsEnabled = on || able; }
+            : cam.Error(1) ?? Loc.T("已安装。听说看运行时，所有软件都能选到「LisTalkCam」", "Installed. While LisTalkCam is running, every app lists “LisTalkCam”"));
     }
 
     private bool _firewallLater;
@@ -1127,11 +911,12 @@ public partial class MainWindow : Window
         bool ask = _engine.KnockingPhoneId.Length != 0 && !_engine.KnockCompares;
         if (ask)
         {
-            bool pair = _engine.KnockIsPairing;
+            bool pair = _engine.KnockIsPairing, full = _engine.KnockIsFull;
             string name = _engine.KnockingPhoneName;
-            tvAsk.Text = (pair ? Loc.F("{0} 想和这台电脑配对", "{0} wants to pair with this PC", name)
-                    : Loc.F("{0} 想连接这台电脑", "{0} wants to connect to this PC", name))
-                + (_engine.Connected ? Loc.F("，连上后会断开 {0}", ". That disconnects {0}", _engine.PeerName) : "");
+            tvAsk.Text = full ? Loc.F("{0} 想连接，但已经连着 {1} 台手机了。断开其中一台，它就会连上", "{0} wants to connect, but {1} phones are connected already. Disconnect one of them, and it comes in", name, BridgeEngine.MaxPhones)
+                : pair ? Loc.F("{0} 想和这台电脑配对", "{0} wants to pair with this PC", name)
+                : Loc.F("{0} 想连接这台电脑", "{0} wants to connect to this PC", name);
+            btnAskYes.IsVisible = !full;
             btnAskYes.Content = pair ? Loc.Tr("配对") : Loc.Tr("连接");
             btnAskNo.Content = pair ? Loc.T("不配对", "Don't pair") : Loc.T("这次不连", "Not now");
             if (!bannerAsk.IsVisible && _settings.ReturnAskNotify) ComeIntoView();
@@ -1172,51 +957,7 @@ public partial class MainWindow : Window
         Poll();
     }
 
-    /// <summary>What each sound channel does, or why it is silent although it is switched on here.</summary>
-    private void UpdateSoundNotes()
-    {
-        string mic = "", speaker = "";
-        if (_engine.AwaitingVerify) mic = speaker = Loc.T("核对验证码以后才有声音", "Sound starts once the codes have been compared");
-        else if (_engine.Connected)
-        {
-            mic = _engine.PhoneMic switch
-            {
-                "" => "",
-                "call" => Loc.T("手机正在通话，麦克风先停下了", "The phone is in a call, so its microphone is on hold"),
-                "taken" => Loc.T("手机的麦克风正被其他应用占用", "Another app is using the phone's microphone"),
-                _ => Loc.T("手机上关着「麦克风 → 电脑」", "“Microphone → PC” is switched off on the phone"),
-            };
-            speaker = _engine.PhoneSpeaker switch
-            {
-                "" => "",
-                "muted" => Loc.T("手机上把这台电脑静音了", "This PC is muted on the phone"),
-                "paused" => Loc.T("手机上有其他应用在播放，先停下了", "Another app is playing on the phone, so this is on hold"),
-                _ => Loc.T("手机上关着「电脑 → 扬声器」", "“PC → Speaker” is switched off on the phone"),
-            };
-        }
-        void Say(TextBlock line, string problem, string usual)
-        {
-            line.Text = problem.Length != 0 ? problem : usual;
-            line.Foreground = problem.Length != 0 ? Warn : Text2;
-        }
-        Say(micNote, _settings.MicToPc ? mic : "", Loc.Tr("手机的声音送到电脑，当麦克风用"));
-        Say(spkNote, _settings.PcToPhone ? speaker : "", Loc.Tr("电脑的声音送到手机播放"));
-    }
-
     // ---------------- periodic UI ----------------
-    /// <summary>Only sound that gets through moves a meter. Without a connection both rest at zero.</summary>
-    private void PollMeters()
-    {
-        bool live = _engine.Connected && !_engine.AwaitingVerify;
-        void Show(SegmentMeter meter, TextBlock db, bool flows, double level, int floor)
-        {
-            meter.Level = flows ? Math.Clamp(level, 0, 1) : 0;
-            db.Text = meter.Level > 0.02 ? $"{floor + meter.Level * 22:F0} dB" : "— dB";
-        }
-        Show(meterMic, dbMic, live && _settings.MicToPc && _engine.PhoneMic.Length == 0, _engine.Stats.LevelOut, -26);
-        Show(meterSpk, dbSpk, live && _settings.PcToPhone && _engine.PhoneSpeaker.Length == 0, _engine.Stats.LevelIn, -30);
-    }
-
     private void Poll()
     {
         // pair-code rotation (10 min) + QR refresh
@@ -1237,217 +978,22 @@ public partial class MainWindow : Window
             }
             catch (Exception ex) { AppendLog(Loc.T($"[二维码] 生成失败：{ex.Message}", $"[QR code] Could not be made: {ex.Message}")); }
         }
-        var s = _engine.Stats;
         var now = DateTime.UtcNow;
         UpdateCodes(now);
-        // What the connection does right now. A 3.2.0 phone is in before the codes are compared, but nothing flows yet.
-        bool flows = !_engine.AwaitingVerify && !_settings.Paused;
-        string state = flows ? Loc.Tr("传输中") : _engine.AwaitingVerify ? Loc.T("等待核对", "Compare codes") : Loc.Tr("已暂停");
+        var phones = _engine.Phones;
+        _audio.Rearrange();
+        ShowCards(phones);
+        ShowStatus(phones, now);
 
-        double dt = Math.Max(0.1, (now - _lastPollUtc).TotalSeconds);
-        _lastPollUtc = now;
+        // one version for all of them
+        var versions = phones.Where(p => p.Connected).Select(p => p.AppVersion.Length > 0 ? p.AppVersion : "?").Distinct().ToList();
+        bool mismatch = phones.Any(p => p.VersionMismatch);
+        pillVersions.Background = mismatch ? WarnDim : AccentDim;
+        pillVersionsText.Foreground = mismatch ? Warn : Accent;
+        pillVersionsText.Text = versions.Count == 0 ? Loc.Tr("未连接")
+            : versions is [var same] && same == Protocol.AppVersion ? Loc.F("两端都是 {0}", "Both on {0}", same)
+            : Loc.F("手机 {0} · 电脑 {1}", "Phone {0} · PC {1}", string.Join(Loc.T("、", ", "), versions), Protocol.AppVersion);
 
-        if (_engine.Connected)
-        {
-            // Another phone took over: its time, volume and latency start afresh.
-            if (_engine.PeerDeviceId != _peerId) { _peerId = _engine.PeerDeviceId; _wasConnected = _volSynced = false; _rttHistory.Clear(); }
-            if (!_wasConnected) _connectedSinceUtc = now;
-            if (_tray is not null && _settings.Notifications) _tray.ToolTipText = Loc.F("听说看 · 已连接 {0}", "LisTalkCam · Connected to {0}", _engine.PeerName);
-            _wasConnected = true;
-            _everConnected = true;
-            _disconnectedAtUtc = null;
-            _userDisconnected = false; // a live session supersedes an earlier user disconnect
-            _lastPeerName = _engine.PeerName;
-
-            // Phone volume (volume-streams §3b): once per session, when the
-            // phone has reported its gain in HELLO, pull the slider to the
-            // phone's value — the phone is the single source of truth.
-            // <0 (unpaired HELLO / pre-fix phone) leaves the persisted
-            // slider position untouched and sends nothing.
-            if (!_volSynced && _engine.PhoneSpeakerVolume >= 0)
-            {
-                int pv = Protocol.PercentForGain(_engine.PhoneSpeakerVolume);
-                if ((int)Math.Round(volSlider.Value) != pv)
-                {
-                    volSlider.Value = pv; // ValueChanged re-sends the same value — idempotent, harmless
-                    volVal.Text = $"{pv}%";
-                }
-                _settings.PhoneVolumePercent = pv; _settings.Save();
-                _volSynced = true;
-            }
-
-            devStatusWord.Text = state;
-            devStatusWord.Foreground = Text1B;
-            devPulse.IsActive = true;
-            sidePulse.IsActive = true;
-            var since = _connectedSinceUtc is not null ? now - _connectedSinceUtc.Value : TimeSpan.Zero;
-            devStatusInfo1.Text = Loc.F("已连接 {0}:{1:D2}", "Connected {0}:{1:D2}", (int)since.TotalMinutes, since.Seconds);
-            devStatusInfo2.Text = _settings.Paused ? Loc.Tr("在托盘或设置 → 诊断里恢复") : Loc.Tr("断线会自动重连");
-
-            hero.IsVisible = true;
-            heroEmpty.IsVisible = false;
-            // B-06: the eyebrow follows the real state, also through pause (and reconnect below).
-            heroEyebrow.Text = flows ? Loc.Tr("● 已连接手机") : Loc.F("{0} · 已连接手机", "{0} · Phone connected", state);
-            heroEyebrow.Foreground = flows ? Accent : Warn;
-            heroName.Text = _engine.PeerName;
-            heroSub.Text = $"{_engine.Peer?.Address} · {Protocol.RateHz(_engine.RateCode) / 1000} kHz" +
-                (_engine.PhoneAppVersion.Length > 0 ? Loc.F(" · 手机端 {0}", " · phone app {0}", _engine.PhoneAppVersion) : "");
-            if (s.RttMs >= 0)
-            {
-                string word = s.RttMs < 30 ? Loc.Tr("流畅") : (s.RttMs <= 80 ? Loc.Tr("一般") : Loc.Tr("偏高"));
-                latNum.Text = $"{s.RttMs:F0}";
-                latWord.Text = $" ms · {word}";
-                var tier = s.RttMs < 30 ? Accent : (s.RttMs <= 80 ? Warn : ErrorB);
-                latNum.Foreground = tier; latWord.Foreground = tier;
-                latBadge.Background = s.RttMs < 30 ? AccentDim : s.RttMs <= 80 ? WarnDim : ErrorDim;
-                latBadge.BorderBrush = s.RttMs < 30 ? AccentBorder : s.RttMs <= 80 ? WarnBorder : ErrorBorder;
-                sparkNow.Text = Loc.F("当前 {0} ms", "Now {0} ms", s.RttMs.ToString("F0"));
-                if ((now - _lastSparkPush).TotalSeconds >= 1)
-                {
-                    _lastSparkPush = now;
-                    _rttHistory.Add(s.RttMs);
-                    while (_rttHistory.Count > 60) _rttHistory.RemoveAt(0);
-                    spark.SetPoints(_rttHistory);
-                }
-            }
-            statLoss.Text = $"{s.LossPct:F1}";
-            statJitter.Text = $"{s.JitterMs:F1}";
-            statBuffer.Text = $"{_engine.Jb.TargetMs}";
-            statBufferNote.Text = _settings.SampleRatePreference == "auto" ? Loc.Tr(" ms · 自适应") : Loc.Tr(" ms · 固定");
-            int frameBytes = Protocol.FrameSamples(_engine.RateCode) * 2;
-            statUp.Text = $"{(s.Rx - _lastRx) * frameBytes * 8.0 / dt / 1000:F0}";
-            statDown.Text = $"{(s.Tx - _lastTx) * frameBytes * 8.0 / dt / 1000:F0}";
-            sideConnTitle.Text = $"{state} · {_engine.PeerName}"; // B-03: must not claim 传输中 while paused
-            sideConnSub.Text = s.RttMs >= 0
-                ? $"UDP · {s.RttMs:F0} ms · {Protocol.RateHz(_engine.RateCode) / 1000} kHz"
-                : $"UDP · {Protocol.RateHz(_engine.RateCode) / 1000} kHz";
-            chipMismatch.IsVisible = _engine.VersionMismatch;
-        }
-        else if (_everConnected && _engine.Running && !_userDisconnected && !_engine.EndedByPhone &&
-                 // Not set to always connect: only the first minute is resumed without asking.
-                 (_wasConnected || (_disconnectedAtUtc is not null && (now - _disconnectedAtUtc.Value).TotalSeconds < (_settings.AllowPairedAutoReconnect ? 120 : 60))))
-        {
-            // spec §4 reconnect state: no page jump — status bar turns warn,
-            // hero stays with a 「重连中」 badge, meters freeze at zero (PollMeters).
-            if (_wasConnected) _disconnectedAtUtc = now;
-            _wasConnected = false;
-            _connectedSinceUtc = null;
-            _volSynced = false; // the next HELLO re-reports the phone gain
-            devStatusWord.Text = Loc.Tr("重连中");
-            devStatusWord.Foreground = Warn;
-            devPulse.IsActive = true;
-            sidePulse.IsActive = true;
-            devStatusInfo1.Text = Loc.Tr("连接中断，正在重连…");
-            devStatusInfo2.Text = Loc.Tr("手机回来会自动续连");
-            hero.IsVisible = true;
-            heroEmpty.IsVisible = false;
-            // B-06: no LIVE claim and no stale sub-line while the link is down.
-            heroEyebrow.Text = Loc.Tr("重连中 · 连接中断");
-            heroEyebrow.Foreground = Warn;
-            heroName.Text = _lastPeerName;
-            heroSub.Text = Loc.Tr("连接中断 · 正在重连，手机回来会自动续连");
-            // B-07: the strip must not present pre-drop numbers as current.
-            statLoss.Text = "--"; statJitter.Text = "--"; statBuffer.Text = "--";
-            statUp.Text = "--"; statDown.Text = "--";
-            latNum.Text = "—";
-            latWord.Text = Loc.Tr(" · 重连中");
-            latNum.Foreground = Warn; latWord.Foreground = Warn;
-            latBadge.Background = WarnDim;
-            latBadge.BorderBrush = WarnBorder;
-            sparkNow.Text = Loc.Tr("当前 -- ms");
-            sideConnTitle.Text = Loc.F("重连中 · {0}", "Reconnecting · {0}", _lastPeerName);
-            sideConnSub.Text = Loc.Tr("连接中断，正在重连…");
-            chipMismatch.IsVisible = false;
-            if (_tray is not null && _settings.Notifications) _tray.ToolTipText = Loc.Tr("听说看 · 重连中");
-        }
-        else
-        {
-            _wasConnected = false;
-            _connectedSinceUtc = null;
-            _volSynced = false;
-            devStatusWord.Text = _engine.Running ? Loc.Tr("未连接") : Loc.Tr("服务未启动");
-            devStatusWord.Foreground = Text1B;
-            devPulse.IsActive = false;
-            sidePulse.IsActive = false;
-            devStatusInfo1.Text = _engine.Running ? Loc.Tr("等待手机打开听说看") : Loc.Tr("服务已停止");
-            devStatusInfo2.Text = Loc.F("本机 IP {0}", "This PC IP {0}", BridgeEngine.LocalIp());
-            hero.IsVisible = false;
-            heroEmpty.IsVisible = true;
-            heroEmptyTitle.Text = _engine.Running ? Loc.Tr("等待手机连接") : Loc.Tr("服务已停止");
-            heroEmptyDesc.Text = _engine.Running
-                ? Loc.F("在手机上打开听说看即可自动找到这台电脑 · 本机 IP：{0}", "Open LisTalkCam on your phone and it will find this PC automatically · This PC IP: {0}", BridgeEngine.LocalIp())
-                : Loc.Tr("听说看服务已停止，手机无法发现这台电脑");
-            btnStartService.IsVisible = !_engine.Running;
-            btnGotoDiscover.IsVisible = _engine.Running;
-            // A phone of ours is right here but not connected: offer that first.
-            var here = _engine.Running ? _engine.NearbySnapshot().FirstOrDefault(d => d.Paired && d.Online) : null;
-            btnReconnect.IsVisible = here is not null;
-            btnGotoDiscover.Classes.Set("pri", here is null);
-            if (here is not null)
-            {
-                btnReconnect.Tag = here;
-                if (btnReconnect.IsEnabled) btnReconnect.Content = Loc.F("连接 {0}", "Connect {0}", here.Name);
-                heroEmptyTitle.Text = Loc.F("{0} 在附近，还没有连接", "{0} is nearby, not connected", here.Name);
-                heroEmptyDesc.Text = Loc.T("点「连接」，或在手机的听说看里点这台电脑。手机上可能会先问一下", "Press Connect, or tap this PC in LisTalkCam on the phone. The phone may ask first");
-            }
-            statLoss.Text = "--"; statJitter.Text = "--"; statBuffer.Text = "--";
-            statUp.Text = "--"; statDown.Text = "--";
-            sparkNow.Text = Loc.Tr("当前 -- ms");
-            sideConnTitle.Text = Loc.Tr("未连接");
-            sideConnSub.Text = _engine.Running ? Loc.Tr("等待手机连接") : Loc.Tr("服务未启动");
-            chipMismatch.IsVisible = false;
-            if (_tray is not null && _settings.Notifications) _tray.ToolTipText = Loc.Tr("听说看 · 等待手机连接");
-        }
-        partDetails.IsVisible = hero.IsVisible;
-        _lastRx = s.Rx; _lastTx = s.Tx;
-
-        // loop / routing warnings (defect 5b): always visible while active
-        string? loopMsg = _engine.LoopDetected
-            ? Loc.F("⚠ 检测到手机麦克风声音被回传，已暂停向手机发送电脑声音（相关度 {0}），请改选采集设备", "⚠ Phone mic audio is being looped back — PC sound to the phone is paused (correlation {0}). Please pick a different capture device.", _engine.Loop.LastCorrelation.ToString("F2"))
-            : _audio.RoutingWarning;
-        tvLoopWarn.Text = loopMsg ?? "";
-        bannerLoop.IsVisible = loopMsg is not null;
-
-        // board item #1: while connected, say so when the phone cannot serve as a
-        // microphone because its sound goes to real speakers. With a virtual device
-        // the microphone card names what to pick in other apps instead.
-        bannerVdev.IsVisible = btnOpenDriverDir.IsVisible = _engine.Connected && _settings.MicToPc &&
-            (_selOutput is null || !AudioRoutePolicy.IsVirtual(_selOutput));
-        tvVdevWarn.Text = _selOutput is null
-            ? Loc.T("电脑上没有选中播放设备，手机的声音送不过来", "No playback device is selected, so the phone's sound has nowhere to go")
-            : Loc.F("手机的声音现在直接从「{0}」放出来，其他软件还不能把手机当麦克风。需要的话，先装一个虚拟声卡（例如 VB-CABLE），再在下面选它", "The phone's sound plays out loud on “{0}”, so other apps cannot use the phone as a microphone yet. If you need that, install a virtual audio device such as VB-CABLE and choose it below", _selOutput.Name);
-
-        // unified-versioning mismatch: loud banner + settings pill, audio keeps running
-        if (_engine.VersionMismatch)
-        {
-            bannerVersion.IsVisible = true;
-            bool phoneNewer = Version.TryParse(_engine.PhoneAppVersion, out var pv) && pv > Version.Parse(Protocol.AppVersion);
-            tvVersionWarn.Text = Loc.F("手机上是 {0}，这台电脑上是 {1}。{2}", "The phone has {0}, this PC has {1}. {2}",
-                _engine.PhoneAppVersion.Length > 0 ? _engine.PhoneAppVersion : Loc.Tr("未知"), Protocol.AppVersion,
-                phoneNewer ? Loc.T("请更新电脑上的听说看", "Please update LisTalkCam on this PC") : Loc.T("请更新手机上的听说看", "Please update LisTalkCam on the phone"));
-            btnVersionUpdate.IsVisible = phoneNewer;
-            pillVersions.Background = WarnDim;
-            pillVersionsText.Text = Loc.F("手机 {0} · 电脑 {1}", "Phone {0} · PC {1}", _engine.PhoneAppVersion.Length > 0 ? _engine.PhoneAppVersion : "?", Protocol.AppVersion);
-            pillVersionsText.Foreground = Warn;
-        }
-        else
-        {
-            bannerVersion.IsVisible = false;
-            pillVersions.Background = AccentDim;
-            pillVersionsText.Text = !_engine.Connected ? Loc.Tr("未连接")
-                : _engine.PhoneAppVersion == Protocol.AppVersion ? Loc.F("两端都是 {0}", "Both on {0}", Protocol.AppVersion)
-                : Loc.F("手机 {0} · 电脑 {1}", "Phone {0} · PC {1}", _engine.PhoneAppVersion, Protocol.AppVersion);
-            pillVersionsText.Foreground = Accent;
-        }
-        if (_trayStatus is not null)
-            _trayStatus.Header = _engine.Connected
-                ? $"{Loc.Tr("听说看")} · {state} · {_engine.PeerName}" + (flows && s.RttMs >= 0 ? $" · {s.RttMs:F0} ms" : "")
-                : Loc.Tr("听说看 · 未连接");
-        if (_trayDisc is not null)
-        {
-            _trayDisc.Header = _engine.Connected ? Loc.F("断开 {0}", "Disconnect {0}", _engine.PeerName) : Loc.Tr("断开");
-            _trayDisc.IsEnabled = _engine.Connected;
-        }
         btnToggleService.Content = _engine.Running ? Loc.Tr("停止服务") : Loc.Tr("启动服务");
         tvSvcDesc.Text = _engine.Running ? _settings.CloseToTray ? Loc.Tr("服务运行中 · 关闭窗口将最小化到托盘（可在设置里关掉）") : Loc.T("服务运行中", "Service running") : Loc.Tr("服务已停止 · 手机无法发现这台电脑");
         // R-W10 (first half): the UDP claim follows the engine state
@@ -1461,8 +1007,8 @@ public partial class MainWindow : Window
         tbScanInfo.Text = Loc.F("在手机上打开听说看，它就会出现在下面 · 已找 {0} 秒", "Open LisTalkCam on the phone and it appears below · {0} s so far", (int)(now - _discoverShownAt).TotalSeconds);
 
         tvTrayHint.IsVisible = _settings.CloseToTray;
-        UpdateCamera();
-        UpdateSoundNotes();
+        ShowCameras();
+        UpdateVdevStatus();
         UpdateAsk();
         UpdateFirewall();
         RebuildDeviceLists();
@@ -1475,7 +1021,7 @@ public partial class MainWindow : Window
         var sig = new System.Text.StringBuilder();
         foreach (var kv in _config.PairedPhones) sig.Append($"P{kv.Key}|{kv.Value.Name}|{kv.Value.LastSeen}|{kv.Value.LastIp}|");
         foreach (var d in nearby) sig.Append($"N{d.Key}|{d.Name}|{d.Ip}|{d.Online}|{d.Paired}|{string.Join("+", d.Transports)}|");
-        sig.Append(_engine.Connected ? _engine.PeerDeviceId : "-");
+        foreach (var p in _engine.Phones.Where(p => p.Connected)) sig.Append($"C{p.Id}|");
         if (sig.ToString() == _lastListSig) return;
         _lastListSig = sig.ToString();
 
@@ -1484,7 +1030,8 @@ public partial class MainWindow : Window
         foreach (var kv in _config.PairedPhones)
         {
             var live = nearby.FirstOrDefault(d => d.DeviceId == kv.Key);
-            bool isCurrent = DeviceRowInteraction.IsCurrent(_engine.Connected, _engine.PeerDeviceId, kv.Key);
+            var phone = _engine.Phone(kv.Key);
+            bool isCurrent = phone is { Connected: true };
             // v2.2.3 FB-6: fall back to the learned/stored IP when the phone
             // is not currently visible (e.g. on another subnet).
             string ip = live?.Ip ?? (string.IsNullOrEmpty(kv.Value.LastIp) ? "—" : kv.Value.LastIp);
@@ -1510,7 +1057,13 @@ public partial class MainWindow : Window
                 connect.Click += (_, _) => { _engine.TapConnectStored(id); ConnectRequested(connect); AppendLog(Loc.T($"[发现] 已向 {nm} 的上次地址发起连接", $"[Discovery] Trying the last known address of {nm}")); };
                 action.Children.Add(connect);
             }
-            if (!isCurrent)
+            if (isCurrent)
+            {
+                var off = new Button { Content = Loc.Tr("断开"), Classes = { "btn", "sm", "ghost" } };
+                off.Click += (_, _) => _engine.Disconnect(phone!);
+                action.Children.Add(off);
+            }
+            else
             {
                 string gone = kv.Key, goneName = kv.Value.Name;
                 action.Children.Add(DeviceRowInteraction.Confirmed(Loc.T("移除", "Remove"), Loc.T("确定移除？", "Remove it?"), () =>

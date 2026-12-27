@@ -5,11 +5,6 @@ namespace LisTalkCam;
 
 public static class DeviceRowInteraction
 {
-    // Display names (and discovery beacons) are not identity; two phones may use the same name.
-    public static bool IsCurrent(bool connected, string peerDeviceId, string rowDeviceId) =>
-        connected && !string.IsNullOrEmpty(peerDeviceId) &&
-        string.Equals(peerDeviceId, rowDeviceId, StringComparison.Ordinal);
-
     // A discovery packet or its reply may be lost. Re-enable an explicit human retry;
     // do not send a packet or extend any pairing window when the timer fires.
     /// <summary>A button that asks once more before it acts.</summary>

@@ -14,9 +14,9 @@ namespace LisTalkCam;
 /// gets the pictures from a small DLL (source in windows-native/SystemCamera), and it only loads
 /// what an administrator has registered. That is the one-time set-up here; everything after it
 /// needs no rights. The camera exists while this app runs, for this Windows user only, and has no
-/// way to switch the phone camera on.
+/// way to switch the phone camera on. Every phone gets one of its own, all from the same DLL.
 /// </summary>
-public sealed class SystemCamera : IDisposable
+public sealed class SystemCamera(string name) : IDisposable
 {
     private const string Clsid = "{D04C3D2E-0C28-442C-995B-94F8E1AB8B9A}";
     private const string ClassKey = @"SOFTWARE\Classes\CLSID\" + Clsid;
@@ -138,7 +138,7 @@ public sealed class SystemCamera : IDisposable
         {
             before?.Join(); // two at a time would take each other's camera away
             Keep(life.Token);
-        }) { IsBackground = true, Name = "System camera" };
+        }) { IsBackground = true, Name = name };
         _keeper.Start();
     }
 
@@ -186,7 +186,7 @@ public sealed class SystemCamera : IDisposable
         try
         {
             // It ends with this process and is listed for this user only.
-            Check(MFCreateVirtualCamera(0, 0, 0, DesktopCamera.Name, Clsid, IntPtr.Zero, 0, out camera));
+            Check(MFCreateVirtualCamera(0, 0, 0, name, Clsid, IntPtr.Zero, 0, out camera));
             Check(Slot<SetString>(camera, 25)(camera, User, WindowsIdentity.GetCurrent().User!.Value));
             Check(Slot<SetNumber>(camera, 21)(camera, Chinese, Loc.IsZh ? 1u : 0));
             Check(Slot<StartCamera>(camera, 36)(camera, IntPtr.Zero));
@@ -195,9 +195,9 @@ public sealed class SystemCamera : IDisposable
             {
                 // The DLL has made the memory for the pictures. Other people's cameras come from the same
                 // DLL, so the only one to trust with the name is our own. A new source has a new name.
-                var name = new byte[400];
-                Check(Slot<AskCamera>(camera, 40)(camera, Frames, 0, 1 /* get */, IntPtr.Zero, 0, name, (uint)name.Length, out _));
-                string now = Encoding.Unicode.GetString(name).TrimEnd('\0');
+                var answer = new byte[400];
+                Check(Slot<AskCamera>(camera, 40)(camera, Frames, 0, 1 /* get */, IntPtr.Zero, 0, answer, (uint)answer.Length, out _));
+                string now = Encoding.Unicode.GetString(answer).TrimEnd('\0');
                 if (now == memory) continue;
                 var channel = new VirtualCameraChannel();
                 if (!channel.OpenExisting(now)) throw new IOException(channel.LastError);
@@ -205,7 +205,7 @@ public sealed class SystemCamera : IDisposable
                 memory = now;
                 if (_listed) continue;
                 _why = null; _listed = true;
-                EngineLog.Write(Loc.T($"[摄像头] 其他软件现在可以选择「{DesktopCamera.Name}」", $"[Camera] Other apps can now choose “{DesktopCamera.Name}”"));
+                EngineLog.Write(Loc.T($"[摄像头] 其他软件现在可以选择「{name}」", $"[Camera] Other apps can now choose “{name}”"));
             }
             while (!stop.WaitHandle.WaitOne(1000));
         }

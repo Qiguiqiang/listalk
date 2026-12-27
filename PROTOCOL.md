@@ -1,6 +1,6 @@
 # LisTalkCam wire protocol 3
 
-One UDP port, **47731**, carries presence, discovery, the handshake, sound and picture. It is the same over Wi-Fi, USB tethering, a VPN or `adb forward`. A phone keeps one session per PC and may have any number of them.
+One UDP port, **47731**, carries presence, discovery, the handshake, sound and picture. It is the same over Wi-Fi, USB tethering, a VPN or `adb forward`. A phone keeps one session per PC and may have any number of them. A PC keeps one per phone, up to four at a time; the next one is told to go on `asking` until there is a place.
 
 `tools/check_protocol.py` compares the numbers below with the phone (`Protocol.kt`), the PC (`Protocol.cs`) and the Python reference peer.
 
@@ -93,8 +93,10 @@ Pairing by code: the phone opens a channel to every PC it knows an address of an
 - **Beacon.** Counts as online for 3 s. A beacon from a paired PC with auto-connect on starts a session without a tap. Three failed attempts of 10 s pause that until the PC has been away for more than 10 s, or the user taps the card.
 - **mDNS.** PCs advertise `_airbridge._udp`.
 - **BLE.** PCs advertise the service `9072f6d1-ec44-0c52-ad20-dc70f9bc5a38`, the first 128 bits of SHA-256 of the seed above, with the `deviceId` as service data. It only tells that a PC is near; nothing else goes over Bluetooth.
-- **Addresses.** `ips` in BEACON, DISCOVER_RESP and the QR code lists up to six IPv4 addresses of the PC, likeliest first: LAN, VPN, mesh. The phone remembers them and, while it does not hear the PC, asks each with a DISCOVER. It uses the address that answers. While a VPN is up the phone keeps its Wi-Fi socket and opens a second one inside the VPN; the more precise route wins.
+- **Addresses.** `ips` in BEACON, DISCOVER_RESP and the QR code lists up to six IPv4 addresses of the PC, likeliest first: LAN, VPN, mesh. The phone remembers them and, while it does not hear the PC, asks each with a DISCOVER. It uses the address that answers.
+- **VPN.** While one is up the phone keeps its Wi-Fi socket and opens a second one inside the VPN. The more precise route wins, and where both fit equally, both are tried until one answers. The phone asks every address of the networks the VPN has routes to, and of the one its DNS server is in. If the routes are too wide for that, it pings the usual addresses of home routers and asks in the networks where one answers. The PC answers from the address it was asked at.
 - **Other subnets.** The phone and the PC also ask every address of subnets the user entered, and of those where the other end was seen before.
+- **Only heard when asked.** Behind a VPN or another router no beacon arrives. The phone asks a PC that has answered again after 2 s, so that it stays on the list.
 
 ## Sound
 
@@ -108,11 +110,11 @@ Pairing by code: the phone opens a channel to every PC it knows an address of an
 
 Optional, and agreed on by capability rather than by version: both ends list `camera-consent-jpeg1` in `caps`. A PC that also lists `camera-offer1` lets sharing start on the phone, and one that lists `camera-got1` says which pictures have arrived.
 
-The camera opens only after a tap on the phone. VIDEO_CTRL carries `{action, request, …}`, where `request` is 32 hex digits the PC picks for this one time:
+The camera opens only after a tap on the phone. VIDEO_CTRL carries `{action, request, …}`, where `request` is 32 hex digits the PC picks for this one time. Every phone can share its camera at the same time as the others.
 
 | Action | From | Meaning |
 | --- | --- | --- |
-| `request` | PC | May I have the camera? Repeated every 2 s; without a repeat for 8 s the phone closes the camera. The phone asks its user, and the PC gives up after 60 s |
+| `request` | PC | May I have the camera? Repeated every 2 s; without a repeat for 8 s the phone closes the camera. The phone asks its user, and the PC gives up after 60 s. `camera` is the name other apps on that PC know it by; it is left out for the first one, `LisTalkCam` |
 | `offer` | phone | The user chose this PC. No `request` field. Repeated every 0.5 s for up to 6 s; the PC answers with `request`, which then needs no second tap |
 | `state` | phone | `streaming`: true, or false with a `reason`: `awaiting_phone_approval`, `declined`, `no_permission`, `left_app`, `moved`, `camera_in_use`, `no_camera`, `camera_error` |
 | `stop` | PC | The PC no longer needs the camera |

@@ -83,6 +83,11 @@ object RecoveryPolicy {
     fun retryEligible(now: Long, beaconMs: Long, manualUntil: Long): Boolean =
         (manualUntil > 0 && now < manualUntil) || beaconMs == 0L || now - beaconMs < 10_000L
 
+    /** Behind a VPN or another router no beacon gets through, and a PC is only heard when it is asked. The sweep
+     * takes many seconds to come round again, so one that answered a moment ago is asked directly before then.
+     * Otherwise it would come and go on the list. */
+    fun askAgain(now: Long, heardMs: Long): Boolean = now - heardMs in 2_000L..20_000L
+
     enum class LinkState { OK, RESOLVING, ISOLATED }
 
     /**

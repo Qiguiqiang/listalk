@@ -6,8 +6,9 @@
 
 **[Download the latest version](https://github.com/Qiguiqiang/listalk/releases/latest)**: the APK for the phone and the ZIP for Windows are in the same release. Use the same version on both.
 
-- **Camera.** The phone's picture shows up on the PC as a camera called LisTalkCam, which every app can pick, from the Camera app of Windows to Teams, OBS and browsers.
+- **Camera.** The phone's picture shows up on the PC as a camera called LisTalkCam, which every app can pick, from the Camera app of Windows to Teams, OBS and browsers. When you leave the app on the phone, the picture goes on in a small window.
 - **Microphone and speaker, both at once.** The phone takes its own loudspeaker out of what its microphone hears, so the other side gets no echo.
+- **Several phones, one PC.** Up to four at the same time, each with a camera, microphone and speaker of its own.
 - **One phone, several PCs.** They all hear the microphone; their sound is mixed, each with its own volume.
 - **Any network between the two.** Wi-Fi, mesh, cable, USB tethering, or a VPN such as OpenVPN, WireGuard or Tailscale.
 - **Encrypted, without a server.** Phone and PC talk to each other directly.
@@ -30,7 +31,11 @@ If the PC says that Windows Firewall blocks phones, press **Allow** there.
 
 ## Camera
 
-The first time, press **Install** below the camera picture on the PC. Windows asks for an administrator once, and from then on every app lists the camera. Switch on **Camera → PC** on the phone, then pick **LisTalkCam** as the camera in the other app. More in [Using the phone as a camera](docs/CAMERA.md).
+The first time, press **Install** below the camera picture on the PC. Windows asks for an administrator once, and from then on every app lists the camera. Switch on **Camera → PC** on the phone, then pick **LisTalkCam** as the camera in the other app. A second phone is **LisTalkCam 2**, and so on. More in [Using the phone as a camera](docs/CAMERA.md).
+
+## Several phones
+
+Connect each phone the same way. Every phone has a card of its own on the PC, with switches, devices, volume and picture. The microphones of phones that go to the same output are mixed: whoever is spoken to is heard, and the sound the other phones play is taken out. To tell the phones apart in other apps, choose a different output for each.
 
 ## Microphone in other apps
 
@@ -40,7 +45,7 @@ Windows offers other apps a microphone only if there is a sound card for it. Ins
 
 - **Same Wi-Fi, mesh, cable or USB tethering:** found by itself.
 - **Another subnet at home:** enter it once under **Settings → Other subnets**.
-- **VPN or tunnel:** once paired, the phone knows every address of the PC and finds it at home and away. The first time, scan the QR code or enter the PC's VPN address by hand. The VPN has to let the two reach each other over UDP 47731 (in OpenVPN: `client-to-client`).
+- **VPN or tunnel:** with the VPN on, the phone also looks for the PC in the networks behind it, for example at home behind an OpenVPN router. The PC itself needs no VPN for that. If it is not found, scan its QR code or enter its address by hand. The VPN has to pass UDP 47731 to the PC, and if the PC is a VPN client as well, from client to client (in OpenVPN: `client-to-client`).
 
 ### If they do not connect
 
@@ -57,10 +62,11 @@ The logs contain network addresses. Look through them before you share them.
 
 ## Limits
 
-- The app has to stay on the phone's screen while it shares the camera.
+- Some phones take the camera away from every app once the screen is off.
+- Until the virtual camera is installed (see [Camera](#camera)), other apps can use the picture of one phone only.
 - One app at a time can use the virtual camera, as with any webcam.
 - Device names and addresses are visible on the network. The encryption uses standard parts (P-256, AES-256-GCM), but nobody outside the project has reviewed it.
-- Echo removal, VPN routing and the camera were tested in simulations and on an emulator, not yet on many real phones. The delay shown is that of the network, not of the whole way from microphone to loudspeaker.
+- Echo removal, VPN routing, the camera and several phones at once were tested in simulations and on emulators, not yet on many real phones. The delay shown is that of the network, not of the whole way from microphone to loudspeaker.
 - Sound over Bluetooth between phone and PC is not supported. Bluetooth headphones on the phone are.
 
 Please [report problems](https://github.com/Qiguiqiang/listalk/issues) with the phone model, the versions and the kind of network.

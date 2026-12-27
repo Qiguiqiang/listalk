@@ -1,6 +1,7 @@
 import com.qi.phoneaudiobridge.RoutePick
 import com.qi.phoneaudiobridge.SubnetSweep
 import com.qi.phoneaudiobridge.SweepPlan
+import com.qi.phoneaudiobridge.TunnelNets
 
 /**
  * JVM tests for the SHIPPED cross-subnet sweep core (SubnetSweep.kt),
@@ -77,7 +78,25 @@ fun main() {
     expect(way("192.168.88.4", home, full) == RoutePick.Way.BOTH, "unknown whereabouts: both ways are tried")
     expect(way("100.101.2.3", home, mesh) == RoutePick.Way.TUNNEL, "mesh address")
     expect(way("10.8.0.1", emptyList(), full) == RoutePick.Way.TUNNEL, "VPN over mobile data, no Wi-Fi")
-    expect(way("192.168.23.7", home, listOf(net("192.168.23.0/24"))) == RoutePick.Way.LAN, "same subnet on both sides: Wi-Fi first")
+    expect(way("192.168.23.7", home, listOf(net("192.168.23.0/24"))) == RoutePick.Way.BOTH, "the same numbers on both sides: both ways are tried")
+
+    // ---- what is behind a VPN: a phone on mobile data, OpenVPN into the router at home ----
+    fun behind(routes: List<RoutePick.Prefix>, vararg dns: String) = TunnelNets.subnets(routes, dns.map { ip(it) }).map { fmt(it) }
+    expect(behind(split) == listOf("10.8.0.0", "192.168.99.0"), "the home network comes from the routes of the VPN")
+    expect(TunnelNets.routers(split).isEmpty(), "precise routes: nothing to guess")
+    expect(SubnetSweep.candidateSubnets(emptyList(), listOf(ip("10.8.0.6")), emptyList(), emptyList(), TunnelNets.subnets(split, emptyList()))
+        .map { fmt(it) } == listOf("10.8.0.0", "192.168.99.0"), "and is searched on the first day, without Wi-Fi or a paired PC")
+    expect(behind(listOf(net("192.168.8.0/22"))) == listOf("192.168.8.0", "192.168.9.0", "192.168.10.0", "192.168.11.0"), "a /22 is searched completely")
+    expect(behind(full, "192.168.50.1", "8.8.8.8") == listOf("10.8.0.0", "192.168.50.0"), "everything through the VPN: its DNS server gives the home network away")
+    val guess = TunnelNets.routers(full)
+    expect(listOf("192.168.0.1", "192.168.31.1", "192.168.88.1", "192.168.255.254", "10.0.0.1", "10.10.10.1", "172.16.0.1").all { ip(it) in guess } && guess.size < 2500,
+        "everything through the VPN: the usual home routers are asked (${guess.size})")
+    expect(TunnelNets.routers(listOf(net("192.168.0.0/16"))).let { it.size == 512 && it.all { r -> fmt(r).startsWith("192.168.") } }, "a /16 limits the guesses")
+    expect(ip("10.20.77.1") in TunnelNets.routers(listOf(net("10.20.0.0/16"))), "and is covered completely")
+    expect(TunnelNets.routers(listOf(net("11.0.0.0/8"), net("12.0.0.0/6"), net("192.0.0.0/9"))).isEmpty(), "a proxy app that leaves private addresses out: nothing to ask")
+    expect(TunnelNets.found(listOf(ip("192.168.23.1"), ip("192.168.23.254"))).map { fmt(it) } == listOf("192.168.23.0"), "a router that answers shows its network")
+    expect(TunnelNets.found((0..40).map { ip("192.168.$it.1") }).isEmpty(), "an app that answers for everybody shows nothing")
+    expect(TunnelNets.hosts(mesh + net("100.101.2.3/32") + net("8.8.8.8/32")).map { fmt(it) } == listOf("100.64.0.9", "100.101.2.3"), "a mesh names its machines")
 
     val many = (1..10).map { "10.0.$it.0/24" }
     expect(SubnetSweep.candidateSubnets(emptyList(), emptyList(), emptyList(), many).size == SubnetSweep.MAX_SUBNETS,
@@ -120,6 +139,8 @@ fun main() {
 
     // ---- noteResponse: an answered host leaves the current cycle only ----
     val plan2 = SweepPlan()
+    plan2.reset(listOf(ip("192.168.88.0")), listOf(ip("100.101.2.3"), ip("192.168.88.7"), ip("100.64.0.9")), setOf(ip("100.64.0.9")))
+    expect(plan2.nextBatch(2) == listOf(ip("100.101.2.3"), ip("192.168.88.7")) && plan2.remainingCount() == 253, "a machine outside of all subnets is asked as well, this phone itself never")
     plan2.reset(listOf(ip("192.168.88.0")), emptyList(), emptySet())
     plan2.noteResponse(ip("192.168.88.40"))
     var drained = 0

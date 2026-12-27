@@ -36,6 +36,24 @@ public static class AudioRoutePolicy
         return pool.Where(d => d.Score > 0).OrderByDescending(d => d.Score).FirstOrDefault()
             ?? pool.FirstOrDefault(d => d.IsDefault) ?? pool.FirstOrDefault();
     }
-    public static bool CanOpen(bool serviceRunning, AudioDeviceInfo? input, AudioDeviceInfo? output) =>
-        serviceRunning && input != null && output != null;
+
+    /// <summary>Where a phone's microphone goes: to the device chosen for it, else to a virtual sound card, where other
+    /// apps can pick it up. Never out loud unless somebody wants that: with the phone beside the loudspeaker it howls.</summary>
+    public static AudioDeviceInfo? Output(IEnumerable<AudioDeviceInfo> outputs, string? chosen) =>
+        Pick(string.IsNullOrEmpty(chosen) ? outputs.Where(IsVirtual) : outputs, chosen);
+
+    /// <summary>What a phone plays: the device chosen for it, else the sound of this PC. Not one that would also
+    /// carry what the phones say, as long as there is another.</summary>
+    public static AudioDeviceInfo? Input(IEnumerable<AudioDeviceInfo> inputs, string? chosen, IReadOnlyCollection<AudioDeviceInfo> heardOn) =>
+        Pick(inputs, chosen, d => !heardOn.Any(o => Loops(d, o)));
+
+    /// <summary>Does recording from [input] also record what is played to [output]? Either it listens in on that very
+    /// device, or the two are the ends of one virtual cable. A phone's microphone would come back to it (defect 5b).</summary>
+    public static bool Loops(AudioDeviceInfo input, AudioDeviceInfo output) =>
+        input.IsLoopback ? input.Id == "loopback:" + output.Id
+        : IsOtherEnd(input, output) || Has(input.Name, ["cable output"]) && Has(output.Name, ["cable input"]);
+
+    /// <summary>What is played to "CABLE Input" is recorded from "CABLE Output".</summary>
+    public static bool IsOtherEnd(AudioDeviceInfo input, AudioDeviceInfo output) =>
+        !input.IsLoopback && output.Name.Contains("Input") && input.Name == output.Name.Replace("Input", "Output");
 }

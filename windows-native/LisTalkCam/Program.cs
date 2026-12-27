@@ -99,7 +99,7 @@ internal static class Program
             bitmap.Erase(SkiaSharp.SKColors.Red);
             using var image = SkiaSharp.SKImage.FromBitmap(bitmap);
             using var encoded = image.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 80);
-            var frame = BridgeEngine.DecodeCameraJpeg(encoded.ToArray(), 160, 120);
+            var frame = PhoneSession.DecodeJpeg(encoded.ToArray(), 160, 120);
             return frame is { Length: 76800 } && frame[2] > 180 && frame[0] < 50 ? 0 : 3;
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 4; }

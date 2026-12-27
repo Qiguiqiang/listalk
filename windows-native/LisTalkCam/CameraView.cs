@@ -8,11 +8,11 @@ using Avalonia.Threading;
 
 namespace LisTalkCam;
 
-/// <summary>The live phone picture, turned upright and fitted without
+/// <summary>The live picture of one phone, turned upright and fitted without
 /// stretching. Draws only when a new frame arrives and only while visible.</summary>
 public sealed class CameraView : Control
 {
-    private BridgeEngine? _engine;
+    private PhoneSession? _phone;
     private WriteableBitmap? _bitmap;
     private int _turn, _queued;
     private bool _mirrored;
@@ -20,17 +20,17 @@ public sealed class CameraView : Control
 
     public bool HasPicture => _bitmap is not null;
 
-    public void Attach(BridgeEngine engine)
+    public void Attach(PhoneSession phone)
     {
-        _engine = engine;
-        engine.VideoFrameArrived += OnFrame;
+        _phone = phone;
+        phone.FrameArrived += OnFrame;
         RenderOptions.SetBitmapInterpolationMode(this, BitmapInterpolationMode.MediumQuality);
     }
 
     public void Detach()
     {
-        if (_engine is not null) _engine.VideoFrameArrived -= OnFrame;
-        _engine = null;
+        if (_phone is not null) _phone.FrameArrived -= OnFrame;
+        _phone = null;
         Clear();
     }
 
@@ -52,8 +52,8 @@ public sealed class CameraView : Control
     public void Refresh()
     {
         Interlocked.Exchange(ref _queued, 0);
-        if (_engine is null || !IsEffectivelyVisible || _engine.CurrentVideoConfig is not { } c ||
-            !_engine.TryGetLatestVideoFrame(_shown, out var bgra, out int w, out int h, out long index) || bgra is null) return;
+        if (_phone is not { CameraConfig: { } c } phone || !IsEffectivelyVisible ||
+            !phone.TryGetFrame(_shown, out var bgra, out int w, out int h, out long index) || bgra is null) return;
         _shown = index;
         if (_bitmap is null || _bitmap.PixelSize != new PixelSize(w, h))
         {
