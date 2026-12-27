@@ -73,6 +73,10 @@ object AudioEngine {
         if (switched) refreshServiceForeground() // the ongoing notification follows the switch
         if (statusText.isEmpty()) statusText = str(R.string.engine_status_not_started)
         if (playoutDiagText.isEmpty()) playoutDiagText = str(R.string.playout_diag_not_started)
+        if (!running) { // so that the paired PCs are on the list before the search is started
+            prefs = ctx.getSharedPreferences("airbridge_registry", Context.MODE_PRIVATE)
+            loadIdentityAndRegistry()
+        }
     }
     @Volatile private var attachedLanguage = ""
 
