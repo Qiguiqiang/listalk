@@ -21,7 +21,7 @@ public sealed partial class PhoneSession
     private int _cameraNumber;
 
     private readonly object _frameLock = new();
-    private byte[]? _latestFrame;
+    private byte[]? _latestFrame, _spareFrame; // up to 5 MB each, 30 times a second: the two take turns
     private int _latestFrameW, _latestFrameH;
     private long _latestFrameIndex;
 
@@ -93,7 +93,7 @@ public sealed partial class PhoneSession
         lock (_frameLock)
         {
             _cameraRequest = _cameraStream = "";
-            CameraConfig = null; CameraStreaming = false; _latestFrame = null;
+            CameraConfig = null; CameraStreaming = false; _latestFrame = _spareFrame = null;
         }
         _cameraFromPhone = false; _cameraNote = null;
         _cameraWork.Set(); // its thread ends
@@ -188,11 +188,12 @@ public sealed partial class PhoneSession
 
     private void Publish(string id, VideoStreamConfig c, byte[] jpeg)
     {
-        var pixels = DecodeJpeg(jpeg, c.Width, c.Height);
+        var pixels = DecodeJpeg(jpeg, c.Width, c.Height, _spareFrame);
         if (pixels == null) { FramesDropped++; return; }
         lock (_frameLock)
         {
             if (!CameraStreaming || id != _cameraRequest || CameraConfig != c) return;
+            _spareFrame = _latestFrame;
             _latestFrame = pixels; _latestFrameW = c.Width; _latestFrameH = c.Height; _latestFrameIndex++;
             _engine.DesktopCamera?.Publish(_cameraNumber, pixels, c.Width, c.Height, c);
         }
@@ -200,26 +201,30 @@ public sealed partial class PhoneSession
         FrameArrived?.Invoke();
     }
 
-    /// <summary>The newest picture (BGRA), when there is one after [seen]. The array stays with the camera and is never
-    /// written again.</summary>
-    public bool TryGetFrame(long seen, out byte[]? bgra, out int width, out int height, out long index)
+    /// <summary>Hands over the newest picture (BGRA, width, height), if there is one after [seen]. The array is the
+    /// camera's again as soon as [use] returns.</summary>
+    public bool ReadFrame(ref long seen, Action<byte[], int, int> use)
     {
         lock (_frameLock)
         {
-            bgra = _latestFrame; width = _latestFrameW; height = _latestFrameH; index = _latestFrameIndex;
-            return bgra is not null && index != seen;
+            if (_latestFrame is not { } bgra || _latestFrameIndex == seen) return false;
+            seen = _latestFrameIndex;
+            use(bgra, _latestFrameW, _latestFrameH);
+            return true;
         }
     }
 
-    internal static byte[]? DecodeJpeg(byte[] bytes, int w, int h)
+    /// <param name="into">Where to put the picture, if it has the right size.</param>
+    internal static unsafe byte[]? DecodeJpeg(byte[] bytes, int w, int h, byte[]? into = null)
     {
         if (w is < 160 or > 1280 || h is < 120 or > 960 || bytes.Length is < 4 or > 250000) return null;
         try
         {
             using var data = SKData.CreateCopy(bytes); using var codec = SKCodec.Create(data);
             if (codec == null || codec.EncodedFormat != SKEncodedImageFormat.Jpeg || codec.Info.Width != w || codec.Info.Height != h) return null;
-            using var bmp = new SKBitmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Opaque));
-            return codec.GetPixels(bmp.Info, bmp.GetPixels()) == SKCodecResult.Success ? bmp.Bytes : null;
+            var pixels = into?.Length == w * h * 4 ? into : new byte[w * h * 4];
+            fixed (byte* p = pixels)
+                return codec.GetPixels(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Opaque), (nint)p) == SKCodecResult.Success ? pixels : null;
         }
         catch (Exception) { return null; }
     }

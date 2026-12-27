@@ -127,7 +127,7 @@ public partial class MainWindow : Window
         timer.Tick += (_, _) => Poll();
         timer.Start();
         var meterTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
-        meterTimer.Tick += (_, _) => { foreach (var card in Cards) card.ShowMeters(); };
+        meterTimer.Tick += (_, _) => { if (pageDevice.IsSeen()) foreach (var card in Cards) card.ShowMeters(); };
         meterTimer.Start();
         try { Poll(); StartupLog.Stage("MainWindow: first poll done"); }
         catch (Exception ex) { StartupLog.Error("first Poll", ex); }

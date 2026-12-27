@@ -110,12 +110,15 @@ try{
     Config(req);Wait(()=>Ph().CameraStreaming,"current paired invitation accepted");
     Frags(req,frames[0].Take(1));Config(req);Config(req);Frags(req,frames[0].Skip(1).Reverse());
     Wait(()=>Ph().FramesDecoded==1,"Kotlin JPEG with reordered fragments and duplicate CONFIG decoded");
-    Want(Ph().TryGetFrame(-1,out var pixels,out int w,out int h,out var idx)&&w==320&&h==240&&pixels!.Length==w*h*4&&pixels.Distinct().Count()>60,"decoded full-size nonblank synthetic BGRA");
+    long seen=-1;bool whole=false;byte[]? first=null;
+    Want(Ph().ReadFrame(ref seen,(p,w,h)=>{first=p;whole=w==320&&h==240&&p.Length==w*h*4&&p.Distinct().Count()>60;})&&whole,"decoded full-size nonblank synthetic BGRA");
+    Want(!Ph().ReadFrame(ref seen,(_,_,_)=>{}),"and handed over once");
     var got=Got(1);Want(got.lost==0&&got.request==req,"the phone hears that it has arrived");
     Frags(req,frames[1].Skip(1));Frags(req,frames[2]);Wait(()=>Ph().FramesDecoded==2,"missing frame skipped; next JPEG recovers");
     Want(Got(3).lost==1,"and how many did not");
+    Want(Ph().ReadFrame(ref seen,(p,_,_)=>whole=p!=first&&p.Distinct().Count()>60)&&whole,"the next picture does not touch the one before");
     Ph().StopVideo();Config(req);Frags(req,frames[2]);Thread.Sleep(100);
-    Want(!Ph().CameraRequested&&!Ph().TryGetFrame(-1,out _,out _,out _,out _),"stop clears image and ignores late packets");
+    seen=-1;Want(!Ph().CameraRequested&&!Ph().ReadFrame(ref seen,(_,_,_)=>{}),"stop clears image and ignores late packets");
 
     // switched on at the phone: only the connected phone may offer, and the answer is a request
     Json(Protocol.TypeVideoCtrl,new{action="offer"},other);Thread.Sleep(100);

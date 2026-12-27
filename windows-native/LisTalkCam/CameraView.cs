@@ -52,19 +52,21 @@ public sealed class CameraView : Control
     public void Refresh()
     {
         Interlocked.Exchange(ref _queued, 0);
-        if (_phone is not { CameraConfig: { } c } phone || !IsEffectivelyVisible ||
-            !phone.TryGetFrame(_shown, out var bgra, out int w, out int h, out long index) || bgra is null) return;
-        _shown = index;
+        if (_phone is not { CameraConfig: { } c } phone || !this.IsSeen() || !phone.ReadFrame(ref _shown, Copy)) return;
+        _turn = c.Rotation;
+        _mirrored = c.Mirrored;
+        InvalidateVisual();
+    }
+
+    private void Copy(byte[] bgra, int w, int h)
+    {
         if (_bitmap is null || _bitmap.PixelSize != new PixelSize(w, h))
         {
             _bitmap?.Dispose();
             _bitmap = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
         }
-        using (var fb = _bitmap.Lock())
-            for (int y = 0; y < h; y++) Marshal.Copy(bgra, y * w * 4, fb.Address + y * fb.RowBytes, w * 4);
-        _turn = c.Rotation;
-        _mirrored = c.Mirrored;
-        InvalidateVisual();
+        using var fb = _bitmap.Lock();
+        for (int y = 0; y < h; y++) Marshal.Copy(bgra, y * w * 4, fb.Address + y * fb.RowBytes, w * 4);
     }
 
     public override void Render(DrawingContext ctx)
