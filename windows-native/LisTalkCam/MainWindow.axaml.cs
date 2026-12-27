@@ -699,7 +699,7 @@ public partial class MainWindow : Window
         try
         {
             if (manual) { Live(tvUpdateStatus, () => Loc.Tr("正在检查更新…")); ShowChecking(); }
-            var report = await UpdateChecker.FetchReportAsync(UpdateChecker.UpdateManifestUrl, cancel.Token);
+            var report = await UpdateChecker.FetchReportAsync(UpdateChecker.Manifests, cancel.Token);
             if (cancel.IsCancellationRequested || _reallyExit) return;
             manual = _checkWasRequested;
             AppendLog(Loc.T("[更新] ", "[Update] ") + report.Summary);

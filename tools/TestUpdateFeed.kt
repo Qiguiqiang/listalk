@@ -42,21 +42,37 @@ fun main() {
     }
     var silent = 0
     server.createContext("/silent.apk") { x -> silent++; x.sendResponseHeaders(200, 1000); x.close() }
+    fun page(path: String, code: Int, body: ByteArray) = server.createContext(path) { x ->
+        x.sendResponseHeaders(code, body.size.toLong())
+        x.responseBody.write(body)
+        x.close()
+    }
+    page("/busy", 503, "<html></html>".toByteArray())
+    page("/refused", 403, "{}".toByteArray())
+    page("/file", 200, feed("99.0.0").toByteArray())
     server.start()
-    val url = "http://127.0.0.1:${server.address.port}"
     val file = File.createTempFile("update", ".apk")
-    val heard = ArrayList<Pair<Long, Long>>()
-    check(UpdateChecker.download("$url/app.apk", file, { false }, 1) { done, size -> heard += done to size })
-    check(file.readBytes().contentEquals(data) && asked == listOf(null) + (1..14).map { "bytes=${it * 20_000}-" }) { "asked for $asked" }
-    check(heard.last() == 300_000L to 300_000L && heard == heard.sortedBy { it.first } && heard.all { it.second == 300_000L })
-    file.delete()
-    check(!UpdateChecker.download("$url/app.apk", file, { heard.size > 0 }, 1) { _, _ -> }) { "went on after it was stopped" }
-    file.delete()
-    check(!UpdateChecker.download("$url/missing.apk", file, { false }, 60_000) { _, _ -> }) { "found a file that is not there" }
-    check(!UpdateChecker.download("$url/silent.apk", file, { false }, 1) { _, _ -> } && silent == 4) { "asked $silent times" }
-    server.stop(0)
-    file.delete()
-    println("PASS a broken download goes on where it was, one that brings nothing or was stopped does not")
+    try {
+        val url = "http://127.0.0.1:${server.address.port}"
+        val heard = ArrayList<Pair<Long, Long>>()
+        check(UpdateChecker.download("$url/app.apk", file, { false }, 1) { done, size -> heard += done to size })
+        check(file.readBytes().contentEquals(data) && asked == listOf(null) + (1..14).map { "bytes=${it * 20_000}-" }) { "asked for $asked" }
+        check(heard.last() == 300_000L to 300_000L && heard == heard.sortedBy { it.first } && heard.all { it.second == 300_000L })
+        file.delete()
+        check(!UpdateChecker.download("$url/app.apk", file, { heard.size > 0 }, 1) { _, _ -> }) { "went on after it was stopped" }
+        file.delete()
+        check(!UpdateChecker.download("$url/missing.apk", file, { false }, 60_000) { _, _ -> }) { "found a file that is not there" }
+        check(!UpdateChecker.download("$url/silent.apk", file, { false }, 1) { _, _ -> } && silent == 4) { "asked $silent times" }
+        println("PASS a broken download goes on where it was, one that brings nothing or was stopped does not")
+
+        check(UpdateChecker.check(listOf("$url/busy", "$url/file", "$url/missing")).info?.version == "99.0.0")
+        check(UpdateChecker.check(listOf("$url/busy", "$url/refused")).let { it.info == null && it.error!!.contains("503") })
+        check(UpdateChecker.SPARE_URL != UpdateChecker.MANIFEST_URL && UpdateChecker.SPARE_URL.endsWith("/update-v3.json"))
+        println("PASS when the first address is busy, the second one has the file")
+    } finally {
+        server.stop(0) // or this would never end
+        file.delete()
+    }
 
     // 2.x reads update.json. It has another app ID and signer and cannot be updated to this one.
     check(UpdateChecker.parseManifest(File("update.json").readText()) == null)

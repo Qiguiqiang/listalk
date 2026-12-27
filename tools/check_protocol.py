@@ -47,6 +47,7 @@ everywhere = {
     'mDNS type': kotlin['MDNS_SERVICE_TYPE'].strip('"'),
     'camera capability': kotlin['CAP_CAMERA'].strip('"'),
     'update file': re.search(r'MANIFEST_URL = "([^"]+)"', read(KT + 'UpdateChecker.kt'))[1],
+    'update file for when that is busy': re.search(r'SPARE_URL = "([^"]+)"', read(KT + 'UpdateChecker.kt'))[1],
 }
 windows = ''.join(read(p.relative_to(ROOT)) for p in (ROOT / CS).glob('*.cs'))
 for what, value in everywhere.items():

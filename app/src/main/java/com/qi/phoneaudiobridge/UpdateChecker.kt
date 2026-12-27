@@ -31,6 +31,8 @@ import java.security.MessageDigest
 object UpdateChecker {
     const val APP_VERSION = AppInfo.VERSION
     const val MANIFEST_URL = "https://raw.githubusercontent.com/Qiguiqiang/listalk/main/update-v3.json"
+    /** The same file from GitHub's API, for when the first address is busy or cannot be reached. */
+    const val SPARE_URL = "https://api.github.com/repos/Qiguiqiang/listalk/contents/update-v3.json"
 
     fun packageUrl(version: String) =
         "https://github.com/Qiguiqiang/listalk/releases/download/v$version/LisTalkCam-$version-Android.apk"
@@ -66,30 +68,38 @@ object UpdateChecker {
         return false
     }
 
-    /** Never throws and never ends without an answer. */
-    fun check(): Report {
-        var tries = 0
-        while (true) {
-            var conn: HttpURLConnection? = null
-            try {
-                conn = open(MANIFEST_URL, 10000)
-                val code = conn.responseCode
-                if (code >= 500 && ++tries < 3) { Thread.sleep(1000); continue } // one of GitHub's servers is busy; another one answers next time
-                if (code !in 200..299) return Report(null, strings.http(code))
-                return parseManifest(conn.inputStream.bufferedReader(Charsets.UTF_8).readText())
-                    ?.let { Report(it, null) } ?: Report(null, strings.invalid)
-            } catch (e: Exception) {
-                android.util.Log.w("LisTalkCam", "update check failed: $e")
-                return Report(null, strings.network)
-            } finally {
-                conn?.disconnect()
-            }
+    /** Never throws and never ends without an answer: the file from the first address that has it, or else what the
+     *  first one said. */
+    fun check(urls: List<String> = listOf(MANIFEST_URL, SPARE_URL, MANIFEST_URL)): Report {
+        var failed: Report? = null
+        for (url in urls) {
+            val report = ask(url)
+            if (report.info != null) return report
+            if (failed == null) failed = report
+        }
+        return failed!!
+    }
+
+    private fun ask(url: String): Report {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = open(url, 8000)
+            conn.setRequestProperty("Accept", "application/vnd.github.raw+json") // else the API wraps the file up
+            val code = conn.responseCode
+            if (code !in 200..299) return Report(null, strings.http(code))
+            parseManifest(conn.inputStream.bufferedReader(Charsets.UTF_8).readText())
+                ?.let { Report(it, null) } ?: Report(null, strings.invalid)
+        } catch (e: Exception) {
+            android.util.Log.w("LisTalkCam", "update check failed: $e")
+            Report(null, strings.network)
+        } finally {
+            conn?.disconnect()
         }
     }
 
-    private fun open(url: String, readTimeoutMs: Int) = (URL(url).openConnection() as HttpURLConnection).apply {
-        connectTimeout = 10000
-        readTimeout = readTimeoutMs
+    private fun open(url: String, timeoutMs: Int) = (URL(url).openConnection() as HttpURLConnection).apply {
+        connectTimeout = timeoutMs
+        readTimeout = timeoutMs
         instanceFollowRedirects = true
         setRequestProperty("User-Agent", "LisTalkCam-Android/$APP_VERSION")
     }

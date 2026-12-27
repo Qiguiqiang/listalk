@@ -16,12 +16,16 @@ namespace LisTalkCam;
 public static partial class UpdateChecker
 {
 #if LOCAL_FEED // to try an update out before it is published: dotnet publish -p:DefineConstants=LOCAL_FEED
-    public const string UpdateManifestUrl = "http://127.0.0.1:47740/update-v3.json";
+    private const string Manifest = "http://127.0.0.1:47740/update-v3.json", SpareManifest = Manifest;
     private const string Releases = "http://127.0.0.1:47740/";
 #else
-    public const string UpdateManifestUrl = "https://raw.githubusercontent.com/Qiguiqiang/listalk/main/update-v3.json";
+    private const string Manifest = "https://raw.githubusercontent.com/Qiguiqiang/listalk/main/update-v3.json";
+    private const string SpareManifest = "https://api.github.com/repos/Qiguiqiang/listalk/contents/update-v3.json";
     private const string Releases = "https://github.com/Qiguiqiang/listalk/releases/";
 #endif
+    /// <summary>Where to look, in this order. The second address is the same file from GitHub's API, for when the first
+    /// is busy or cannot be reached.</summary>
+    public static readonly string[] Manifests = [Manifest, SpareManifest, Manifest];
     public static string CurrentVersion => Protocol.AppVersion;
 
     public static string ReleasePage(string version) => $"{Releases}tag/v{version}";
@@ -72,22 +76,26 @@ public static partial class UpdateChecker
             : Loc.F("GET {0} → HTTP {1} · 最新版本 {2}", "GET {0} → HTTP {1} · latest version {2}", Url, HttpStatus, Latest?.Version);
     }
 
-    public static async Task<FetchReport> FetchReportAsync(string manifestUrl, CancellationToken cancellation = default)
+    /// <summary>The file from the first address that has it, or else what the first one said.</summary>
+    public static async Task<FetchReport> FetchReportAsync(string[] manifestUrls, CancellationToken cancellation = default)
     {
-        for (int tries = 1; ; tries++)
+        FetchReport? failed = null;
+        foreach (string url in manifestUrls)
         {
-            var report = await AskAsync(manifestUrl, cancellation);
-            if (report.HttpStatus is not >= 500 || tries == 3) return report;
-            await Task.Delay(1000, cancellation); // one of GitHub's servers is busy; another one answers next time
+            var report = await AskAsync(url, cancellation);
+            if (report.Latest is not null) return report;
+            failed ??= report;
         }
+        return failed!;
     }
 
     private static async Task<FetchReport> AskAsync(string manifestUrl, CancellationToken cancellation)
     {
         try
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
             http.DefaultRequestHeaders.UserAgent.ParseAdd("LisTalkCam-Windows/" + CurrentVersion);
+            http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github.raw+json"); // else the API wraps the file up
             using var resp = await http.GetAsync(manifestUrl, cancellation);
             int code = (int)resp.StatusCode;
             if (!resp.IsSuccessStatusCode)

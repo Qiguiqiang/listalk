@@ -139,7 +139,7 @@ Sound goes first: pictures have their own queue and thread on both ends, and the
 
 One release carries one version for both ends. They work together when the first two numbers of `appVersion` and the `protoVersion` agree; otherwise both say which end is older.
 
-Both ends read `https://raw.githubusercontent.com/Qiguiqiang/listalk/main/update-v3.json`:
+Both ends read `https://raw.githubusercontent.com/Qiguiqiang/listalk/main/update-v3.json`, or, when that is busy or cannot be reached, the same file at `https://api.github.com/repos/Qiguiqiang/listalk/contents/update-v3.json`:
 
 ```json
 { "version": "x.y.z", "androidSha256": "…", "windowsSha256": "…", "notes": { "zh": "…", "en": "…" } }

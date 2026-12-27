@@ -33,7 +33,7 @@ Task Serve(string answer, string status = "200 OK") => Task.Run(async () => {
 UpdateChecker.FetchReport Fetch(string text)
 {
     var serving = Serve(text);
-    var report = Task.Run(() => UpdateChecker.FetchReportAsync(url)).Result;
+    var report = Task.Run(() => UpdateChecker.FetchReportAsync([url])).Result;
     serving.Wait();
     return report;
 }
@@ -44,7 +44,7 @@ bool shown = false;
 UpdateChecker.ScheduleStartupCheck(() => true, async () => {
     try {
         Check(dispatcher.CheckAccess(), "startup check begins on dispatcher");
-        var report = await UpdateChecker.FetchReportAsync(url);
+        var report = await UpdateChecker.FetchReportAsync([url]);
         Check(dispatcher.CheckAccess(), "HTTP result returns to dispatcher");
         status.Text = report.Latest?.Version;
         shown = status.Text == "99.0.0" && UpdateChecker.IsNewer(status.Text);
@@ -58,8 +58,15 @@ fake.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
 Check(shown, "new-version text delivered to control after delayed startup, notes follow the interface language");
 foreach (var damaged in new[] { "", "[]", "<html></html>", "{}", """{"version":3}""", """{"version":"../../evil"}""", """{"version":"3.2"}""" })
     if (Fetch(damaged) is not { Latest: null, Error.Length: > 0 }) throw new Exception("accepted " + damaged);
+string nobody = "http://127.0.0.1:1/update.json", spare = url + "?spare";
 var busy = Serve("", "503 Backend.max_conn reached").ContinueWith(_ => Serve("{\"version\":\"99.0.0\"}")).Unwrap();
-Check(Task.Run(() => UpdateChecker.FetchReportAsync(url)).Result is { Latest.Version: "99.0.0", Error: null } && busy.Wait(5000), "a server that is busy for a moment is asked again");
+Check(Task.Run(() => UpdateChecker.FetchReportAsync([url, spare, nobody])).Result is { Latest.Version: "99.0.0", Error: null } answer && answer.Url == spare && busy.Wait(5000),
+    "when the first address is busy, the second one has the file");
+var there = Serve("{\"version\":\"99.0.0\"}");
+Check(Task.Run(() => UpdateChecker.FetchReportAsync([nobody, url])).Result.Latest?.Version == "99.0.0" && there.Wait(5000), "so it has when the first cannot be reached");
+var refused = Serve("", "503 Backend.max_conn reached").ContinueWith(_ => Serve("", "403 rate limit exceeded")).Unwrap();
+Check(Task.Run(() => UpdateChecker.FetchReportAsync([url, spare])).Result is { Latest: null, HttpStatus: 503, Error.Length: > 0 } && refused.Wait(5000), "when none has it, the first one's answer is the reason given");
+Check(UpdateChecker.Manifests is [var first, var second, var third] && first == third && first != second && new[] { first, second }.All(m => m.StartsWith("https://") && m.EndsWith("/update-v3.json")), "there are two addresses to ask");
 string root = AppContext.BaseDirectory;
 while (!File.Exists(Path.Combine(root, "VERSION"))) root = Path.GetDirectoryName(root) ?? throw new Exception("VERSION not found");
 Check(Fetch(File.ReadAllText(Path.Combine(root, "update-v3.json"))) is { Latest: { NotesZh.Length: > 0, NotesEn.Length: > 0 }, Error: null }, "the published file is understood, damaged ones are refused with a reason");
@@ -69,7 +76,7 @@ Check(UpdateChecker.ReleasePage("3.2.1") == "https://github.com/Qiguiqiang/lista
 Check(UpdateChecker.CurrentVersion == Protocol.AppVersion && !UpdateChecker.IsNewer(UpdateChecker.CurrentVersion) && UpdateChecker.IsNewerThan("3.2.10", "3.2.9"), "versions compare as numbers");
 using var cancelled = new CancellationTokenSource();
 cancelled.Cancel();
-try { UpdateChecker.FetchReportAsync(url, cancelled.Token).GetAwaiter().GetResult(); throw new Exception("cancel misreported"); }
+try { UpdateChecker.FetchReportAsync([url], cancelled.Token).GetAwaiter().GetResult(); throw new Exception("cancel misreported"); }
 catch (OperationCanceledException) { Console.WriteLine("PASS cancellation is not reported as a network failure"); }
 
 string sum = new('a', 64);
